@@ -62,6 +62,7 @@ h1{font-size:18px;margin:0 0 6px}.detail{color:#555;margin-top:6px}.time{color:#
 ul{list-style:none;margin:0;padding:0 0 0 16px;border-left:1px solid #eee;min-width:150px}
 li{display:flex;align-items:center;gap:8px;padding:3px 0;color:#666}li span{margin-left:auto;font-size:12px;color:#999}
 li.me{color:#1d1d1b;font-weight:600}i{width:8px;height:8px;border-radius:50%}
+@media (max-width:440px){.card{flex-direction:column;gap:10px}ul{border-left:0;border-top:1px solid #eee;padding:8px 0 0;width:100%}}
 </style><div class="card"><div class="main"><h1>${esc(service)}</h1><span class="badge">${esc(state)}</span>
 ${detail ? `<div class="detail">${esc(detail)}</div>` : ""}<div class="time">Checked ${new Date().toISOString().slice(11, 16)} UTC</div></div>
 <ul>${rows}</ul></div>`;
