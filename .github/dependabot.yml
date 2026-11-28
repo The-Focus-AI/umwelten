@@ -11,9 +11,6 @@ updates:
       time: "09:00"
       timezone: "America/New_York"
     open-pull-requests-limit: 10
-    labels:
-      - "dependencies"
-      - "javascript"
     commit-message:
       prefix: "chore(deps)"
       prefix-development: "chore(deps-dev)"
@@ -31,60 +28,6 @@ updates:
         patterns:
           - "*"
 
-  # Example subproject: Jeeves bot
-  - package-ecosystem: "npm"
-    directory: "/examples/jeeves-bot"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "America/New_York"
-    open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "javascript"
-      - "example"
-    commit-message:
-      prefix: "chore(deps)"
-      include: "scope"
-    groups:
-      minor-and-patch:
-        applies-to: version-updates
-        update-types:
-          - "minor"
-          - "patch"
-      security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
-  # Example subproject: Oura MCP server
-  - package-ecosystem: "npm"
-    directory: "/examples/oura-mcp"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "America/New_York"
-    open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "javascript"
-      - "example"
-    commit-message:
-      prefix: "chore(deps)"
-      include: "scope"
-    groups:
-      minor-and-patch:
-        applies-to: version-updates
-        update-types:
-          - "minor"
-          - "patch"
-      security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
   # GitHub Actions versions
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -94,9 +37,6 @@ updates:
       time: "09:00"
       timezone: "America/New_York"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "github-actions"
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
