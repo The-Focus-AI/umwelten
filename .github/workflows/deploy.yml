@@ -42,7 +42,7 @@ jobs:
       - name: Setup pnpm
         # pnpm/action-setup@v6.0.9 refuses to accept both `version:` here and
         # `packageManager` in package.json. Let package.json drive the version.
-        uses: pnpm/action-setup@v6.0.9
+        uses: pnpm/action-setup@v6.1.1
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
