@@ -27,6 +27,8 @@ import {
 import { parseCron, nextCronDate } from "../schedule/cron.js";
 import {
   buildHabitatUIResource,
+  extractUIResources,
+  stripUIResources,
   type HabitatUIResource,
 } from "../ui-resources.js";
 
@@ -483,17 +485,29 @@ export function bridgeUmweltenToolsToExtension(
         name,
         description: toolDef.description ?? `Tool ${name}`,
         parameters: zodOrJsonToSchema(toolDef.inputSchema),
-        async execute(args, _api, ctx) {
+        async execute(args, api, ctx) {
           const result = await executeFn(args, {
             toolCallId: `durable-${name}`,
             abortSignal: ctx.abortSignal,
           });
+          // `ui://` resources attached with `withUIResources` go to the client
+          // (result `details`, `ConversationUIResourcesDoc`), never to the model.
+          const uiResources = extractUIResources(result);
+          const forModel = stripUIResources(result);
           const text =
-            typeof result === "string"
-              ? result
-              : JSON.stringify(result ?? null, null, 2);
+            typeof forModel === "string"
+              ? forModel
+              : JSON.stringify(forModel ?? null, null, 2);
+          if (uiResources.length === 0) {
+            return { output: [{ type: "text", text }] };
+          }
+          await api.commit(async (tx) => {
+            const doc = await tx.doc(ConversationUIResourcesDoc, api.conversationId);
+            doc.resources.push(...(uiResources as unknown as JsonObject[]));
+          }, ctx);
           return {
             output: [{ type: "text", text }],
+            details: { uiResources: uiResources as unknown as JsonObject[] },
           };
         },
       }),

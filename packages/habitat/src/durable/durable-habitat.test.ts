@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import { tool } from "@umwelten/pi";
+import { buildHabitatUIResource, withUIResources } from "../ui-resources.js";
 import {
   DurableHabitat,
   HabitatHost,
@@ -197,6 +198,70 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     expect((uiDoc?.resources[0] as { uri?: string }).uri).toBe(
       "ui://metrics/card",
     );
+
+    await habitat.close();
+  });
+
+  it("keeps a tool's ui:// view out of the model and serves it as an A2A artifact", async () => {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    const seenByModel: string[] = [];
+    const turn = () => [
+      fauxAssistantMessage([fauxToolCall("show_card", {}, { id: `card-${seenByModel.length}` })], { stopReason: "toolUse" }),
+      (context: { messages: Array<{ role: string; content: unknown }> }) => {
+        const last = context.messages.at(-1);
+        seenByModel.push(JSON.stringify(last?.content));
+        return fauxAssistantMessage("Card shown.");
+      },
+    ];
+    faux.setResponses([...turn(), ...turn()]);
+    const habitat = await DurableHabitat.open({
+      id: "ui-agent",
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+      tools: {
+        show_card: tool({
+          description: "Show the metrics card",
+          inputSchema: z.object({}),
+          execute: () =>
+            withUIResources({ summary: "42% lift" }, [
+              buildHabitatUIResource({ uri: "ui://metrics/card", html: "<div id=lift>42% lift</div>" }),
+            ]),
+        }),
+      },
+    });
+
+    await habitat.ask("Show the card");
+    expect(seenByModel[0]).toContain("42% lift");
+    expect(seenByModel[0]).not.toContain("<div");
+    expect(seenByModel[0]).not.toContain("_uiResources");
+    expect((await habitat.getUIResources())?.resources.map((r) => (r as { uri?: string }).uri)).toEqual(["ui://metrics/card"]);
+
+    const surface = habitat.createA2ASurface({ endpointUrl: "http://127.0.0.1/a2a", allowUnauthenticatedLoopback: true, uiResources: true });
+    httpServer = createServer(async (req, res) => {
+      if (!(await surface.httpHandler(req, res))) res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", resolve));
+    const addr = httpServer.address();
+    const baseUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+    const card = await (await fetch(`${baseUrl}/.well-known/agent-card.json`)).json() as { defaultOutputModes: string[] };
+    expect(card.defaultOutputModes).toEqual(["text/plain", "text/html"]);
+
+    const rpc = (body: unknown) =>
+      fetch(`${baseUrl}/a2a`, { method: "POST", headers: { "content-type": "application/json", "a2a-version": "1.0" }, body: JSON.stringify(body) });
+    const sent = (await (await rpc({ jsonrpc: "2.0", id: "1", method: "SendMessage", params: { message: { messageId: "m-ui", role: "ROLE_USER", parts: [{ text: "Show the card" }] } } })).json()) as { result?: { task?: { id: string } } };
+    let viewUrl: string | undefined;
+    for (let i = 0; i < 40 && !viewUrl; i++) {
+      const got = JSON.stringify(await (await rpc({ jsonrpc: "2.0", id: `g${i}`, method: "GetTask", params: { id: sent.result?.task?.id } })).json());
+      viewUrl = got.match(/http:\/\/127\.0\.0\.1\/a2a\/ui\/[0-9a-f-]+/)?.[0];
+      if (!viewUrl) await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(viewUrl).toBeTruthy();
+    const view = await fetch(viewUrl!.replace("http://127.0.0.1", baseUrl));
+    expect(view.status).toBe(200);
+    expect(view.headers.get("content-security-policy")).toMatch(/^sandbox/);
+    expect(await view.text()).toContain("<div id=lift>42% lift</div>");
+    const forged = await fetch(viewUrl!.replace("http://127.0.0.1", baseUrl).replace(/.$/, (c) => (c === "0" ? "1" : "0")));
+    expect(forged.status).toBe(404);
 
     await habitat.close();
   });
