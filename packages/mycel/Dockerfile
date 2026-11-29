@@ -11,7 +11,7 @@
 #   docker build -t mycel -f packages/mycel/Dockerfile .
 
 FROM node:22-slim AS esbuild-binary
-RUN npm install --prefix /opt/esbuild esbuild@0.28.1 \
+RUN npm install --prefix /opt/esbuild esbuild@0.28.2 \
     && cp /opt/esbuild/node_modules/esbuild/bin/esbuild /esbuild \
     && chmod 0755 /esbuild
 
