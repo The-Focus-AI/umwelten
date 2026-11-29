@@ -22,11 +22,11 @@
     "@umwelten/pi": "workspace:*",
     "@umwelten/sessions": "workspace:*",
     "@umwelten/supplier": "workspace:*",
-    "commander": "^15.0.0"
+    "commander": "^15.1.0"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "tsx": "^4.23.1",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },

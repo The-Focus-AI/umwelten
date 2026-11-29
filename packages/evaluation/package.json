@@ -30,10 +30,10 @@
     "@earendil-works/pi-schema": "1.6.0",
     "@umwelten/habitat": "workspace:*",
     "@umwelten/pi": "workspace:*",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
+    "@types/node": "^26.6.11",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },

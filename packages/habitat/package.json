@@ -34,11 +34,11 @@
     "@mcp-ui/server": "^6.1.0",
     "@umwelten/pi": "workspace:*",
     "@umwelten/protocols": "workspace:*",
-    "jose": "^6.2.4",
-    "zod": "^4.4.3"
+    "jose": "^6.2.18",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
+    "@types/node": "^26.6.11",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },
