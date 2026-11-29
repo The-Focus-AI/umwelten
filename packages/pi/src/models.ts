@@ -544,6 +544,9 @@ export async function registerMycelProviderOn(
     compat: {
       supportsUsageInStreaming: true,
       maxTokensField: "max_tokens",
+      // Mycel relays to OpenRouter-style upstreams that cache only at explicit
+      // `cache_control` breakpoints; without them Anthropic models never cache.
+      cacheControlFormat: "anthropic",
     },
     headers,
   }));
@@ -795,6 +798,9 @@ function createAdHocTarget(input: {
             maxTokensField: "max_tokens" as const,
             ...(input.providerId === "openrouter"
               ? { thinkingFormat: "openrouter" as const }
+              : {}),
+            ...(input.providerId === "mycel"
+              ? { cacheControlFormat: "anthropic" as const }
               : {}),
           },
         }
