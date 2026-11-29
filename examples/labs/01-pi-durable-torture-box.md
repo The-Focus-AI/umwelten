@@ -137,3 +137,29 @@ Pass criteria:
 Tuning hints if the agent struggles:
 - **Fork or resume SQLite lock errors (`SQLITE_BUSY`):** Remind the agent of the single-writer invariant in `docs/specs/orchestration/durable-habitats.md`: close the parent `DurableHabitat` (`await habitat.close()`) *before* spawning a child worker on the same `habitat.sqlite` path, and wait for the killed child's `exit` event *before* reopening in the parent.
 - **Mock tool rounds stop after 1 turn:** Remind the agent that `fauxAssistantMessage(blocks)` defaults `stopReason` to `"stop"`; pass `{ stopReason: "toolUse" }` on tool-call turns.
+
+---
+
+## 7. What We've Learned
+
+The prototype lives in [`examples/lab-01-pi-durable/`](../lab-01-pi-durable/). Its offline `--smoke` run and a live run on `mycel:z-ai/glm-5.3-flash` both pass all five drills.
+
+**Deck:** [Building on Pi & Pi Durable — Lab 01 Torture Box](https://artifacts.thefocus.ai/a/bkgFgo2ilkg) (unlisted link). The source is [`examples/lab-01-pi-durable/presentation.html`](../lab-01-pi-durable/presentation.html). It covers the building blocks of pi and pi-durable, how `@umwelten/habitat` composes them, and how each drill maps onto pi-durable's records.
+
+### Answers to the questions in section 1
+
+- **Crash safety:** After `SIGKILL` mid-generation, every committed entry survived. On reopen, `inspect()` showed the generation task as `pending`, and `resume()` produced the answer. The `write` tool call had already committed its result, so its task was `terminal` and the write did not run again. Not tested: a kill *during* a tool's execution, where the tool may run twice and needs its own idempotency.
+- **Zero-copy forks:** A fork is one `conversations` row with `parent: { conversationId, at }`; no entries are copied. The parent's entry count stayed the same. Documents declared `fork: "initial"`, such as `ConversationAnnotationsDoc`, start empty on the fork.
+- **Cron wakes and eviction:** `HabitatCronTask` stores its `until` deadline in the task row. Because of that, `wake().at` survives `HabitatHost.evictIdle()`, and a reopened Habitat fires on time and re-arms for the next minute.
+- **Repo write boundaries:** `createRepoScopeExtension` allowed reads in `mounted-lib/`, blocked writes there, and left the checksum unchanged. A blocked call is committed as an ordinary error tool result.
+
+### Gotchas
+
+- **Probes only see text.** `TurnAnnotationProbe.evaluate` gets the last user and assistant text. The `tool-audit` probe needed a `ToolTask` `afterTool` hook (`lab.guard-log`) to see tool calls.
+- **Cron works to the minute, and the Harness reads its clock at open.** `/cron` warps `Date.now` forward, and only a Habitat reopened after the warp sees it.
+- **Live models may refuse the guard drill.** In one live run GLM declined to attempt the mounted write, so the block never fired. Live mode accepts that as long as the checksum is unchanged; offline mode requires the block.
+- **One writer per `habitat.sqlite`.** The crash worker uses its own `crash-lab/habitat.sqlite`, and the parent opens it only after the worker's `exit` event.
+- **`--live` through Mycel needs `MYCEL_URL`.** It defaults to `localhost:7438`. Use `MYCEL_URL=https://mycel.thefocus.ai`.
+- **`--smoke` runs everything and exits.** Leave it off for the interactive REPL.
+- **Querying the SQLite file directly:** the `kind` and `key_value` columns are JSON-encoded, so match `kind = '"pi.user"'` with the inner quotes.
+- **Each run has its own `$TMPDIR/umwelten-lab01-*` root.** Don't glob-delete those folders while a REPL is open: the running session loses its Owned and Mounted directories.
