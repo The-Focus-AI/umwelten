@@ -30,7 +30,7 @@
     "@types/node": "^26.1.2",
     "@types/ws": "^8.18.1",
     "playwright-core": "^1.62.1",
-    "tsup": "^8.5.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },
