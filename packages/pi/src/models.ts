@@ -468,7 +468,7 @@ export function getPiModels(): MutableModels {
   loadEnv();
   if (!sharedModels) {
     sharedModels = builtinModels({
-      identity: { userAgent: { custom: "umwelten/0.7.0" }, attribution: null },
+      identity: { userAgent: { custom: "umwelten/0.7.1" }, attribution: null },
     });
     loadPiModelsJsonInto(sharedModels);
     for (const p of registeredPlugins.values()) {
@@ -816,7 +816,7 @@ function createAdHocTarget(input: {
         : openAICompletionsApi();
 
   const models = createModels({
-    identity: { userAgent: { custom: "umwelten/0.7.0" }, attribution: null },
+    identity: { userAgent: { custom: "umwelten/0.7.1" }, attribution: null },
   });
   models.setProvider(
     createProvider({

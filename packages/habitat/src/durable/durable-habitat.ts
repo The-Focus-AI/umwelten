@@ -402,7 +402,7 @@ export class DurableHabitat {
     const card = AgentCard.fromJSON({
       name: this.name,
       description: this.description,
-      version: "0.7.0",
+      version: "0.7.1",
       supportedInterfaces: [
         {
           url: options.endpointUrl,
