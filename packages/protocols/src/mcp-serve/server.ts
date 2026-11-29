@@ -79,7 +79,7 @@ export interface McpHttpServer {
 }
 
 export function createMcpServer(config: McpServeConfig): McpHttpServer {
-  const { name, version = '0.1.0', upstream, registerTools, store, staticRoot, skills } = config;
+  const { name, version = '0.1.0', upstream, registerTools, store, staticRoot, skills, onRequest } = config;
   const port = config.port ?? 8080;
 
   const handleMcpRequest = createMcpRequestHandler({
@@ -89,6 +89,7 @@ export function createMcpServer(config: McpServeConfig): McpHttpServer {
     store,
     registerTools,
     skills,
+    onRequest,
   });
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {

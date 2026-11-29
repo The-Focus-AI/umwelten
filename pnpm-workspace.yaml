@@ -1,5 +1,6 @@
 packages:
   - 'packages/*'
+  - 'apps/focus-skills'
 allowBuilds:
   '@google/genai': false
   '@modelcontextprotocol/ext-apps': false

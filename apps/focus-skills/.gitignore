@@ -1,0 +1,4 @@
+# Fetched at build time from standards.json's pinned commit.
+skills/
+# Vercel Build Output API output (scripts/build-vercel.ts) and local link.
+.vercel/

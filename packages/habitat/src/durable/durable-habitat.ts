@@ -9,6 +9,7 @@
  * plus native A2A 1.0 serving via `@leocavalcante/pi-a2a/durable`.
  */
 
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
@@ -17,6 +18,7 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import {
   AssistantEntry,
   createRegistry,
+  ToolResultEntry,
   Harness,
   MemoryStorage,
   type Conversation,
@@ -61,6 +63,10 @@ import {
   type DurableScheduleSpec,
   type TurnFanoutExtensionOptions,
 } from "./extensions.js";
+
+function isLoopback(address: string | undefined): boolean {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
 
 function isPrivateOrForwardedTls(req: IncomingMessage): boolean {
   const proto = (req.headers["x-forwarded-proto"] as string | undefined)
@@ -369,9 +375,15 @@ export class DurableHabitat {
    * skills the Habitat *serves* on its own MCP surface may be advertised too
    * (`servedMcpSkills`, as `mcp-skill:<uri>` agent skills tagged `mcp-skill`);
    * MCP skills it has *loaded* from other servers never are.
+   *
+   * With `uiResources`, the card also advertises `text/html` output and each
+   * completed task carries the `ui://` HTML views its turn produced as URL
+   * artifacts under `<endpointUrl>/ui/…`. The URLs hold an unguessable MAC and
+   * are served with the same authentication as the A2A endpoint.
    */
   createA2ASurface(options: {
     endpointUrl: string;
+    uiResources?: boolean;
     servedMcpSkills?: readonly McpSkillEntry[];
     bearerToken?: string;
     bearerFormat?: string;
@@ -390,7 +402,7 @@ export class DurableHabitat {
     const card = AgentCard.fromJSON({
       name: this.name,
       description: this.description,
-      version: "0.6.0",
+      version: "0.7.0",
       supportedInterfaces: [
         {
           url: options.endpointUrl,
@@ -414,7 +426,7 @@ export class DurableHabitat {
           }
         : {}),
       defaultInputModes: ["text/plain"],
-      defaultOutputModes: ["text/plain"],
+      defaultOutputModes: options.uiResources ? ["text/plain", "text/html"] : ["text/plain"],
       skills: [
         {
           id: this.id,
@@ -426,9 +438,45 @@ export class DurableHabitat {
       ],
     });
 
+    const endpoint = new URL(options.endpointUrl);
+    const uiPrefix = `${endpoint.pathname.replace(/\/$/, "")}/ui/`;
+    const uiKey = randomBytes(32);
+    const uiMac = (submissionId: number, index: number): string =>
+      createHmac("sha256", uiKey).update(`${submissionId}:${index}`).digest("hex").slice(0, 32);
+
     const adapter = createDurableA2A({
       harness: this.harness,
       card,
+      ...(options.uiResources
+        ? {
+            fileArtifacts: async (task) => {
+              const answerId = [...task.history]
+                .reverse()
+                .find((m) => m.messageId.startsWith("answer-"))?.messageId;
+              const submissionId = Number(answerId?.slice("answer-".length));
+              if (!Number.isInteger(submissionId)) return [];
+              const html = await this.turnUIHtml(submissionId);
+              return html.slice(0, 4).map((r, index) => ({
+                artifactId: `ui-${index}`,
+                name: r.uri,
+                description: "Interactive ui:// view produced during this turn",
+                parts: [
+                  {
+                    content: {
+                      $case: "url" as const,
+                      value: `${endpoint.origin}${uiPrefix}${submissionId}-${index}-${uiMac(submissionId, index)}`,
+                    },
+                    mediaType: "text/html",
+                    filename: "",
+                    metadata: { uri: r.uri },
+                  },
+                ],
+                extensions: [],
+                metadata: undefined,
+              }));
+            },
+          }
+        : {}),
       conversation: async (identity: A2AIdentity) => {
         const key = `${identity.tenant}:${identity.userId}`;
         const existingId = this.userConversations.get(key);
@@ -477,10 +525,88 @@ export class DurableHabitat {
           configurable: true,
         });
       }
+      const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (options.uiResources && req.method === "GET" && pathname.startsWith(uiPrefix)) {
+        await this.serveUIView(req, res, pathname.slice(uiPrefix.length), uiMac, async () =>
+          auth
+            ? await auth(req)
+            : options.allowUnauthenticatedLoopback && isLoopback(req.socket.remoteAddress)
+              ? "loopback-owner"
+              : undefined,
+        );
+        return true;
+      }
       return rawHttpHandler(req, res);
     };
 
     return { adapter, httpHandler };
+  }
+
+  /** Inline HTML `ui://` resources from tool results between a submission's input and its answer. */
+  private async turnUIHtml(
+    submissionId: number,
+  ): Promise<Array<{ uri: string; html: string }>> {
+    const handle = await this.harness.submission(
+      submissionId as Parameters<Harness["submission"]>[0],
+      BACKGROUND_CONTEXT,
+    );
+    const submission = await handle?.status(BACKGROUND_CONTEXT);
+    if (!submission || submission.type !== "input" || submission.status !== "done") return [];
+    const conversation = await this.harness.conversation(submission.conversationId, BACKGROUND_CONTEXT);
+    if (!conversation) return [];
+    const page = await conversation.entries(
+      { order: "ascending", minEntryId: submission.entry, maxEntryId: submission.answer },
+      500,
+      undefined,
+      BACKGROUND_CONTEXT,
+    );
+    const out: Array<{ uri: string; html: string }> = [];
+    for (const entry of page.items) {
+      const message = entry.model?.[0];
+      if (!ToolResultEntry.is(entry) || message?.role !== "toolResult") continue;
+      const carried = (message.details as { uiResources?: unknown } | undefined)?.uiResources;
+      for (const r of Array.isArray(carried) ? carried : []) {
+        const res = r as { uri?: unknown; mimeType?: unknown; text?: unknown };
+        if (typeof res.uri === "string" && typeof res.text === "string" && String(res.mimeType).startsWith("text/html")) {
+          out.push({ uri: res.uri, html: res.text });
+        }
+      }
+    }
+    return out;
+  }
+
+  private async serveUIView(
+    req: IncomingMessage,
+    res: ServerResponse,
+    ref: string,
+    mac: (submissionId: number, index: number) => string,
+    identify: () => Promise<string | undefined>,
+  ): Promise<void> {
+    const deny = (status: number, error: string): void => {
+      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify({ error }));
+    };
+    let identity: string | undefined;
+    try {
+      identity = await identify();
+    } catch {
+      identity = undefined;
+    }
+    if (!identity) return deny(401, "Authentication required.");
+    const m = ref.match(/^(\d+)-(\d+)-([0-9a-f]{32})$/);
+    if (!m) return deny(404, "Not found");
+    const [submissionId, index] = [Number(m[1]), Number(m[2])];
+    const expected = Buffer.from(mac(submissionId, index));
+    if (!timingSafeEqual(expected, Buffer.from(m[3]))) return deny(404, "Not found");
+    const view = (await this.turnUIHtml(submissionId))[index];
+    if (!view) return deny(404, "Not found");
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      // Same isolation the chat client's iframe sandbox gives: scripts, no same-origin.
+      "content-security-policy": "sandbox allow-scripts allow-forms",
+    });
+    res.end(view.html);
   }
 
   async close(ctx: Context = BACKGROUND_CONTEXT): Promise<void> {

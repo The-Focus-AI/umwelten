@@ -8,7 +8,7 @@
     "test:run": "vitest run --reporter=verbose",
     "test:integration": "vitest run --config vitest.integration.config.ts --reporter=verbose",
     "test:all": "pnpm test:run && pnpm test:integration",
-    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\" && eslint --no-ignore \"examples/**/*.ts\"",
+    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\" && eslint --no-ignore \"examples/**/*.ts\" \"apps/focus-skills/{src,scripts}/**/*.ts\"",
     "cli": "NODE_OPTIONS='--no-deprecation' tsx packages/cli/src/entry.ts",
     "specs:check": "node --experimental-strip-types .agents/skills/spec-refactor/scripts/check-specs.ts --root .",
     "specs:effective": "node --experimental-strip-types .agents/skills/spec-refactor/scripts/check-specs.ts --root . --effective",
@@ -23,9 +23,10 @@
     "demo:multi-a2a": "tsx examples/multi-a2a/e2e.ts",
     "demo:client-env": "tsx examples/client-env/run.ts",
     "demo:mcp-skills": "tsx examples/mcp-skills-chat/e2e.ts",
+    "demo:focus-skills": "tsx examples/mcp-skills-chat/focus-skills-e2e.ts",
     "demo:mcp-skills:conformance": "bash examples/mcp-skills-chat/conformance.sh",
     "site:build": "tsx scripts/build-site.ts",
-    "typecheck": "for d in packages/*/tsconfig.json examples/tsconfig.json; do tsc --noEmit -p \"$d\" || exit 1; done"
+    "typecheck": "for d in packages/*/tsconfig.json examples/tsconfig.json apps/focus-skills/tsconfig.json; do tsc --noEmit -p \"$d\" || exit 1; done"
   },
   "keywords": [
     "pi",
@@ -63,7 +64,7 @@
     "@umwelten/sessions": "workspace:*",
     "@umwelten/substrate": "workspace:*",
     "@umwelten/supplier": "workspace:*",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "eslint": "^10.15.0",
     "jose": "^6.2.18",
     "marked": "18.3.0",
@@ -72,7 +73,7 @@
     "tsup": "^8.5.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.10",
+    "vitest": "^5.1.2",
     "zod": "^4.6.7"
   },
   "pnpm": {

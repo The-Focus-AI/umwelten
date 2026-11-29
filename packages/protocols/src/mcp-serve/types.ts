@@ -75,6 +75,29 @@ export type McpToolRegistrar = (
   getUpstreamToken: () => Promise<string>,
 ) => Promise<void>;
 
+// ── Request Observation ─────────────────────────────────────────────
+
+/**
+ * One authenticated JSON-RPC request to `/mcp`, reported to
+ * `McpServeConfig.onRequest` before the SDK serves it (usage metering).
+ * Notifications and responses are not reported.
+ */
+export interface McpServeRequestEvent {
+  /** The principal the bearer token belongs to (the upstream user id). */
+  userId: string;
+  /** The OAuth client the bearer token was issued to (DCR `client_id`). */
+  oauthClientId: string;
+  /** JSON-RPC method, e.g. `resources/read`, `skills/list`. */
+  method: string;
+  params: Record<string, unknown> | undefined;
+  /**
+   * The MCP client implementation, when the request says: every 2026-07-28
+   * request carries it in `_meta["io.modelcontextprotocol/clientInfo"]`; on
+   * 2025-era connections only `initialize` carries it (`params.clientInfo`).
+   */
+  clientInfo?: { name: string; version?: string };
+}
+
 // ── Store Interfaces ────────────────────────────────────────────────
 
 export interface OAuthClient {
@@ -166,4 +189,10 @@ export interface McpServeConfig {
    * `await loadSkills(dir)` from `@modelcontextprotocol/server/ext/skills/node`.
    */
   skills?: SkillsExtension;
+  /**
+   * Called for every authenticated JSON-RPC request to `/mcp`, before it is
+   * served (so serverless hosts cannot freeze it after the response ends).
+   * Errors are logged and never fail the request.
+   */
+  onRequest?: (event: McpServeRequestEvent) => void | Promise<void>;
 }

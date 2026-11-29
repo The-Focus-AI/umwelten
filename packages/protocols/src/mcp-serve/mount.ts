@@ -63,7 +63,7 @@ export function isMcpServeMountPath(subPath: string): boolean {
 }
 
 export function createMcpServeMount(config: McpServeMountConfig): McpServeMount {
-  const { name, version = '0.1.0', upstream, registerTools, store, skills } = config;
+  const { name, version = '0.1.0', upstream, registerTools, store, skills, onRequest } = config;
 
   const handleMcpRequest = createMcpRequestHandler({
     serverName: name,
@@ -72,6 +72,7 @@ export function createMcpServeMount(config: McpServeMountConfig): McpServeMount 
     store,
     registerTools,
     skills,
+    onRequest,
   });
 
   return {

@@ -20,7 +20,7 @@
 import { exec } from "node:child_process";
 import { homedir } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -70,6 +70,10 @@ export interface AgentOptions {
   approvalsPath?: string;
   /** Names of local filesystem skills, for collision reporting. */
   localSkillNames?: string[];
+  /** Loopback port for OAuth sign-in callbacks (`http://127.0.0.1:<port>/callback`). Default 3339. */
+  oauthPort?: number;
+  /** Directory for OAuth client registrations and tokens, one file per label. Default `~/.umwelten/mcp-auth`. */
+  authDir?: string;
 }
 
 interface ConnectedEndpoint {
@@ -80,6 +84,8 @@ interface ConnectedEndpoint {
   client?: RemoteMcpClient;
   extension?: Extension;
   error?: string;
+  /** OAuth sign-in for servers that answered 401: `url` is where the operator signs in. */
+  auth?: { status: "signing-in" | "signed-in"; url?: string };
 }
 
 export interface RunningAgent {
@@ -201,15 +207,42 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
     if (endpoints.has(chosen)) chosen = `${chosen}-${card.kind}`;
     if (endpoints.has(chosen)) throw new Error(`Label "${chosen}" is already in use.`);
     const endpoint: ConnectedEndpoint = { label: chosen, url, kind: card.kind, card };
-    if (card.kind === "mcp" && card.auth !== "oauth-required") {
-      const client = new RemoteMcpClient({ serverUrl: url, label: chosen, interactiveAuth: false });
-      await client.connect();
+    const attach = async (client: RemoteMcpClient) => {
       endpoint.client = client;
       endpoint.extension = bridgeMcpClientToExtension(client);
       habitat.registry.install(endpoint.extension);
       await host.addServer(client);
+    };
+    if (card.kind === "mcp" && card.auth !== "oauth-required") {
+      const client = new RemoteMcpClient({ serverUrl: url, label: chosen, interactiveAuth: false });
+      await client.connect();
+      await attach(client);
     } else if (card.auth === "oauth-required") {
-      endpoint.error = "Server requires OAuth; connect with RemoteMcpClient interactively.";
+      // OAuth (DCR + PKCE): the sign-in URL is shown to the operator instead of
+      // opening a browser here; the callback returns to this host's loopback port.
+      endpoint.auth = { status: "signing-in" };
+      const client = new RemoteMcpClient({
+        serverUrl: url,
+        label: chosen,
+        clientName: `umwelten ${name}`,
+        ...(options.oauthPort ? { oauthPort: options.oauthPort } : {}),
+        ...(options.authDir ? { authStorePath: join(options.authDir, `${chosen}.json`) } : {}),
+        onAuthorizationUrl: (authUrl) => {
+          endpoint.auth = { status: "signing-in", url: authUrl.toString() };
+          console.log(`sign in to "${chosen}": ${authUrl}`);
+        },
+      });
+      void client
+        .connect()
+        .then(async () => {
+          if (endpoints.get(chosen) !== endpoint) return void client.disconnect();
+          await attach(client);
+          endpoint.auth = { status: "signed-in" };
+        })
+        .catch((error: unknown) => {
+          endpoint.auth = undefined;
+          endpoint.error = `Sign-in failed: ${error instanceof Error ? error.message : String(error)}`;
+        });
     }
     endpoints.set(chosen, endpoint);
     return endpoint;
@@ -269,6 +302,7 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
         url: e.url,
         kind: e.kind,
         error: e.error,
+        auth: e.auth,
         name: e.card?.name,
         version: e.card?.version,
         description: e.card?.description,
@@ -430,6 +464,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       bash: { type: "boolean", default: false },
       connect: { type: "string", multiple: true },
       approvals: { type: "string" },
+      "oauth-port": { type: "string" },
     },
   });
   const server = await startAgent({
@@ -439,13 +474,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     bash: values.bash,
     // e.g. --approvals ~/.umwelten/mcp-skills/approvals.json to keep approvals across runs
     approvalsPath: values.approvals?.replace(/^~(?=\/)/, homedir()),
+    oauthPort: values["oauth-port"] ? Number(values["oauth-port"]) : undefined,
   });
   // --connect url  or  --connect label=url
   for (const spec of values.connect ?? []) {
     const [label, url] = spec.includes("=") ? [spec.slice(0, spec.indexOf("=")), spec.slice(spec.indexOf("=") + 1)] : [undefined, spec];
     try {
       const e = await server.connect(url, label);
-      console.log(`connected ${e.kind} ${url} as "${e.label}"`);
+      console.log(`${e.auth ? "signing in to" : "connected"} ${e.kind} ${url} as "${e.label}"`);
     } catch (error) {
       console.error(`could not connect ${url}: ${String(error)}`);
     }

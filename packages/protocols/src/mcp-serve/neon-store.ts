@@ -3,7 +3,7 @@
  * Uses @neondatabase/serverless for HTTP-based queries (no WebSocket needed).
  */
 
-import { neon } from '@neondatabase/serverless';
+import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import type {
   McpServeStore,
   OAuthClient,
@@ -13,10 +13,12 @@ import type {
 } from './types.js';
 
 export class NeonStore implements McpServeStore {
-  private sql;
+  /** The Neon HTTP query function, for subclasses that add their own tables. */
+  protected readonly sql: NeonQueryFunction<false, false>;
 
-  constructor(databaseUrl: string) {
-    this.sql = neon(databaseUrl);
+  /** A Neon connection string, or an existing Neon query function. */
+  constructor(database: string | NeonQueryFunction<false, false>) {
+    this.sql = typeof database === 'string' ? neon(database) : database;
   }
 
   // ── Schema Setup ────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 {
   "name": "umwelten",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -49,7 +49,7 @@
     "chalk": "^6.0.1",
     "cli-table3": "^0.6.5",
     "commander": "^15.1.0",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "esbuild": "^0.28.2",
     "jose": "^6.2.18",
     "undici": "^8.13.1",

@@ -54,6 +54,7 @@ dotenvx run -- pnpm tsx examples/evals/tool-math.ts   # Multi-step Pi tools + Pa
 pnpm tsx examples/jev/run.ts                          # Calibrated judgment dry-run (--live for API calls)
 pnpm tsx examples/mycel-e2e/run.ts                    # Full Exchange + Supplier metering E2E
 pnpm run demo:mcp-skills                              # MCP skills chat host ↔ skill server E2E (examples/mcp-skills-chat)
+pnpm run demo:focus-skills                            # Focus skills server (apps/focus-skills): GitHub sign-in, skills, usage rows E2E
 ```
 
 ## Specifications (`session-spec-verify`)

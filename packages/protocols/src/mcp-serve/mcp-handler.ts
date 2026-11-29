@@ -14,7 +14,7 @@ import {
   type McpRequestContext,
 } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
-import type { McpServeStore, UpstreamOAuthProvider, McpToolRegistrar } from './types.js';
+import type { McpServeStore, UpstreamOAuthProvider, McpToolRegistrar, McpServeRequestEvent } from './types.js';
 import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills';
 import { hashToken } from './oauth/token.js';
 
@@ -25,6 +25,7 @@ export interface McpHandlerConfig {
   store: McpServeStore;
   registerTools: McpToolRegistrar;
   skills?: SkillsExtension;
+  onRequest?: (event: McpServeRequestEvent) => void | Promise<void>;
 }
 
 /** The authenticated principal, carried to the server factory through `AuthInfo.extra`. */
@@ -32,13 +33,56 @@ interface McpServePrincipal {
   userId: string;
 }
 
-async function authenticateRequest(req: IncomingMessage, store: McpServeStore): Promise<string | null> {
+/** The bearer's user and OAuth client, for an unexpired access token only (never a refresh token). */
+async function authenticateRequest(
+  req: IncomingMessage,
+  store: McpServeStore,
+): Promise<{ userId: string; clientId: string } | null> {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) return null;
 
-  const token = auth.slice(7);
-  const hash = hashToken(token);
-  return store.getUserByTokenHash(hash);
+  const row = await store.getTokenByHash(hashToken(auth.slice(7)));
+  if (!row || row.token_type !== 'access' || new Date(row.expires_at) <= new Date()) return null;
+  return { userId: row.user_id, clientId: row.client_id };
+}
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new Error('request body too large');
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
+
+const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
+
+/** The JSON-RPC requests (not notifications) in a body, as `onRequest` events. */
+function requestEvents(body: unknown, userId: string, oauthClientId: string): McpServeRequestEvent[] {
+  const messages = Array.isArray(body) ? body : [body];
+  const events: McpServeRequestEvent[] = [];
+  for (const m of messages) {
+    if (!m || typeof m !== 'object') continue;
+    const msg = m as { id?: unknown; method?: unknown; params?: Record<string, unknown> };
+    if (typeof msg.method !== 'string' || msg.id === undefined) continue;
+    const meta = msg.params?._meta as Record<string, unknown> | undefined;
+    const info = (meta?.[CLIENT_INFO_META_KEY] ??
+      (msg.method === 'initialize' ? msg.params?.clientInfo : undefined)) as { name?: unknown; version?: unknown } | undefined;
+    events.push({
+      userId,
+      oauthClientId,
+      method: msg.method,
+      params: msg.params,
+      ...(typeof info?.name === 'string'
+        ? { clientInfo: { name: info.name, ...(typeof info.version === 'string' ? { version: info.version } : {}) } }
+        : {}),
+    });
+  }
+  return events;
 }
 
 function sendUnauthorized(res: ServerResponse, publicBaseUrl: string, opts?: { head?: boolean }): void {
@@ -115,8 +159,8 @@ export function createMcpRequestHandler(config: McpHandlerConfig): (
 
     // Handle HEAD probes (e.g., from Claude Code OAuth)
     if (req.method === 'HEAD') {
-      const userId = await authenticateRequest(req, store);
-      if (!userId) {
+      const principal = await authenticateRequest(req, store);
+      if (!principal) {
         sendUnauthorized(res, publicBaseUrl, { head: true });
         return;
       }
@@ -141,20 +185,43 @@ export function createMcpRequestHandler(config: McpHandlerConfig): (
       return;
     }
 
-    const userId = await authenticateRequest(req, store);
-    if (!userId) {
+    const principal = await authenticateRequest(req, store);
+    if (!principal) {
       sendUnauthorized(res, publicBaseUrl);
       return;
     }
+    const { userId } = principal;
 
     const token = req.headers.authorization!.slice(7);
     const authInfo: AuthInfo = {
       token,
-      clientId: userId,
+      clientId: principal.clientId,
       scopes: [],
       extra: { userId } satisfies McpServePrincipal,
     };
     (req as IncomingMessage & { auth?: AuthInfo }).auth = authInfo;
-    await nodeHandler(req as IncomingMessage & { auth?: AuthInfo }, res);
+
+    if (!config.onRequest || req.method !== 'POST') {
+      await nodeHandler(req as IncomingMessage & { auth?: AuthInfo }, res);
+      return;
+    }
+
+    // Read the body here so the requests can be reported; the SDK adapter
+    // takes it pre-parsed instead of reading the (now consumed) stream.
+    let body: unknown;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
+      return;
+    }
+    // Recorded before serving: serverless hosts may freeze the function once
+    // the response ends, so work after it is not guaranteed to finish.
+    const onRequest = config.onRequest;
+    await Promise.all(
+      requestEvents(body, userId, principal.clientId).map(async (event) => onRequest(event)),
+    ).catch((error) => console.error('mcp-serve onRequest failed:', error));
+    await nodeHandler(req as IncomingMessage & { auth?: AuthInfo }, res, body);
   };
 }
