@@ -69,6 +69,9 @@
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .legend .status { margin: 0; }
   .note { color: var(--warn); font-size: 12px; margin-top: 8px; }
+  .source.signin .summary { padding: 12px 14px; }
+  .signin-btn { display: inline-block; margin-top: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; padding: 6px 14px; border-radius: 8px; }
+  .signin-btn:hover { filter: brightness(1.08); }
 
   /* conversation */
   main { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
@@ -255,8 +258,14 @@ function skillRow(s, k) {
 function renderSources(st) {
   if (!st.servers.length) { $("sources").innerHTML = `<div class="desc" style="color:var(--muted)">Nothing connected yet. Add an MCP server to give the agent tools and skills.</div>`; return; }
   $("sources").innerHTML = st.servers.map((s) => {
+    if (s.auth?.status === "signing-in") {
+      return `<div class="source signin" data-testid="signin"><div class="summary"><div class="name">${esc(s.label)} <span class="tag">MCP</span></div>
+        <div class="sub">This server asks you to sign in before it lists its skills.</div>
+        ${s.auth.url ? `<a class="signin-btn" href="${esc(s.auth.url)}" target="_blank" rel="noopener">Sign in</a>` : `<div class="sub">Preparing sign-in…</div>`}
+        <div class="source-foot"><span class="desc mono url" title="${esc(s.url)}">${esc(s.url)}</span><button class="link" onclick="removeSource('${esc(s.label)}')">Cancel</button></div></div></div>`;
+    }
     const sub = s.kind === "mcp"
-      ? `${s.skills.length} skill${s.skills.length === 1 ? "" : "s"} · ${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}${s.protocolVersion ? ` · MCP ${esc(s.protocolVersion)}` : ""}`
+      ? `${s.skills.length} skill${s.skills.length === 1 ? "" : "s"} · ${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}${s.protocolVersion ? ` · MCP ${esc(s.protocolVersion)}` : ""}${s.auth?.status === "signed-in" ? " · signed in" : ""}`
       : `${s.a2aSkills.length} advertised capabilit${s.a2aSkills.length === 1 ? "y" : "ies"}`;
     const body = s.kind === "mcp" ? `
       <h3>Skills</h3>${s.skills.map((k) => skillRow(s, k)).join("") || `<div class="desc">none</div>`}

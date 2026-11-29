@@ -27,6 +27,7 @@ export default [
 		files: [
 			"packages/*/src/**/*.{ts,tsx}",
 			"examples/**/*.ts",
+			"apps/focus-skills/**/*.ts",
 		],
 		languageOptions: {
 			parser: tsParser,

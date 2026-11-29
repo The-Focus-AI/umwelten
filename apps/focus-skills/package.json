@@ -1,0 +1,25 @@
+{
+  "name": "@umwelten/focus-skills",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Focus skills: The-Focus-AI/standards skills over the MCP Skills extension, behind GitHub sign-in, with per-request usage tracking",
+  "scripts": {
+    "fetch-skills": "tsx scripts/fetch-skills.ts",
+    "dev": "tsx src/local.ts",
+    "build": "tsx scripts/build-vercel.ts",
+    "e2e": "tsx scripts/e2e.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@neondatabase/serverless": "^1.1.0",
+    "@umwelten/protocols": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3",
+    "esbuild": "^0.28.1"
+  }
+}

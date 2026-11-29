@@ -15,7 +15,7 @@ import { McpSkillHost } from '../mcp/skills/host.js';
 import { hashToken } from './oauth/token.js';
 import { createMcpServeMount, isMcpServeMountPath } from './mount.js';
 import { MemoryStore } from './memory-store.js';
-import type { UpstreamOAuthProvider } from './types.js';
+import type { McpServeRequestEvent, UpstreamOAuthProvider } from './types.js';
 
 const BASE = 'http://localhost:7430/agents/demo';
 
@@ -206,7 +206,9 @@ describe('createMcpServeMount — authenticated MCP over SDK 2.x', () => {
   it('serves per-user tools and skills, preserving ui:// resources and _meta for RemoteMcpClient', async () => {
     const store = new MemoryStore();
     await store.createToken(hashToken('tok-1'), 'user-1', 'client-1', 'access', new Date(Date.now() + 60_000));
+    await store.createToken(hashToken('refresh-1'), 'user-1', 'client-1', 'refresh', new Date(Date.now() + 60_000));
     await store.upsertUpstreamTokens('user-1', { access_token: 'upstream-a', refresh_token: 'r', expires_at: null });
+    const events: McpServeRequestEvent[] = [];
     const skills = await SkillsExtension.load(
       memorySkillFiles({ 'post/SKILL.md': '---\nname: post\ndescription: How to post\n---\nBe brief.\n' }),
     );
@@ -215,6 +217,7 @@ describe('createMcpServeMount — authenticated MCP over SDK 2.x', () => {
       upstream: stubUpstream(),
       store,
       skills,
+      onRequest: (event) => void events.push(event),
       registerTools: async (server, userId, getUpstreamToken) => {
         server.registerTool(
           'whoami',
@@ -255,6 +258,29 @@ describe('createMcpServeMount — authenticated MCP over SDK 2.x', () => {
       const host = new McpSkillHost();
       await host.addServer(client);
       expect(host.list().map((r) => r.qualifiedName)).toEqual(['demo/post']);
+      const post = host.resolve({ serverLabel: 'demo', uri: 'skill://post/SKILL.md' });
+      await host.approve(post, post.manifestHash);
+      await host.load(post);
+
+      // Every request is reported with the bearer's user, OAuth client, and the
+      // 2026-07-28 clientInfo the SDK client sends in _meta.
+      const methods = events.map((e) => e.method);
+      expect(methods).toEqual(expect.arrayContaining(['tools/list', 'tools/call', 'skills/list', 'resources/read']));
+      const read = events.find((e) => e.method === 'resources/read')!;
+      expect(read).toMatchObject({
+        userId: 'user-1',
+        oauthClientId: 'client-1',
+        params: { uri: 'skill://post/SKILL.md' },
+        clientInfo: { name: 'umwelten-mcp-client' },
+      });
+
+      // A refresh token is not a bearer credential.
+      const refused = await fetch(`http://127.0.0.1:${port}/agents/demo/mcp`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer refresh-1', 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      });
+      expect(refused.status).toBe(401);
     } finally {
       await client.disconnect();
       http.closeAllConnections();
