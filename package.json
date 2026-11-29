@@ -70,7 +70,7 @@
     "marked": "18.3.0",
     "node-forge": "1.4.4",
     "prettier": "^3.10.1",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",
