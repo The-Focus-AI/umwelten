@@ -25,6 +25,7 @@ import {
   type FetchLike,
   type OAuthClientMetadata,
   type OAuthClientProvider,
+  type OAuthDiscoveryState,
   type ServerCapabilities,
   type Tool as McpToolDescriptor,
 } from "@modelcontextprotocol/client";
@@ -46,6 +47,8 @@ interface StoredOAuthState {
   clientInformation?: StoredClientInformation;
   tokens?: StoredTokens;
   codeVerifier?: string;
+  /** Authorization-server discovery, persisted with the verifier (SEP-2352 issuer binding). */
+  discoveryState?: OAuthDiscoveryState;
 }
 
 async function ensurePrivateDir(path: string): Promise<void> {
@@ -92,6 +95,7 @@ class FileOAuthClientProvider implements OAuthClientProvider {
     readonly authStorePath: string,
     private readonly scope: string,
     private readonly clientName: string,
+    private readonly onAuthorizationUrl: (url: URL) => void = (url) => openBrowser(url.toString()),
   ) {}
 
   get redirectUrl(): string {
@@ -147,13 +151,23 @@ class FileOAuthClientProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
-    openBrowser(authorizationUrl.toString());
+    this.onAuthorizationUrl(authorizationUrl);
   }
 
   async saveCodeVerifier(codeVerifier: string): Promise<void> {
     const state = await this.load();
     state.codeVerifier = codeVerifier;
     await this.save(state);
+  }
+
+  async saveDiscoveryState(discoveryState: OAuthDiscoveryState): Promise<void> {
+    const state = await this.load();
+    state.discoveryState = discoveryState;
+    await this.save(state);
+  }
+
+  async discoveryState(): Promise<OAuthDiscoveryState | undefined> {
+    return (await this.load()).discoveryState;
   }
 
   async codeVerifier(): Promise<string> {
@@ -171,8 +185,8 @@ class FileOAuthClientProvider implements OAuthClientProvider {
       await rm(this.authStorePath, { force: true });
       return;
     }
-    if (scope === "discovery") return;
     const state = await this.load();
+    if (scope === "discovery") delete state.discoveryState;
     if (scope === "client") delete state.clientInformation;
     if (scope === "tokens") delete state.tokens;
     if (scope === "verifier") delete state.codeVerifier;
@@ -318,6 +332,12 @@ export interface RemoteMcpClientOptions {
   interactiveAuth?: boolean;
   /** Custom fetch (e.g. an in-process server's `handler.fetch` in tests). */
   fetch?: FetchLike;
+  /**
+   * Where to send the user to sign in (interactive auth). Default: print the
+   * URL and open the system browser. Hosts with their own UI show it instead;
+   * the callback still lands on `http://127.0.0.1:<oauthPort>/callback`.
+   */
+  onAuthorizationUrl?: (url: URL) => void;
 }
 
 export class RemoteMcpClient {
@@ -359,6 +379,7 @@ export class RemoteMcpClient {
       authStorePath,
       scope,
       clientName,
+      options.onAuthorizationUrl,
     );
   }
 

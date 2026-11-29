@@ -31,7 +31,11 @@ export type {
   OAuthClient,
   AuthSession,
   McpTokenRow,
+  McpServeRequestEvent,
 } from './types.js';
+
+/** `loadSkills(dir)` for `McpServeConfig.skills` (SDK 2.x Skills extension, Node). */
+export { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
 
 export { getPublicBaseUrl } from './public-url.js';
 export { hashToken } from './oauth/token.js';
