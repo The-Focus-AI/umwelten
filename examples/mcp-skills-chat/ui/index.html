@@ -124,6 +124,9 @@
 
   .scrim { display: none; }
   .side-close { display: none; }
+  /* agents without MCP sources (state.ui.sources === false): no sidebar */
+  body.no-sources .layout { grid-template-columns: minmax(0, 1fr); }
+  body.no-sources aside, body.no-sources #openDrawer { display: none !important; }
 
   /* tablet: sidebar becomes a drawer opened from the header */
   @media (max-width: 900px) {
@@ -237,7 +240,13 @@ function md(text) {
   return marked ? marked.parse(String(text)) : `<p>${esc(text).replace(/\n/g, "<br>")}</p>`;
 }
 
+// Optional per-agent copy from `state.ui`: { sources?: false, placeholder?, examplePrompt?, empty? }.
+let agentUi = {};
 function renderHeader(st) {
+  agentUi = st.ui ?? {};
+  document.body.classList.toggle("no-sources", agentUi.sources === false);
+  if (st.agent?.name) document.title = `${st.agent.name} · chat`;
+  setPlaceholder();
   $("agentDot").className = "dot";
   $("agentName").textContent = st.agent?.name ?? "Agent";
   $("agentMeta").textContent = `${st.model}${st.bash ? " · can run bash (asks first while a skill is in use)" : ""}`;
@@ -310,10 +319,32 @@ function renderUi(m, r, i) {
   const server = (m.toolName.match(/^mcp__(.+?)__/) || [])[1];
   return `<div class="ui-card"><div class="ui-head"><b>${esc(server ?? m.toolName)}</b><span class="mono">${esc(r.uri)}</span></div>${frame}</div>`;
 }
+// MCP-UI actions from a view: prompt/tool/intent become the next user turn; link opens a new tab.
+function uiActionText(d) {
+  const p = d.payload ?? {};
+  if (d.type === "prompt") return String(p.prompt ?? "").trim();
+  if (d.type === "tool" && p.toolName) return `Use ${p.toolName} with ${JSON.stringify(p.params ?? {})}`;
+  if (d.type === "intent" && p.intent) return `${p.intent} ${JSON.stringify(p.params ?? {})}`;
+  return "";
+}
+window.addEventListener("message", async (e) => {
+  const fromView = [...document.querySelectorAll("iframe[data-ui]")].some((f) => f.contentWindow === e.source);
+  if (!fromView) return;
+  if (e.data?.type === "link") {
+    const url = String(e.data.payload?.url ?? "");
+    if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const text = uiActionText(e.data ?? {});
+  if (text) {
+    try { await api("/api/chat", { text }); } catch (err) { alert(err.message); }
+    poll();
+  }
+});
 window.addEventListener("message", (e) => {
   if (e.data?.type !== "ui-size-change") return;
   const frame = [...document.querySelectorAll("iframe[data-ui]")].find((f) => f.contentWindow === e.source);
-  const h = Math.min(Math.max(Number(e.data.payload?.height) || 0, 40), 800);
+  const h = Math.min(Math.max(Number(e.data.payload?.height) || 0, 40), 2400);
   if (frame && h) { uiHeights.set(frame.dataset.ui, h); frame.style.height = `${h}px`; }
 });
 
@@ -355,7 +386,7 @@ function renderStream(st) {
   if (st.error) out.push(`<div class="error">${esc(st.error)}</div>`);
   if (!out.length) {
     const n = st.servers.reduce((a, s) => a + s.skills.length, 0);
-    out.push(`<div class="empty"><b>Ask the agent anything</b>${n ? `It can use ${n} skill${n === 1 ? "" : "s"} from connected servers. It asks you before loading one.` : "Connect an MCP server on the left to give it skills."}</div>`);
+    out.push(agentUi.empty ? `<div class="empty"><b>Ask the agent anything</b>${esc(agentUi.empty)}</div>` : `<div class="empty"><b>Ask the agent anything</b>${n ? `It can use ${n} skill${n === 1 ? "" : "s"} from connected servers. It asks you before loading one.` : "Connect an MCP server on the left to give it skills."}</div>`);
   }
   $("messages").innerHTML = out.join("");
   if (nearBottom) box.scrollTop = box.scrollHeight;
@@ -390,7 +421,10 @@ $("openDrawer").onclick = () => setDrawer(true);
 $("closeDrawer").onclick = $("scrim").onclick = () => setDrawer(false);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
 const narrow = matchMedia("(max-width: 600px)");
-const setPlaceholder = () => { $("text").placeholder = narrow.matches ? "Message the agent…" : "Message the agent… e.g. “Draft release notes for: faster CSV export, fixed login timeout”"; };
+function setPlaceholder() {
+  const example = agentUi.examplePrompt ?? "Draft release notes for: faster CSV export, fixed login timeout";
+  $("text").placeholder = narrow.matches || !example ? "Message the agent…" : `Message the agent… e.g. “${example}”`;
+}
 narrow.addEventListener("change", setPlaceholder); setPlaceholder();
 $("toggleAdd").onclick = () => { $("addForm").classList.toggle("open"); $("url").focus(); };
 $("addForm").onsubmit = async (e) => {
