@@ -34,19 +34,19 @@
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-schema": "1.6.0",
+    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-schema": "1.6.1",
     "@umwelten/sessions": "workspace:*",
     "dotenv": "^17.4.2",
-    "undici": "^8.9.0",
-    "zod": "^4.4.3"
+    "undici": "^8.13.1",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.6.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.6.0",
-    "@types/node": "^26.1.2",
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@types/node": "^26.6.11",
     "typescript": "^5.9.3",
     "vitest": "^4.1.10"
   },
