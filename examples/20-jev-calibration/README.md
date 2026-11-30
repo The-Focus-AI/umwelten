@@ -1,4 +1,16 @@
+---
+title: Calibrated judgments with Jev
+track: code-ship
+status: learned
+tests: Jev returns calibrated probability judgments, scored by Brier, RPS and ECE against an LLM baseline.
+needs: [structured-output]
+run: pnpm exec tsx examples/20-jev-calibration/run.ts
+smoke: pnpm exec tsx examples/20-jev-calibration/run.ts --mock
+---
+
 # Jev judgment pilot (experimental)
+
+**Smoke:** `pnpm exec tsx examples/20-jev-calibration/run.ts --mock` runs six judgments (two of each kind) through the generative backend on the offline faux model, scores them, and exits 1 unless all six complete. Mock scores only show the pipeline works; they say nothing about any model. See [FINDINGS.md](./FINDINGS.md).
 
 This is the first implementation milestone for the Jev labs report, tracked in
 [issue #498](https://github.com/The-Focus-AI/umwelten/issues/498). It does not
@@ -40,32 +52,32 @@ Sources checked September 19, 2026:
 
 ```sh
 # Offline: validate all 60 synthetic cases; preview three selected calls.
-pnpm exec tsx examples/jev/run.ts
+pnpm exec tsx examples/20-jev-calibration/run.ts
 
 # Paid: three calls, one of each judgment kind. Start here, not with a full run.
-pnpm exec tsx examples/jev/run.ts --live --out output/jev/openrouter-smoke
+pnpm exec tsx examples/20-jev-calibration/run.ts --live --out output/jev/openrouter-smoke
 
 # Native Jev through the deployed Mycel Exchange.
-pnpm exec tsx examples/jev/run.ts --backend mycel --live --out output/jev/mycel-jev
+pnpm exec tsx examples/20-jev-calibration/run.ts --backend mycel --live --out output/jev/mycel-jev
 
 # Extend the same smoke cache to the 60-case development pilot.
-pnpm exec tsx examples/jev/run.ts --backend mycel --live --limit 60 --out output/jev/mycel-jev
+pnpm exec tsx examples/20-jev-calibration/run.ts --backend mycel --live --limit 60 --out output/jev/mycel-jev
 
 # Reverse only choice options; unchanged binary/ordinal cases reuse the cache.
-pnpm exec tsx examples/jev/run.ts --backend mycel --live --limit 60 --reverse-options --out output/jev/mycel-jev
+pnpm exec tsx examples/20-jev-calibration/run.ts --backend mycel --live --limit 60 --reverse-options --out output/jev/mycel-jev
 
 # Rebuild the same summary without any model calls (credentials not required).
-pnpm exec tsx examples/jev/run.ts --replay --out output/jev/openrouter-smoke
+pnpm exec tsx examples/20-jev-calibration/run.ts --replay --out output/jev/openrouter-smoke
 
 # Direct TypeSafe, if desired.
-pnpm exec tsx examples/jev/run.ts --backend typesafe --live --out output/jev/typesafe-smoke
+pnpm exec tsx examples/20-jev-calibration/run.ts --backend typesafe --live --out output/jev/typesafe-smoke
 
 # Generative baseline: provider/model names use the existing Umwelten runtime.
-pnpm exec tsx examples/jev/run.ts --backend llm --provider mycel \
+pnpm exec tsx examples/20-jev-calibration/run.ts --backend llm --provider mycel \
   --model deepseek/deepseek-v4.1-flash --live --out output/jev/mycel-smoke
 
 # Full development pilot, only after smoke results and spending are reviewed.
-pnpm exec tsx examples/jev/run.ts --live --limit 60 --out output/jev/openrouter-pilot
+pnpm exec tsx examples/20-jev-calibration/run.ts --live --limit 60 --out output/jev/openrouter-pilot
 ```
 
 `--reverse-options` reverses choice option insertion order; it deliberately does

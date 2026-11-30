@@ -57,14 +57,16 @@ const cases = Array.from({ length: 20 }, (_, i) =>
     return testCase;
   });
 PILOT_CASES.forEach(validateCase);
+const mockModel = {
+  provider: values.provider ?? "google",
+  name: values.model ?? "gemini-3.8-flash",
+};
 if (values.mock) {
-  setupExampleRuntime(FAST_MODEL_ROSTER, { fresh: true });
+  // The judge model must be in the faux catalog, or pi resolves it as a real provider model.
+  setupExampleRuntime([...FAST_MODEL_ROSTER, mockModel], { fresh: true });
 }
 const backend = values.mock
-  ? createLlmJudgmentBackend({
-      provider: values.provider ?? "google",
-      name: values.model ?? "gemini-3.8-flash",
-    })
+  ? createLlmJudgmentBackend(mockModel)
   : values.backend === "llm"
     ? createLlmJudgmentBackend({
         provider: values.provider!,
@@ -81,6 +83,8 @@ if (values.mock) {
   try {
     const { records } = await runPilot(backend, cases, mockOut, {});
     const s = summarizePilot(records);
+    // A mock run that completes nothing means the pipeline is broken, not the model.
+    if (s.completed !== s.calls) process.exitCode = 1;
     console.log(
       JSON.stringify(
         {
