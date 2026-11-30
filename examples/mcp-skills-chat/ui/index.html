@@ -317,29 +317,83 @@ function renderUi(m, r, i) {
     frame = `<iframe sandbox="allow-scripts allow-forms" srcdoc="${esc(body + RESIZE)}" data-ui="${esc(key)}" style="height:${height}px"></iframe>`;
   }
   const server = (m.toolName.match(/^mcp__(.+?)__/) || [])[1];
+  if (server) frame = frame.replace("<iframe ", `<iframe data-server="${esc(server)}" `);
   return `<div class="ui-card"><div class="ui-head"><b>${esc(server ?? m.toolName)}</b><span class="mono">${esc(r.uri)}</span></div>${frame}</div>`;
 }
-// MCP-UI actions from a view: prompt/tool/intent become the next user turn; link opens a new tab.
-function uiActionText(d) {
-  const p = d.payload ?? {};
-  if (d.type === "prompt") return String(p.prompt ?? "").trim();
-  if (d.type === "tool" && p.toolName) return `Use ${p.toolName} with ${JSON.stringify(p.params ?? {})}`;
-  if (d.type === "intent" && p.intent) return `${p.intent} ${JSON.stringify(p.params ?? {})}`;
-  return "";
+// MCP Apps host for views. A view talks JSON-RPC over postMessage (ui/initialize,
+// tools/call, ui/message, ui/open-link) or older MCP-UI messages ({ type, messageId }).
+// tools/call goes to the agent's /api/apps/tools/call, which calls the MCP server that
+// rendered the view; the model is not involved. Views reload when the transcript
+// re-renders, so the latest result per view is sent again once it reconnects.
+const viewResults = new Map();
+const frameOf = (source) => [...document.querySelectorAll("iframe[data-ui]")].find((f) => f.contentWindow === source);
+async function callForView(frame, name, args) {
+  const server = frame.dataset.server;
+  if (!server) throw new Error("This view did not come from an MCP server");
+  const result = await api("/api/apps/tools/call", { server, name, arguments: args ?? {} });
+  if (result?.structuredContent !== undefined) viewResults.set(frame.dataset.ui, result);
+  return result;
+}
+async function sendAsUser(text) {
+  if (!text) return;
+  await api("/api/chat", { text });
+  poll();
 }
 window.addEventListener("message", async (e) => {
-  const fromView = [...document.querySelectorAll("iframe[data-ui]")].some((f) => f.contentWindow === e.source);
-  if (!fromView) return;
-  if (e.data?.type === "link") {
-    const url = String(e.data.payload?.url ?? "");
-    if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer");
+  const frame = frameOf(e.source);
+  if (!frame) return;
+  const d = e.data ?? {};
+  const reply = (msg) => e.source.postMessage(msg, "*");
+  if (d.jsonrpc === "2.0" && typeof d.method === "string") {
+    const ok = (result) => d.id !== undefined && reply({ jsonrpc: "2.0", id: d.id, result });
+    const fail = (err) => d.id !== undefined && reply({ jsonrpc: "2.0", id: d.id, error: { code: -32000, message: err.message ?? String(err) } });
+    try {
+      if (d.method === "ui/initialize") {
+        return ok({
+          protocolVersion: d.params?.protocolVersion ?? "2026-01-26",
+          hostInfo: { name: "umwelten chat", version: "1.0.0" },
+          hostCapabilities: { serverTools: {}, openLinks: {} },
+          hostContext: { theme: "light", displayMode: "inline" },
+        });
+      }
+      if (d.method === "ui/notifications/initialized") {
+        const latest = viewResults.get(frame.dataset.ui);
+        if (latest) reply({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: latest });
+        return;
+      }
+      if (d.method === "tools/call") return ok(await callForView(frame, d.params?.name, d.params?.arguments));
+      if (d.method === "ui/message") {
+        await sendAsUser((d.params?.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim());
+        return ok({});
+      }
+      if (d.method === "ui/open-link") {
+        const url = String(d.params?.url ?? "");
+        if (!/^https?:\/\//i.test(url)) throw new Error("Only http(s) links open");
+        window.open(url, "_blank", "noopener,noreferrer");
+        return ok({});
+      }
+      if (d.id !== undefined) fail(new Error(`Unsupported method ${d.method}`));
+    } catch (err) { fail(err); }
     return;
   }
-  const text = uiActionText(e.data ?? {});
-  if (text) {
-    try { await api("/api/chat", { text }); } catch (err) { alert(err.message); }
-    poll();
-  }
+  // Older MCP-UI actions.
+  const p = d.payload ?? {};
+  const respond = (response, error) => d.messageId && reply({ type: "ui-message-response", payload: { messageId: d.messageId, ...(error ? { error: { message: error.message ?? String(error) } } : { response }) } });
+  if (d.messageId && d.type !== "ui-size-change") reply({ type: "ui-message-received", payload: { messageId: d.messageId } });
+  try {
+    if (d.type === "tool" && p.toolName) {
+      // A view of an MCP server calls that server's tool; anything else becomes a request to the agent.
+      if (frame.dataset.server) return respond(await callForView(frame, p.toolName, p.params));
+      return respond(await sendAsUser(`Use ${p.toolName} with ${JSON.stringify(p.params ?? {})}`));
+    }
+    if (d.type === "prompt") return respond(await sendAsUser(String(p.prompt ?? "").trim()));
+    if (d.type === "intent" && p.intent) return respond(await sendAsUser(`${p.intent} ${JSON.stringify(p.params ?? {})}`));
+    if (d.type === "link") {
+      const url = String(p.url ?? "");
+      if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer");
+      return respond({});
+    }
+  } catch (err) { respond(undefined, err); }
 });
 window.addEventListener("message", (e) => {
   if (e.data?.type !== "ui-size-change") return;

@@ -34,9 +34,23 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 type StoredClientInformation = Awaited<ReturnType<OAuthClientProvider["clientInformation"]>>;
 type StoredTokens = Awaited<ReturnType<OAuthClientProvider["tokens"]>>;
 
+/** MCP Apps tool visibility (`_meta.ui.visibility`); absent means both. */
+export type McpAppToolVisibility = "model" | "app";
+
+/** MCP Apps `_meta.ui.visibility` of a tool descriptor; `["model", "app"]` when unset. */
+export function mcpToolVisibility(tool: { _meta?: Record<string, unknown> }): McpAppToolVisibility[] {
+  const ui = tool._meta?.ui as { visibility?: unknown } | undefined;
+  const v = Array.isArray(ui?.visibility)
+    ? ui.visibility.filter((x): x is McpAppToolVisibility => x === "model" || x === "app")
+    : [];
+  return v.length > 0 ? v : ["model", "app"];
+}
+
 export interface RemoteMcpExecutableTool {
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Who may call it: the agent's model, an MCP App view, or both. */
+  visibility: McpAppToolVisibility[];
   execute: (
     params: Record<string, unknown>,
     opts?: { abortSignal?: AbortSignal },
@@ -455,6 +469,7 @@ export class RemoteMcpClient {
         type: "object",
         properties: {},
       }) as Record<string, unknown>,
+      visibility: mcpToolVisibility(toolDef),
       execute: async (params, opts) => {
         const result = (await client.callTool(
           { name: toolDef.name, arguments: (params ?? {}) as Record<string, unknown> },
@@ -473,6 +488,28 @@ export class RemoteMcpClient {
         };
       },
     };
+  }
+
+  /**
+   * `tools/call` on behalf of an MCP App view this server rendered (MCP Apps
+   * "interactive phase"). Returns the raw `CallToolResult`, `ui://` resources
+   * and `structuredContent` included. Refuses tools this server does not list
+   * and tools whose `_meta.ui.visibility` excludes `"app"`.
+   */
+  async callToolForApp(
+    name: string,
+    args: Record<string, unknown> = {},
+    opts?: { abortSignal?: AbortSignal },
+  ): Promise<CallToolResult> {
+    const toolDef = this.toolDescriptors.find((t) => t.name === name);
+    if (!toolDef) throw new Error(`MCP server "${this.label}" has no tool "${name}"`);
+    if (!mcpToolVisibility(toolDef).includes("app")) {
+      throw new Error(`Tool "${name}" on "${this.label}" is not callable from an app view`);
+    }
+    return (await this.requireClient().callTool(
+      { name, arguments: args },
+      { signal: opts?.abortSignal, toolDefinition: toolDef },
+    )) as CallToolResult;
   }
 
   /** Underlying SDK `Client` (raw `resources/read`, `ui://`, and `_meta`). */

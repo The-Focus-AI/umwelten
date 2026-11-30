@@ -13,3 +13,5 @@ MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/lab-02-mycel-traces/r
 - `run.ts` runs the four steps: catalog, select, agent (via `runPiTurn` with a `lookup_section` tool), and a cache probe with and without pi's Mycel cache compat.
 
 Caching through Mycel depends on `compat.cacheControlFormat: "anthropic"` for the `mycel` provider in `packages/pi/src/models.ts`; without it the smoke fails. Findings and the walkthrough are in [the lab guide](../labs/02-mycel-model-selection-and-caching.md).
+
+[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/PGmP2cc-7g0)) is a 8-slide deck in the style of [Lab 01's deck](../lab-01-pi-durable/presentation.html), covering the catalog, model selection, the cache fix and what we learned. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.

@@ -51,6 +51,8 @@ pnpm exec tsx examples/lab-02-mycel-traces/run.ts --live --model mycel:anthropic
 
 ## 5. What We Learned
 
+**Deck:** [Pi Agent on Mycel — Lab 02](https://artifacts.thefocus.ai/a/PGmP2cc-7g0) (unlisted link). The source is [`examples/lab-02-mycel-traces/presentation.html`](../lab-02-mycel-traces/presentation.html).
+
 - **pi did not cache through Mycel.** pi-ai only adds `cache_control` breakpoints for provider `openrouter` with `anthropic/` models. Mycel relays to an OpenRouter-style upstream, so Opus never cached. Fix: `@umwelten/pi` sets `compat.cacheControlFormat: "anthropic"` for the `mycel` provider (both `registerMycelProviderOn` and the ad-hoc target). Live Opus: 0 → 6,612 cached tokens on repeat requests.
 - **Providers differ.** With breakpoints, live GLM-5.3-Flash read 4,352–4,608 of ~4,600 prompt tokens on turns 2–3 of the agent run (95–100%), but its isolated three-call probe was inconsistent (0 · 0 · 0 with breakpoints, a 4,096 hit without). DeepSeek hits with or without breakpoints. Upstream routing is not sticky, so cache reads are best-effort for non-Anthropic models.
 - **Caching does not lower the Mycel bill today.** Mycel meters prompt tokens itself and ignores `cached_tokens` (ADR 0017), so a cache read is charged at full prompt price. The selector therefore ranks on price only; caching is a latency win for the buyer and a margin win for the Exchange. A cache-read price in `/v1/models` would let selection account for it.

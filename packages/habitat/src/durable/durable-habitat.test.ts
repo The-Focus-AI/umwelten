@@ -13,6 +13,7 @@ import { z } from "zod";
 import { tool } from "@umwelten/pi";
 import { buildHabitatUIResource, withUIResources } from "../ui-resources.js";
 import {
+  bridgeMcpClientToExtension,
   DurableHabitat,
   HabitatHost,
 } from "./index.js";
@@ -264,6 +265,20 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     expect(forged.status).toBe(404);
 
     await habitat.close();
+  });
+
+  it("does not offer MCP Apps app-only tools to the model", () => {
+    const noop = async () => ({ success: true, data: "ok" });
+    const ext = bridgeMcpClientToExtension({
+      label: "board",
+      getTools: () => ({
+        open_board: { description: "Open", inputSchema: { type: "object" }, visibility: ["model", "app"], execute: noop },
+        set_state: { description: "Set", inputSchema: { type: "object" }, visibility: ["app"], execute: noop },
+        legacy: { description: "No visibility", inputSchema: { type: "object" }, execute: noop },
+      }),
+    });
+    const names = (ext.tools as ReadonlyArray<{ name?: string; tool?: { name: string } }>).map((t) => t.name ?? t.tool?.name);
+    expect(names.sort()).toEqual(["mcp__board__legacy", "mcp__board__open_board"]);
   });
 
   it("multiplexes Habitats in HabitatHost, evicts idle instances, and serves A2A 1.0 over HTTP", async () => {

@@ -40,6 +40,8 @@ export type {
 // ── MCP Client (`@modelcontextprotocol/client` 2.x + OAuth PKCE + `ui://` preservation)
 export {
   RemoteMcpClient,
+  mcpToolVisibility,
+  type McpAppToolVisibility,
   type RemoteMcpClientOptions,
   type RemoteMcpExecutableTool,
 } from "./mcp/client/remote.js";
