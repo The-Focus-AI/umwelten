@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -392,6 +392,55 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     const reopened = await host.get("twitter-agent");
     const second = await reopened.ask("Wake back up");
     expect(second.text).toBe("Still alive after eviction!");
+
+    await host.closeAll();
+  });
+
+  it("serves only safe habitat ids over HTTP, opens each habitat once, and advertises a reachable endpoint", async () => {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    faux.setResponses([fauxAssistantMessage("one"), fauxAssistantMessage("two")]);
+    let opens = 0;
+    const dataDir = join(rootDir, "fleet");
+    const host = new HabitatHost({
+      dataDir,
+      defaultModel: { provider: "faux", modelId: "faux-1" },
+      modelsFactory: () => {
+        opens++;
+        return modelsWithFaux(faux);
+      },
+    });
+    const handler = host.createHttpHandler((id) => ({ name: `Habitat ${id}` }));
+    httpServer = createServer((req, res) => void handler(req, res));
+    await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", resolve));
+    const addr = httpServer.address();
+    const baseUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+
+    // An id that decodes to a path outside dataDir is refused and creates nothing.
+    const escape = await fetch(`${baseUrl}/habitats/..%2Fescaped/.well-known/agent-card.json`);
+    expect(escape.status).toBe(400);
+    expect((await readdir(rootDir)).sort()).toEqual([]);
+
+    // Two first requests at once share one open habitat.sqlite.
+    const send = (messageId: string) =>
+      fetch(`${baseUrl}/habitats/research/a2a`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "a2a-version": "1.0" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: messageId,
+          method: "SendMessage",
+          params: { message: { messageId, role: "ROLE_USER", parts: [{ text: "hi" }] } },
+        }),
+      });
+    const statuses = (await Promise.all([send("m-1"), send("m-2")])).map((r) => r.status);
+    expect(statuses).toEqual([200, 200]);
+    expect(opens).toBe(1);
+
+    // Without a configured publicOrigin the card points at the server that answered.
+    const card = (await (await fetch(`${baseUrl}/habitats/research/.well-known/agent-card.json`)).json()) as {
+      supportedInterfaces: Array<{ url: string }>;
+    };
+    expect(card.supportedInterfaces[0]?.url).toBe(`${baseUrl}/habitats/research/a2a`);
 
     await host.closeAll();
   });
