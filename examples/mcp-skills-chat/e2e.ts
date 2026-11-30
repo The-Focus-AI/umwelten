@@ -20,7 +20,7 @@ import { startChatUi } from "./chat-ui.js";
 import { startSkillServer } from "./skill-server.js";
 
 type State = {
-  servers: Array<{ label: string; kind: string; protocolVersion?: string; tools: Array<{ name: string }>; skills: Array<{ qualifiedName: string; approved: boolean; active: boolean; ignoredFields: string[] }>; a2aSkills: Array<{ id?: string; name: string }> }>;
+  servers: Array<{ label: string; kind: string; protocolVersion?: string; tools: Array<{ name: string; visibility?: string[] }>; skills: Array<{ qualifiedName: string; approved: boolean; active: boolean; ignoredFields: string[] }>; a2aSkills: Array<{ id?: string; name: string }> }>;
   pending: Array<{ key: string; kind: string; toolName?: string; skill?: { qualifiedName: string; manifestHash: string } }>;
   active: Array<{ qualifiedName: string }>;
   messages: Array<{ role: string; text: string; toolName?: string; isError?: boolean; ui?: Array<{ uri: string; text?: string }> }>;
@@ -61,10 +61,11 @@ try {
   const mcp = s.servers.find((x) => x.label === "examples")!;
   assert.equal(mcp.kind, "mcp");
   assert.equal(mcp.protocolVersion, "2026-07-28");
-  assert.deepEqual(mcp.tools.map((t) => t.name).sort(), ["get_time", "service_status"]);
+  assert.deepEqual(mcp.tools.map((t) => t.name).sort(), ["get_time", "incident_board", "service_status", "set_service_state"]);
+  assert.deepEqual(mcp.tools.find((t) => t.name === "set_service_state")!.visibility, ["app"]);
   assert.deepEqual(mcp.skills.map((k) => k.qualifiedName), ["examples/haiku", "examples/incident-triage", "examples/release-notes"]);
   assert.deepEqual(mcp.skills.find((k) => k.qualifiedName === "examples/incident-triage")!.ignoredFields, ["allowed-tools"]);
-  step("connected MCP server: 2026-07-28, 2 tools, 3 skills with origin");
+  step("connected MCP server: 2026-07-28, 4 tools (1 app-only), 3 skills with origin");
 
   await api("/api/chat", { text: "Draft release notes for: faster CSV export, fixed login timeout" });
   s = await until((x) => x.pending.some((p) => p.kind === "skill-load"), "skill-load approval");
@@ -116,6 +117,23 @@ try {
   assert.equal(status.ui?.[0]?.uri, "ui://service-status/api");
   assert.ok(!status.text.includes("<"), "the ui:// HTML must stay out of the model's tool result");
   step("new chat; tool's ui:// resource reached the chat UI, not the model");
+
+  // Two-way MCP App: the model opens the board; the view then calls tools itself.
+  await api("/api/chat", { text: "Open the board" });
+  s = await until((x) => !x.busy && x.messages.at(-1)?.role === "assistant", "board answer");
+  const board = [...s.messages].reverse().find((m) => m.toolName === "mcp__examples__incident_board")!;
+  assert.equal(board.ui?.[0]?.uri, "ui://incident-board/main");
+  assert.ok(board.ui?.[0]?.text?.includes('"tools/call"'), "the board view calls tools itself");
+  const offered = s.messages.flatMap((m) => (m as { calls?: Array<{ name: string }> }).calls ?? []).map((c) => c.name);
+  assert.ok(!offered.includes("mcp__examples__set_service_state"));
+  const before = s.messages.length;
+  const set = await api<{ structuredContent: { services: Array<{ name: string; state: string }> } }>("/api/apps/tools/call", {
+    server: "examples", name: "set_service_state", arguments: { service: "api", state: "operational" },
+  });
+  assert.equal(set.structuredContent.services.find((r) => r.name === "api")!.state, "operational");
+  assert.equal((await state()).messages.length, before, "an app tool call adds nothing to the conversation");
+  await assert.rejects(api("/api/apps/tools/call", { server: "examples", name: "no_such_tool", arguments: {} }), /no tool/);
+  step("board view: app-only set_service_state ran through the host, not the model or transcript");
   console.log("\nmcp-skills-chat e2e: all checks passed");
 } finally {
   await chat.close();

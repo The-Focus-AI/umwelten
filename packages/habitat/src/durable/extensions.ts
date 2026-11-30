@@ -528,6 +528,8 @@ export interface McpToolSource {
     {
       description: string;
       inputSchema: Record<string, unknown>;
+      /** MCP Apps `_meta.ui.visibility`; tools without `"model"` stay out of the model's tool list. */
+      visibility?: ReadonlyArray<"model" | "app">;
       execute(params: Record<string, unknown>, opts?: { abortSignal?: AbortSignal }): Promise<unknown>;
     }
   >;
@@ -541,11 +543,15 @@ export function mcpToolPrefix(label: string): string {
 /**
  * Bridge one connected MCP server's tools into a `pi-durable` extension named
  * `mcp.<label>`, tools prefixed `mcp__<label>__`. The model sees the concise
- * result; `ui://` resources and `_meta` stay in the result `details`.
+ * result; `ui://` resources and `_meta` stay in the result `details`. App-only
+ * tools (MCP Apps `visibility: ["app"]`) are not registered: only views call them.
  */
 export function bridgeMcpClientToExtension(source: McpToolSource): Extension {
   const prefix = mcpToolPrefix(source.label);
-  const registrations: ToolRegistration[] = Object.entries(source.getTools()).map(([name, mcpTool]) =>
+  const modelTools = Object.entries(source.getTools()).filter(
+    ([, t]) => !t.visibility || t.visibility.includes("model"),
+  );
+  const registrations: ToolRegistration[] = modelTools.map(([name, mcpTool]) =>
     defineTool({
       name: `${prefix}${name}`,
       description: `[MCP server "${source.label}"] ${mcpTool.description}`,

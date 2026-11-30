@@ -8,7 +8,9 @@
  *
  * - **A2A 1.0** (`/.well-known/agent-card.json`, `/a2a`) — for other agents.
  * - **Host API** (`/api/*`, JSON) — for an operator UI such as `chat-ui.ts`:
- *   connected servers, skills, pending approvals, active skills, the transcript.
+ *   connected servers, skills, pending approvals, active skills, the transcript,
+ *   and `POST /api/apps/tools/call`, which runs an MCP App view's `tools/call`
+ *   on the server that rendered the view.
  *
  *   pnpm tsx examples/mcp-skills-chat/agent.ts --port 7702 --bash --connect examples=http://127.0.0.1:7701/mcp
  *
@@ -48,6 +50,7 @@ import {
   discoverAgentEndpoint,
   FileSkillApprovalStore,
   McpSkillHost,
+  mcpToolVisibility,
   MemorySkillApprovalStore,
   RemoteMcpClient,
   type EndpointCard,
@@ -308,7 +311,7 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
         description: e.card?.description,
         protocolVersion: e.client?.protocolVersion,
         skillsSupported: e.client ? e.client.skills.supported : undefined,
-        tools: e.client?.getToolDescriptors().map((t) => ({ name: t.name, description: t.description })) ?? [],
+        tools: e.client?.getToolDescriptors().map((t) => ({ name: t.name, description: t.description, visibility: mcpToolVisibility(t) })) ?? [],
         skills: await Promise.all(
           host
             .list()
@@ -397,6 +400,15 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
           .catch((error: unknown) => (lastError = String(error)))
           .finally(() => (busy = false));
         return send(res, 202, { ok: true });
+      }
+      // MCP Apps: a view's `tools/call`, forwarded to the server that rendered it.
+      // The model does not take part; the result goes straight back to the view.
+      if (req.method === "POST" && url.pathname === "/api/apps/tools/call") {
+        const body = await readJson(req);
+        const endpoint = endpoints.get(String(body.server));
+        if (!endpoint?.client) return send(res, 404, { error: `No connected MCP server "${String(body.server)}"` });
+        const args = body.arguments && typeof body.arguments === "object" ? (body.arguments as Record<string, unknown>) : {};
+        return send(res, 200, await endpoint.client.callToolForApp(String(body.name), args));
       }
       if (req.method === "POST" && url.pathname === "/api/chat/new") {
         if (busy || pending.size) return send(res, 409, { error: "Finish or answer the current turn first." });

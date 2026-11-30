@@ -36,6 +36,7 @@ The chat page renders assistant replies as Markdown (GFM). Model output is untru
 | Skill wants to run code | `bash` parks on a per-call approval while any MCP skill is active | `allowed-tools` is ignored |
 | Server changes a file | refresh → manifest hash differs → approval revoked | next load asks again |
 | Tool returns custom UI | `ui://` embedded resource kept in the result `details`, not sent to the model | chat UI renders it inline in a sandboxed iframe (`allow-scripts`, no same-origin); try "Is the api service healthy?" |
+| View talks back (MCP Apps) | the page answers the view's `ui/initialize`; `tools/call` (or MCP-UI `{ type: "tool", messageId }`) goes to `POST /api/apps/tools/call` and on to the server that rendered the view, result back into the frame; `ui/message` becomes your next turn | try "Open the board": **Mark operational** calls the app-only `set_service_state` (`_meta.ui.visibility: ["app"]`, never offered to the model), **Refresh** uses the MCP-UI message, **Ask the agent** sends a chat message |
 | New chat | `POST /api/chat/new` | fresh conversation; approvals and connections stay, active skills reset |
 
 Skill identity is `(server label, uri)`. Two servers can both serve `skill://deploy/SKILL.md`; they are different skills, addressed as `alpha/deploy` and `beta/deploy`. A bare name works only when it is unique across every origin.

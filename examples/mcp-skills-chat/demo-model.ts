@@ -92,6 +92,8 @@ export function demoTurn(messages: Message[]): AssistantMessage {
   if (!last || last.role === "user") {
     const skill = pickSkill(userText, catalog);
     if (skill) return call("skill_load", { skill: skill.qualifiedName });
+    const boardTool = [...tools].find((t) => t.endsWith("__incident_board"));
+    if (boardTool && /\b(incident board|board|all services)\b/i.test(userText)) return call(boardTool, {});
     const statusTool = [...tools].find((t) => t.endsWith("__service_status"));
     const service = userText.toLowerCase().match(/\b(api|web|billing)\b/)?.[1];
     if (statusTool && service) return call(statusTool, { service });
