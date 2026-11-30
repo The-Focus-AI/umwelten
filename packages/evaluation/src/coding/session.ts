@@ -386,7 +386,11 @@ export class InteractiveCodingSession {
   }): Promise<CodingSessionRecord> {
     const entries = await this.readAllEntries();
     const metrics = aggregateSessionMetrics(entries, this.target.piModel);
-    const grade = await gradeWorkspaceSnapshot(this.checkout.dir, this.task);
+    const grade = await gradeWorkspaceSnapshot(
+      this.checkout.dir,
+      this.task,
+      this.checkout.baselineCommit,
+    );
     const cacheKey = buildCodingCacheKey(this.spec, this.extensionProfile);
     const canonicalEffort = canonicalizeThinkingEffort(this.spec.reasoningEffort);
     const taskOutputDir = path.join(this.outputDir, this.task.id);
