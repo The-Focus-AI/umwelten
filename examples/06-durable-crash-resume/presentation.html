@@ -558,7 +558,7 @@
 
   <main class="deck-viewport" id="deck">
     <!-- SLIDE 1: COVER -->
-    <section class="slide dark active" data-title="Cover: Building on Pi &amp; Pi Durable" data-notes="This deck explains the two foundations under every Umwelten agent (pi and pi-durable), then shows how @umwelten/habitat and the Lab 01 torture box are built on top of them. Every example on these slides comes from code in this repo or a real run of examples/lab-01-pi-durable/run.ts.">
+    <section class="slide dark active" data-title="Cover: Building on Pi &amp; Pi Durable" data-notes="This deck explains the two foundations under every Umwelten agent (pi and pi-durable), then shows how @umwelten/habitat and the Lab 01 torture box are built on top of them. Every example on these slides comes from code in this repo or a real run of examples/06-durable-crash-resume/run.ts.">
       <div class="topbar">
         <span class="slide-kicker">Umwelten Labs · Lab 01 Walkthrough</span>
         <span class="slide-num">01 / 17</span>
@@ -591,7 +591,7 @@
         </div>
       </div>
       <div class="slide-footer">
-        <span>examples/lab-01-pi-durable</span>
+        <span>examples/06-durable-crash-resume</span>
         <span>Press G for Grid · N for Notes · Arrow Keys to Navigate</span>
       </div>
     </section>
@@ -611,7 +611,7 @@
           <div class="svg-frame">
             <svg viewBox="0 0 640 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Four-layer stack under the Lab 01 torture box">
               <rect x="16" y="14" width="608" height="72" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
-              <text x="32" y="37" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#0055aa">LAYER 4 · LAB (examples/lab-01-pi-durable/run.ts)</text>
+              <text x="32" y="37" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#0055aa">LAYER 4 · LAB (examples/06-durable-crash-resume/run.ts)</text>
               <text x="32" y="59" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">REPL + --smoke · /ask /fork /guard /crash /cron · faux brain · guard-log hook</text>
 
               <rect x="16" y="102" width="608" height="86" rx="4" fill="#faf8f2" stroke="#1a1a1a" stroke-width="1.5"/>
@@ -756,7 +756,7 @@ return {
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-01-pi-durable/run.ts · fauxModels() · modelWiring()</span>
+        <span>Ref: examples/06-durable-crash-resume/run.ts · fauxModels() · modelWiring()</span>
         <span>05 / 17</span>
       </div>
     </section>
@@ -1174,7 +1174,7 @@ await harness.snapshot(NotesDoc, root.id, ctx); // { notes: ["ship Friday"] }</p
           </div>
           <div class="card surface">
             <div class="mono-label">Run it</div>
-            <p class="copy" style="margin-top: 6px;"><code>pnpm exec tsx examples/lab-01-pi-durable/run.ts --smoke</code></p>
+            <p class="copy" style="margin-top: 6px;"><code>pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke</code></p>
           </div>
         </div>
       </div>
@@ -1250,13 +1250,13 @@ await harness.snapshot(NotesDoc, root.id, ctx); // { notes: ["ship Friday"] }</p
         <div class="pull-quote" style="background: var(--void-soft); color: var(--paper);">If the state is in the file, a crash is just a pause. Build so that every fact you care about is a committed row.</div>
       </div>
       <div class="slide-footer">
-        <span>Umwelten Labs · examples/lab-01-pi-durable</span>
+        <span>Umwelten Labs · examples/06-durable-crash-resume</span>
         <span>16 / 17</span>
       </div>
     </section>
 
     <!-- SLIDE 17: WHAT WE'VE LEARNED -->
-    <section class="slide dark" data-title="What We've Learned" data-notes="Close with the findings. The full write-up, with the answers to each question the lab set out to test and the gotchas, is section 7 of the Lab 01 guide in the repo: examples/labs/01-pi-durable-torture-box.md.">
+    <section class="slide dark" data-title="What We've Learned" data-notes="Close with the findings. The full write-up, with the answers to each question the lab set out to test and the gotchas, is in examples/06-durable-crash-resume through 09-repo-guards, one FINDINGS.md per lab.">
       <div class="topbar">
         <span class="slide-kicker accent-red">Findings</span>
         <span class="slide-num">17 / 17</span>
@@ -1286,10 +1286,10 @@ await harness.snapshot(NotesDoc, root.id, ctx); // { notes: ["ship Friday"] }</p
             </ul>
           </div>
         </div>
-        <p class="copy">Read the findings: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/labs/01-pi-durable-torture-box.md#7-what-weve-learned" style="color: var(--paper);">examples/labs/01-pi-durable-torture-box.md § 7 What We've Learned</a></p>
+        <p class="copy">Read the findings: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/06-durable-crash-resume/FINDINGS.md" style="color: var(--paper);">examples/06-durable-crash-resume/FINDINGS.md</a></p>
       </div>
       <div class="slide-footer">
-        <span>Umwelten Labs · examples/labs/01-pi-durable-torture-box.md</span>
+        <span>Umwelten Labs · examples/06–09 durable labs</span>
         <span>17 / 17</span>
       </div>
     </section>
