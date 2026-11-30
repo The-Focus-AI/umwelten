@@ -11,7 +11,7 @@ deck: https://artifacts.thefocus.ai/a/XJNcgvJ0dEo
 
 # Agents hold no API keys
 
-[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/XJNcgvJ0dEo)) is a 7-slide deck in the style of [Lab 01's deck](../06-durable-crash-resume/presentation.html), covering the per-agent config, enforcement order, streaming redaction and how the web tools plug into a `DurableHabitat`. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
+[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/XJNcgvJ0dEo)) is a 7-slide deck in the style of [Lab 01's deck](../06-durable-crash-resume/presentation.html), covering the per-agent config, routing, streaming redaction and how the web tools plug into a `DurableHabitat`. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
 
 Agents call the **real** API URLs (`https://api.exa.ai/search`, `https://api.firecrawl.dev/v2/scrape`, …) with ordinary clients: SDKs, `fetch`, `curl`, or MCP clients. They hold no API key. The only thing in their environment is a proxy address with their own agent id and token, plus the proxy's CA:
 
@@ -23,14 +23,13 @@ NODE_USE_ENV_PROXY=1                        # Node >= 24: make built-in fetch ho
 
 For each `CONNECT host:443`, the proxy:
 1. Authenticates the agent from `Proxy-Authorization`.
-2. Refuses hosts that aren't in that agent's config.
-3. Terminates TLS with a per-host certificate signed by its own CA.
+2. Tunnels hosts with no key for this agent untouched.
+3. For a host with a key, terminates TLS with a per-host certificate signed by its own CA.
 
-For each request inside the tunnel, it:
-1. Applies the agent's method and path rules.
-2. Strips any credentials the agent sent.
-3. Injects **that agent's own key** for that API, in the header style the API expects.
-4. Streams the response back through a redactor that masks every vault key: raw, base64, base64url, or percent-encoded, even when split across chunks.
+For each request inside a keyed tunnel, it:
+1. Strips any credentials the agent sent.
+2. Injects **that agent's own key** for that API, in the header style the API expects.
+3. Streams the response back through a redactor that masks every vault key: raw, base64, base64url, or percent-encoded, even when split across chunks.
 
 ## Run
 

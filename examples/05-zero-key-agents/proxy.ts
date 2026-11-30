@@ -307,7 +307,7 @@ export interface MitmProxyHandle {
   /** PEM the agent must trust. */
   caCertPem: string;
   audit: () => AuditRecord[];
-  /** Swap the config (rotate keys, change grants) without restarting proxy or agents. */
+  /** Swap the config (rotate keys) without restarting proxy or agents. */
   reload: (config: MitmProxyConfig) => void;
   close: () => Promise<void>;
 }
@@ -522,13 +522,39 @@ export async function startMitmProxy(config: MitmProxyConfig, options: MitmProxy
       res.end();
       return;
     }
+    let recorded = false;
+    const record = (upstream: string, path: string, status: number, reason?: string) => {
+      if (recorded) return;
+      recorded = true;
+      emit({
+        timestamp: new Date().toISOString(),
+        agentId,
+        method: req.method ?? "GET",
+        upstream,
+        path,
+        status,
+        latencyMs: Date.now() - startedAt,
+        redactions: 0,
+        decision: "passthrough",
+        ...(reason ? { reason } : {}),
+      });
+    };
+    const fail = (status: number, upstream: string, path: string, error: string) => {
+      record(upstream, path, status, error);
+      req.resume();
+      if (!res.headersSent) res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error }));
+    };
     let target: URL;
     try {
       target = new URL(req.url ?? "");
     } catch {
-      req.resume();
-      res.writeHead(400, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "Plain-HTTP proxy requests need an absolute URL" }));
+      fail(400, "-", req.url ?? "/", "Plain-HTTP proxy requests need an absolute URL");
+      return;
+    }
+    // https:// goes through CONNECT; http.request would throw on it and take the proxy down.
+    if (target.protocol !== "http:") {
+      fail(400, target.host, target.pathname, `Plain-HTTP proxying needs an http:// URL, got ${target.protocol}; use CONNECT for https`);
       return;
     }
     const headers = { ...req.headers };
@@ -537,23 +563,14 @@ export async function startMitmProxy(config: MitmProxyConfig, options: MitmProxy
     const upstream = http.request(target, { method: req.method, headers }, (upRes) => {
       res.writeHead(upRes.statusCode ?? 502, upRes.headers);
       upRes.pipe(res);
-      upRes.on("end", () =>
-        emit({
-          timestamp: new Date().toISOString(),
-          agentId,
-          method: req.method ?? "GET",
-          upstream: target.host,
-          path: target.pathname,
-          status: upRes.statusCode ?? 502,
-          latencyMs: Date.now() - startedAt,
-          redactions: 0,
-          decision: "passthrough",
-        }),
-      );
+      upRes.on("end", () => record(target.host, target.pathname, upRes.statusCode ?? 502));
     });
-    upstream.on("error", (err) => {
-      if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: `Upstream failure: ${err.message}` }));
+    upstream.on("error", (err) => fail(502, target.host, target.pathname, `Upstream failure: ${err.message}`));
+    res.on("close", () => {
+      if (!res.writableFinished) {
+        upstream.destroy();
+        record(target.host, target.pathname, 499, "client closed before the response finished");
+      }
     });
     req.pipe(upstream);
   });

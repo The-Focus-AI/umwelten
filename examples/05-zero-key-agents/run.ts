@@ -273,7 +273,12 @@ async function main(): Promise<void> {
     assert.deepEqual([tunneled, plain], ["200 401", "000 401"]);
     assert.deepEqual([tunneledSaw, plainSaw], [own, own]);
     assert.ok(proxy.audit().filter((r) => r.decision === "passthrough").length >= 2);
-    return `CONNECT ${restAddr} -> tunnel, plain http -> forwarded; upstream saw the agent's own header, no vault key`;
+    // A plain-HTTP proxy request for an https:// URL used to throw and kill the proxy.
+    const wrongScheme = await curl(["--proxy-header", "x: y", "-x", proxy.url, "--request-target", `https://${restAddr}/items`, `http://${restAddr}/items`], `writer:${tokens.writer}`);
+    assert.equal(wrongScheme, "000 400", `https:// over plain HTTP -> ${wrongScheme}`);
+    const after = await curl(["--proxytunnel", `http://${restAddr}/items`], `writer:${tokens.writer}`);
+    assert.equal(after.split(" ")[0], "200", "proxy still serves after the bad request");
+    return `CONNECT ${restAddr} -> tunnel, plain http -> forwarded with the agent's own header; https:// over plain HTTP -> 400, proxy still up`;
   });
 
   await check("200 real-URL GET; agent's own auth header stripped, vault key injected", async () => {
