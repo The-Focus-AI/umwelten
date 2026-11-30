@@ -4,8 +4,25 @@
  */
 
 // ── @umwelten/pi (Pi extension + direct @earendil-works/pi-ai helpers) ──
+import { umweltenPiExtension as registerUmweltenPiExtension } from "@umwelten/pi";
+
+/**
+ * The part of Pi's `ExtensionAPI` (from `@earendil-works/pi-coding-agent`)
+ * that `umweltenPiExtension` calls. Declared structurally so the published
+ * types don't import pi-coding-agent, which isn't a dependency of this
+ * package and whose own declarations fail `skipLibCheck: false`. A real
+ * `ExtensionAPI` satisfies it.
+ */
+export interface UmweltenPiExtensionHost {
+  registerTool(tool: unknown): void;
+  registerCommand(name: string, command: unknown): void;
+}
+
+/** Registers umwelten's session-search, Exploration, and promotion tools on a Pi host. */
+export const umweltenPiExtension: (pi: UmweltenPiExtensionHost) => void =
+  registerUmweltenPiExtension as (pi: UmweltenPiExtensionHost) => void;
+
 export {
-  umweltenPiExtension,
   loadEnv,
   findNearestEnvFile,
   getPiModels,

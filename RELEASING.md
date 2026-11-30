@@ -8,6 +8,10 @@ CI does the actual build and publish; humans do the version bump and tag push.
 Only `packages/umwelten` is published. The ten `@umwelten/*` workspace
 packages are private source-organization boundaries; tsup inlines them into
 the self-contained `umwelten` distribution that users install.
+`packages/umwelten/scripts/build-dts.mjs` does the same for the type
+declarations (`dist/index.d.ts`, `dist/mcp-serve.d.ts`), and
+`scripts/check-consumer-types.mjs` packs the package and typechecks a fresh
+consumer against it. CI and the release workflow both run that check.
 
 ## The cut process
 
@@ -70,7 +74,8 @@ Watch the Actions tab on GitHub. The workflow:
 1. Checks out the tag
 2. Installs deps with the frozen lockfile
 3. Runs the unit suite
-4. Runs `pnpm -r publish --access public --no-git-checks --provenance`,
+4. Builds and runs the packed-package consumer typecheck
+5. Runs `pnpm -r publish --access public --no-git-checks --provenance`,
    which skips private workspaces and publishes the bundled package
 
 Seeing only `umwelten` on npm is expected; all `@umwelten/*` workspaces are
@@ -114,6 +119,8 @@ need to move for a release.
 # from a clean checkout of the tagged commit
 pnpm install --frozen-lockfile
 pnpm test:run
+pnpm -r build
+node packages/umwelten/scripts/check-consumer-types.mjs
 pnpm -r publish --access public --no-git-checks
 ```
 

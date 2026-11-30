@@ -56,6 +56,13 @@ jobs:
         # points main/types/bin at dist/, which nothing else creates.
         run: pnpm -r build
 
+      - name: Typecheck the packed package as a consumer
+        # Packs umwelten, installs the tarball in a fresh directory, and runs
+        # tsc (skipLibCheck: false, nodenext) on a file that imports its public
+        # API. Fails if the declarations reference private @umwelten/* packages
+        # or collapse to `any`.
+        run: node packages/umwelten/scripts/check-consumer-types.mjs
+
       - name: Publish workspace packages to npm
         # `pnpm -r publish` walks every workspace package, skips the ones
         # marked `private: true`, and rewrites `workspace:*` deps into the

@@ -30,10 +30,9 @@ export default defineConfig({
   // Everything in `dependencies` is external by default; this pulls the
   // workspace packages *in* rather than leaving imports nothing can resolve.
   noExternal: [/^@umwelten\//],
-  // Declarations for the library entries only. The CLI entry is an executable,
-  // not an API, and it lives outside this package's rootDir — asking tsc to
-  // describe it fails on that alone.
-  dts: { entry: { index: "src/index.ts", "mcp-serve": "src/mcp-serve.ts" } },
+  // Declarations are built by scripts/build-dts.mjs (run after tsup by the
+  // `build` script), not by tsup's `dts`: those must inline the same
+  // `@umwelten/*` packages, and tsup's dts build cannot (see that script).
   sourcemap: true,
   clean: true,
   shims: false,
