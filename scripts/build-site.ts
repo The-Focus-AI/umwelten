@@ -21,7 +21,6 @@ import {
 import {
   ARCHITECTURE_PACKAGES,
   loadSiteDatasets,
-  PROMPT_EXAMPLES,
   type CodingBenchArtifact,
   type ExamplePick,
   type HistoricalArchivesArtifact,
@@ -30,9 +29,8 @@ import {
   type LiveWatchModel,
   type LocalLabMachineSnapshot,
   type LocalModelLabsArtifact,
-  type PromptExampleMeta,
 } from "./site-data.js";
-import { loadLabs, type LoadedLab } from "./site-labs.js";
+import { LAB_TRACKS, loadLabs, type LoadedLab } from "./site-labs.js";
 import { LABS_CSS } from "./site-styles.js";
 
 const ROOT = process.cwd();
@@ -479,7 +477,7 @@ function highlightTs(source: string): string {
     .join("\n");
 }
 
-type NavKey = "watch" | "local" | "examples" | "labs" | "architecture";
+type NavKey = "watch" | "local" | "labs" | "architecture";
 
 function renderShell(opts: {
   title: string;
@@ -495,8 +493,7 @@ function renderShell(opts: {
   const navItems: Array<{ key: NavKey; href: string; label: string }> = [
     { key: "watch", href: `${p}/index.html`, label: "Model Watch" },
     { key: "local", href: `${p}/local.html`, label: "Local Models" },
-    { key: "examples", href: `${p}/examples.html`, label: `Examples (${PROMPT_EXAMPLES.length})` },
-    { key: "labs", href: `${p}/labs.html`, label: `Labs (${opts.labCount ?? 9})` },
+    { key: "labs", href: `${p}/labs.html`, label: `Labs (${opts.labCount ?? 21})` },
     { key: "architecture", href: `${p}/architecture.html`, label: "Architecture" },
   ];
 
@@ -521,7 +518,7 @@ function renderShell(opts: {
           <span class="wordmark-divider">/</span>
           <span class="wordmark-sub">Umwelten</span>
         </a>
-        <a href="${p}/examples/model-watch-bench.html" class="masthead-issue-pill" title="Reproduce all live telemetry with pnpm run site:bench">
+        <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/_model-watch/run.ts" class="masthead-issue-pill" title="Reproduce all live telemetry with pnpm run site:bench">
           <span class="masthead-issue-dot" aria-hidden="true"></span>
           <span>Pi + Pi-Durable &middot; v0.6</span>
         </a>
@@ -557,9 +554,7 @@ function renderShell(opts: {
     <div class="site-footer-inner">
       <span>Published by <a href="https://thefocus.ai">TheFocus.AI</a> &middot; Data reproduced via <code>pnpm run site:bench</code></span>
       <span>
-        <a href="${p}/labs.html">Prototyping Labs</a>
-        &middot;
-        <a href="${p}/examples.html">Examples</a>
+        <a href="${p}/labs.html">Labs</a>
         &middot;
         <a href="${p}/architecture.html">Specs &amp; Verdicts</a>
         &middot;
@@ -608,28 +603,6 @@ function renderModelPicks(
         .join("\n      ")}
     </ul>
   </aside>`;
-}
-
-function renderExampleCard(ex: PromptExampleMeta, prefix: "." | ".."): string {
-  const shortPrompt =
-    ex.prompt.length > 148 ? ex.prompt.slice(0, 145).trimEnd() + "…" : ex.prompt;
-  return `<a class="item-card" href="${prefix}/examples/${ex.slug}.html" data-cat="${ex.category}">
-    <div>
-      <div class="item-meta">
-        <span class="item-kind">
-          <span class="telemetry-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span>Ex ${esc(ex.num)} &middot; ${esc(ex.badge)}</span>
-        </span>
-        <span>${ex.readMinutes} min</span>
-      </div>
-      <h3>${esc(ex.title)}</h3>
-      <div class="item-prompt-preview">&ldquo;${esc(shortPrompt)}&rdquo;</div>
-    </div>
-    <div class="item-footer">
-      <span>${esc(ex.file)}</span>
-      <span class="item-cta">Prompt &amp; Code &rarr;</span>
-    </div>
-  </a>`;
 }
 
 function renderCodingBenchSection(codingBench: CodingBenchArtifact | null): string {
@@ -773,7 +746,7 @@ function buildIndexPage(
   archives: HistoricalArchivesArtifact,
   jevLive: JevLiveArtifact,
   codingBench: CodingBenchArtifact | null,
-  labsCount: number,
+  labs: LoadedLab[],
   localLabs: LocalModelLabsArtifact | null,
 ): string {
   const live = summarizeLiveWatch(liveWatch);
@@ -962,13 +935,13 @@ function buildIndexPage(
         Browse all <strong>${explorer.models.length}</strong> models in our active roster &mdash; split cleanly across
         <strong>open-weight vs. closed</strong>, <strong>laptop-runnable (&le;31B on Ollama / MLX)</strong> vs. cluster/cloud APIs,
         and <strong>Fable-class vs. workhorse</strong> tiers. Click any model to copy exact <code>pnpm</code> run recipes or jump
-        into its measured scores from <a href="./examples/model-watch-bench.html"><code>examples/model-watch/run.ts</code></a>.
+        into its measured scores from <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/_model-watch/run.ts"><code>examples/_model-watch/run.ts</code></a>.
       </p>
       <div class="hero-meta">
         <span><a href="#explorer">Model Explorer (${explorer.models.length}) &darr;</a></span>
         <span><a href="#coding-bench">Coding Benchmark (${codingBench ? codingBench.tasks.length : 6}) &darr;</a></span>
         <span><a href="#pareto">Legacy 18-Task Watch (${liveWatch.models.length} live) &darr;</a></span>
-        <span><a href="./labs.html">Prototyping Labs (${labsCount}) &rarr;</a></span>
+        <span><a href="./labs.html">Prototyping Labs (${labs.length}) &rarr;</a></span>
         <span><a href="./presentations/durable-agents-architecture/index.html">Architecture Deck (12 slides) &rarr;</a></span>
         <span>Live run: <strong>${esc(liveRunDate)}</strong> &middot; Judge: <code>${esc(liveWatch.judgeModel)}</code></span>
       </div>
@@ -1000,11 +973,11 @@ function buildIndexPage(
     <div class="portal-strip" aria-label="Architecture, Prototyping Labs, and Examples">
       <a class="portal-card" href="./labs.html">
         <div>
-          <div class="portal-kicker">Labs 01&ndash;0${labsCount} &middot; Copy-Paste Prompts</div>
-          <h3>${labsCount} Prompt-First Prototyping Labs</h3>
-          <p>Mermaid flows, wireframes, and coding-agent prompts for Pi Durable, Mycel tracing, credential proxies, MCP <code>ui://</code>, A2A meshes, and production ejection.</p>
+          <div class="portal-kicker">${labs.length} Labs &middot; Prompt, Build, Learn</div>
+          <h3>Build on Pi &amp; Pi Durable, One Thing per Lab</h3>
+          <p>Run models locally and through Mycel, durable agents, tools and <code>ui://</code> views, and the coding bench. Each lab is a prompt, the code it produced, and what we learned.</p>
         </div>
-        <span class="portal-cta">Browse All ${labsCount} Labs &rarr;</span>
+        <span class="portal-cta">Browse All ${labs.length} Labs &rarr;</span>
       </a>
       <a class="portal-card is-void" href="./presentations/durable-agents-architecture/index.html">
         <div>
@@ -1014,13 +987,13 @@ function buildIndexPage(
         </div>
         <span class="portal-cta">Launch Slide Deck &rarr;</span>
       </a>
-      <a class="portal-card" href="./examples.html">
+      <a class="portal-card" href="./local.html">
         <div>
-          <div class="portal-kicker">${PROMPT_EXAMPLES.length} Runnable Scripts &middot; Incl. D-11 &amp; Multi-A2A</div>
-          <h3>Prompt-First Examples &amp; Specs</h3>
-          <p>Copy the prompt, inspect the checked-in TypeScript, run locally via <code>pnpm</code>, or audit ratified decisions &amp; <code>session-spec-verify</code> verdicts.</p>
+          <div class="portal-kicker">M4 Max &middot; Jetson Thor</div>
+          <h3>Local Models &amp; Hardware</h3>
+          <p>How fast open-weight models run on our own machines, and how they behave under concurrent load.</p>
         </div>
-        <span class="portal-cta">Explore Examples &rarr;</span>
+        <span class="portal-cta">Local Models &rarr;</span>
       </a>
     </div>
 
@@ -1331,15 +1304,11 @@ function buildIndexPage(
       </div>
     </section>
 
-    <!-- 06 — Prompt-First Examples -->
-    <section class="report-section" id="examples">
-      <div class="section-num">06 &mdash; Prompt-First Examples (${PROMPT_EXAMPLES.length} Runnable Scripts)</div>
-      <h2 class="section-title">Top: the prompt for Pi &middot; Middle: live repo code &middot; Bottom: captured output</h2>
-      <div class="drafting-bento">
-        <div class="example-grid">
-          ${PROMPT_EXAMPLES.map((ex) => renderExampleCard(ex, ".")).join("\n          ")}
-        </div>
-      </div>
+    <!-- 06 — Labs -->
+    <section class="report-section" id="labs">
+      <div class="section-num">06 &mdash; Labs (${labs.length})</div>
+      <h2 class="section-title">Each lab tests one thing: a prompt, the code it built, and what we learned</h2>
+      ${renderLabsByTrack(labs, ".")}
     </section>
   </div>`;
 
@@ -2707,7 +2676,7 @@ function buildIndexPage(
 
   return renderShell({
     title: "Umwelten — Reproducible Model Watch & Prompt-First Pi Examples",
-    description: `Reproducible Cost & Speed Pareto frontiers on @earendil-works/pi-ai, Apple M4 Max & NVIDIA Jetson AGX Thor local labs, ${labsCount} prototyping labs, and ${PROMPT_EXAMPLES.length} prompt-first Pi examples.`,
+    description: `Reproducible Cost & Speed Pareto frontiers on @earendil-works/pi-ai, Apple M4 Max & NVIDIA Jetson AGX Thor local labs, and ${labs.length} prompt-first labs.`,
     activeNav: "watch",
     prefix: ".",
     bodyHtml,
@@ -3172,268 +3141,6 @@ function buildLocalPage(
   });
 }
 
-function buildExamplesHubPage(): string {
-  const counts = {
-    all: PROMPT_EXAMPLES.length,
-    evaluations: PROMPT_EXAMPLES.filter((e) => e.category === "evaluations").length,
-    judgment: PROMPT_EXAMPLES.filter((e) => e.category === "judgment").length,
-    sessions: PROMPT_EXAMPLES.filter((e) => e.category === "sessions").length,
-    habitats: PROMPT_EXAMPLES.filter((e) => e.category === "habitats").length,
-    mycel: PROMPT_EXAMPLES.filter((e) => e.category === "mycel").length,
-  };
-
-  const bodyHtml = `<div class="container">
-    <div class="hero">
-      <div class="hero-label">Standing Department &middot; ${PROMPT_EXAMPLES.length} Verified Workspace Scripts</div>
-      <h1>Prompt-First<br><em>Pi Examples</em></h1>
-      <p class="hero-subtitle">
-        Each page starts at the top with the exact prompt you give Pi, followed by the real TypeScript file read directly from
-        <code>examples/</code> at build time, and the captured smoke/live execution output. Looking for interactive design drills?
-        See the <a href="./labs.html">9 Prototyping Labs</a>.
-      </p>
-    </div>
-
-    <nav class="dept-switcher" id="cat-switcher" aria-label="Example categories">
-      <button type="button" class="dept-pill is-active" data-cat="all"><span>All Recipes</span><span class="dept-pill-count">${counts.all}</span></button>
-      <button type="button" class="dept-pill" data-cat="evaluations"><span>Evaluations &amp; Elo</span><span class="dept-pill-count">${counts.evaluations}</span></button>
-      <button type="button" class="dept-pill" data-cat="judgment"><span>Calibrated Judgment</span><span class="dept-pill-count">${counts.judgment}</span></button>
-      <button type="button" class="dept-pill" data-cat="sessions"><span>Sessions &amp; Pi CLI</span><span class="dept-pill-count">${counts.sessions}</span></button>
-      <button type="button" class="dept-pill" data-cat="habitats"><span>Durable Habitats</span><span class="dept-pill-count">${counts.habitats}</span></button>
-      <button type="button" class="dept-pill" data-cat="mycel"><span>Mycel Exchange</span><span class="dept-pill-count">${counts.mycel}</span></button>
-    </nav>
-
-    <div class="drafting-bento" style="margin-top:0">
-      <div class="example-grid" id="hub-example-grid">
-        ${PROMPT_EXAMPLES.map((ex) => renderExampleCard(ex, ".")).join("\n        ")}
-      </div>
-    </div>
-  </div>`;
-
-  const scriptHtml = `<script>
-  (() => {
-    const switcher = document.getElementById("cat-switcher");
-    const cards = Array.from(document.querySelectorAll("#hub-example-grid .item-card"));
-    switcher?.querySelectorAll("button[data-cat]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        switcher.querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
-        btn.classList.add("is-active");
-        const cat = btn.getAttribute("data-cat") || "all";
-        cards.forEach((c) => {
-          const match = cat === "all" || c.getAttribute("data-cat") === cat;
-          c.style.display = match ? "flex" : "none";
-        });
-      });
-    });
-  })();
-  </script>`;
-
-  return renderShell({
-    title: "Prompt-First Examples · Umwelten",
-    description: `${PROMPT_EXAMPLES.length} prompt-first Pi & Pi Durable examples with live workspace TypeScript sources and captured execution outputs.`,
-    activeNav: "examples",
-    prefix: ".",
-    bodyHtml,
-    scriptHtml,
-  });
-}
-
-function buildSingleExamplePage(
-  ex: PromptExampleMeta,
-  index: number,
-  capturedOutputs: Record<string, string>,
-  liveWatch: LiveWatchArtifact,
-): string {
-  const sourcePath = path.join(ROOT, ex.file);
-  const rawCode = fs.readFileSync(sourcePath, "utf8").trimEnd();
-  const prev = PROMPT_EXAMPLES[(index - 1 + PROMPT_EXAMPLES.length) % PROMPT_EXAMPLES.length];
-  const next = PROMPT_EXAMPLES[(index + 1) % PROMPT_EXAMPLES.length];
-
-  const liveSummary =
-    ex.slug === "model-watch-bench" && liveWatch.models.length > 0
-      ? summarizeLiveWatch(liveWatch)
-      : null;
-
-  const displayPicks: ExamplePick[] = liveSummary
-    ? [
-        {
-          role: `Cost Pareto (${liveSummary.topCombined.toFixed(0)}%)`,
-          name: `${liveSummary.costTopWinner.provider}:${liveSummary.costTopWinner.id}`,
-          note: `${liveSummary.costTopWinner.combined.toFixed(1)}% (${liveSummary.costTopWinner.reasoningRaw} R, ${liveSummary.costTopWinner.codingRaw} C) for ${fmtUsd(liveSummary.costTopWinner.cost)} in ${liveSummary.costTopWinner.timeSec.toFixed(1)}s.`,
-        },
-        {
-          role: "Speed Top Tier",
-          name: `${liveSummary.speedTopWinner.provider}:${liveSummary.speedTopWinner.id}`,
-          note: `${liveSummary.speedTopWinner.combined.toFixed(1)}% in ${liveSummary.speedTopWinner.timeSec.toFixed(1)}s for ${fmtUsd(liveSummary.speedTopWinner.cost)} (Elo ${liveSummary.speedTopWinner.elo ?? "—"}).`,
-        },
-        {
-          role: "Cheapest Overall",
-          name: `${liveSummary.cheapestOverall.provider}:${liveSummary.cheapestOverall.id}`,
-          note: `${liveSummary.cheapestOverall.combined.toFixed(1)}% for ${fmtUsd(liveSummary.cheapestOverall.cost)} in ${liveSummary.cheapestOverall.timeSec.toFixed(1)}s (${(liveSummary.cheapestOverall.tokens?.total ?? 0).toLocaleString()} tok).`,
-        },
-        {
-          role: "Reasoning Budget",
-          name: `${liveSummary.slowestOrLoopModel.provider}:${liveSummary.slowestOrLoopModel.id}`,
-          note: `${(liveSummary.slowestOrLoopModel.tokens?.reasoning ?? 0).toLocaleString()} reasoning tokens over ${liveSummary.slowestOrLoopModel.timeSec.toFixed(1)}s (${liveSummary.slowestOrLoopModel.combined.toFixed(1)}% combined).`,
-        },
-      ]
-    : ex.picks;
-
-  const outputText =
-    ex.slug === "model-watch-bench"
-      ? JSON.stringify(
-          {
-            generatedAt: liveWatch.generatedAt,
-            judgeModel: liveWatch.judgeModel,
-            totalSuiteCostUsd: liveWatch.totalSuiteCostUsd,
-            judgeCostUsd: liveWatch.judgeCostUsd ?? 0,
-            eloJudgeCostUsd: liveWatch.eloJudgeCostUsd ?? 0,
-            totalRunCostUsd:
-              liveWatch.totalRunCostUsd ??
-              liveWatch.totalSuiteCostUsd +
-                (liveWatch.judgeCostUsd ?? 0) +
-                (liveWatch.eloJudgeCostUsd ?? 0),
-            unavailableCatalogueModels: liveWatch.unavailableCatalogueModels,
-            standings: liveWatch.models.map((m) => ({
-              model: `${m.provider}:${m.id}`,
-              effort: m.reasoningEffort ?? "default",
-              combined: `${m.combined}%`,
-              scores: `R:${m.reasoningRaw} K:${m.knowledgeRaw} I:${m.instructionRaw} C:${m.codingRaw} T:${m.toolsRaw}`,
-              elo: m.elo,
-              tokens: m.tokens?.total ?? null,
-              tokPerSec: m.tokPerSec ?? null,
-              costUsd: m.cost,
-              timeSec: m.timeSec,
-            })),
-          },
-          null,
-          2,
-        )
-      : (capturedOutputs[ex.outputKey] ?? ex.fallbackOutput ?? "");
-
-  const markdownBundle = `# ${ex.title}\n\n## Prompt for Pi\n\n> ${ex.prompt}\n\n## Built Example (${ex.file})\n\n\`\`\`ts\n${rawCode}\n\`\`\`\n\n## Run\n\n\`\`\`bash\n${ex.runCommand}\n\`\`\`\n\n## Captured Output\n\n\`\`\`text\n${outputText}\n\`\`\`\n`;
-
-  const padTotal = String(PROMPT_EXAMPLES.length).padStart(2, "0");
-  const storylineHtml = `<div class="issue-storyline">
-    <div class="storyline-inner">
-      <a class="storyline-back" href="../examples.html">&larr; All Examples</a>
-      <span class="storyline-center">
-        <span class="storyline-pill">Example ${esc(ex.num)} / ${padTotal}</span>
-        <span class="storyline-title">${esc(ex.title)}</span>
-      </span>
-      <div class="storyline-actions">
-        <button type="button" class="storyline-btn" id="copy-md-top">Copy Markdown</button>
-        <button type="button" class="storyline-btn storyline-btn--primary" id="copy-prompt-top">Copy Prompt for Pi &#9112;</button>
-      </div>
-    </div>
-  </div>`;
-
-  const bodyHtml = `<div class="container">
-    <div class="hero">
-      <div class="hero-label">Prompt-First Example ${esc(ex.num)} &middot; ${esc(ex.categoryLabel)} &middot; ${esc(ex.badge)}</div>
-      <h1>${ex.heroHtml}</h1>
-      <p class="hero-subtitle">${esc(ex.subtitle)}</p>
-      <div class="hero-meta">
-        <span>File: <code>${esc(ex.file)}</code></span>
-        <span>Recreate: <code>${esc(ex.runCommand)}</code></span>
-        <span>Packages: ${ex.packages.map((p) => `<code>${esc(p)}</code>`).join(" ")}</span>
-      </div>
-    </div>
-
-    <div class="prompt-sheet">
-      <div class="prompt-sheet-head">
-        <span class="prompt-sheet-kicker">01 &mdash; The Prompt You Give Pi</span>
-        <button type="button" class="storyline-btn storyline-btn--primary" id="copy-prompt-card">Copy Prompt &#9112;</button>
-      </div>
-      <blockquote>&ldquo;${esc(ex.prompt)}&rdquo;</blockquote>
-      <div class="prompt-sheet-foot">
-        <span>Paste directly into <code>pi</code> or your coding agent with <code>@umwelten/*</code> installed.</span>
-        <span>${ex.readMinutes} min walkthrough</span>
-      </div>
-    </div>
-
-    ${renderModelPicks(displayPicks, `verified ${liveWatch.generatedAt.slice(0, 10)}`, "Measured notes for this recipe")}
-
-    <section class="report-section" style="padding-top:1rem">
-      <div class="section-num">02 &mdash; The Example That Gets Built</div>
-      <h2 class="section-title">Live workspace source: <code>${esc(ex.file)}</code></h2>
-      <p class="body-text">
-        Read directly from disk at site-build time &mdash; byte-for-byte identical to the typechecked script in this repo.
-      </p>
-
-      <div class="code-sheet">
-        <div class="code-sheet-head">
-          <span class="code-sheet-path">
-            <span class="badge badge-open">TypeScript</span>
-            <span>${esc(ex.file)}</span>
-          </span>
-          <div style="display:flex;gap:0.5rem;align-items:center">
-            <code>${esc(ex.runCommand)}</code>
-            <button type="button" class="storyline-btn" id="copy-code-btn">Copy Code &#9112;</button>
-          </div>
-        </div>
-        <pre><code>${highlightTs(rawCode)}</code></pre>
-      </div>
-    </section>
-
-    <section class="report-section">
-      <div class="section-num">03 &mdash; Captured Execution Telemetry</div>
-      <h2 class="section-title">Captured stdout from running <code>${esc(ex.runCommand)}</code></h2>
-      <div class="output-sheet">
-        <div class="output-sheet-head">
-          <span>Captured Run Output</span>
-          <span>${esc(ex.runCommand)}</span>
-        </div>
-        <pre>${esc(outputText)}</pre>
-      </div>
-    </section>
-
-    <section class="report-section">
-      <div class="section-num">04 &mdash; How &amp; Why This Extends Pi</div>
-      <h2 class="section-title">Architectural notes</h2>
-      ${ex.writeupHtml}
-
-      <div class="prev-next-grid">
-        ${renderExampleCard(prev, "..")}
-        ${renderExampleCard(next, "..")}
-      </div>
-    </section>
-  </div>`;
-
-  const payloadJson = JSON.stringify({
-    prompt: ex.prompt,
-    code: rawCode,
-    md: markdownBundle,
-  }).replace(/<\//g, "<\\/");
-
-  const scriptHtml = `<script>
-  (() => {
-    const DATA = ${payloadJson};
-    document.getElementById("copy-prompt-top")?.addEventListener("click", function () {
-      copyTextWithFeedback(this, DATA.prompt, "Prompt Copied ✓");
-    });
-    document.getElementById("copy-prompt-card")?.addEventListener("click", function () {
-      copyTextWithFeedback(this, DATA.prompt, "Prompt Copied ✓");
-    });
-    document.getElementById("copy-code-btn")?.addEventListener("click", function () {
-      copyTextWithFeedback(this, DATA.code, "Code Copied ✓");
-    });
-    document.getElementById("copy-md-top")?.addEventListener("click", function () {
-      copyTextWithFeedback(this, DATA.md, "Markdown Copied ✓");
-    });
-  })();
-  </script>`;
-
-  return renderShell({
-    title: `${ex.num}. ${ex.title} · Umwelten Examples`,
-    description: ex.subtitle,
-    activeNav: "examples",
-    prefix: "..",
-    storylineHtml,
-    bodyHtml,
-    scriptHtml,
-  });
-}
-
 function renderDeckFeatureBanner(prefix: "." | ".."): string {
   return `<section class="deck-feature-banner" aria-label="Architecture Slide Deck">
       <div class="deck-preview-pane">
@@ -3461,65 +3168,70 @@ function renderDeckFeatureBanner(prefix: "." | ".."): string {
         </div>
         <div class="deck-feature-actions">
           <a class="button-primary" style="display:inline-flex;align-items:center;padding:0.55rem 1.05rem;background:var(--signal);color:#fff;border:1px solid var(--signal);font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none;" href="${prefix}/presentations/durable-agents-architecture/index.html">Launch Slide Deck (12 Slides) &rarr;</a>
-          <a class="filter-btn" href="${prefix}/examples/client-env-perimeter.html">Inspect D-11 Example &rarr;</a>
+          <a class="filter-btn" href="https://github.com/The-Focus-AI/umwelten/tree/main/examples/_client-env">Inspect D-11 Example &rarr;</a>
         </div>
       </div>
     </section>`;
 }
 
 function renderLabCard(lab: LoadedLab, prefix: "." | ".."): string {
-  const shortGoal = lab.goal.length > 142 ? lab.goal.slice(0, 139).trimEnd() + "…" : lab.goal;
-  return `<a class="item-card" href="${prefix}/labs/${lab.slug}.html" data-track="${lab.track}">
+  const shortGoal = lab.goal.length > 160 ? lab.goal.slice(0, 157).trimEnd() + "…" : lab.goal;
+  return `<a class="item-card" href="${prefix}/labs/${lab.slug}.html" data-track="${lab.track}" data-status="${lab.status}">
     <div>
       <div class="item-meta">
         <span class="item-kind">
           <span class="telemetry-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span>Lab ${esc(lab.num)} &middot; ${esc(lab.badge)}</span>
+          <span>Lab ${esc(lab.num)} &middot; ${esc(lab.trackLabel)}</span>
         </span>
-        <span>${esc(lab.trackLabel)}</span>
+        <span class="lab-status lab-status-${lab.status}">${esc(lab.badge)}</span>
       </div>
-      <h3>${esc(lab.shortTitle)}</h3>
+      <h3>${esc(lab.title)}</h3>
       <div class="item-prompt-preview">${esc(shortGoal)}</div>
     </div>
     <div class="item-footer">
-      <span>${esc(lab.visualSurface)}</span>
-      <span class="item-cta">Prompt &amp; Guide &rarr;</span>
+      <span>${lab.needs.length > 0 ? `Needs ${esc(lab.needs.join(", "))}` : "&nbsp;"}</span>
+      <span class="item-cta">${lab.status === "proposed" ? "Prompt" : "Prompt, code &amp; findings"} &rarr;</span>
     </div>
   </a>`;
 }
 
-function buildLabsHubPage(labs: LoadedLab[]): string {
-  const counts = {
-    all: labs.length,
-    runtime: labs.filter((l) => l.track === "runtime").length,
-    "proxy-governance": labs.filter((l) => l.track === "proxy-governance").length,
-    "protocols-ui": labs.filter((l) => l.track === "protocols-ui").length,
-    "mesh-production": labs.filter((l) => l.track === "mesh-production").length,
-  };
+/** Labs grouped under their four tracks, in folder order. */
+function renderLabsByTrack(labs: LoadedLab[], prefix: "." | ".."): string {
+  return LAB_TRACKS.map((t) => {
+    const inTrack = labs.filter((l) => l.track === t.id);
+    if (inTrack.length === 0) return "";
+    return `<div class="lab-track-group" data-track-group="${t.id}">
+      <h3 class="lab-sub-heading">${esc(t.label)} <span class="dept-pill-count">${inTrack.length}</span></h3>
+      <div class="drafting-bento" style="margin-top:0">
+        <div class="example-grid">
+          ${inTrack.map((lab) => renderLabCard(lab, prefix)).join("\n          ")}
+        </div>
+      </div>
+    </div>`;
+  }).join("\n");
+}
 
+function buildLabsHubPage(labs: LoadedLab[]): string {
+  const built = labs.filter((l) => l.status !== "proposed").length;
   const bodyHtml = `<div class="container">
     <div class="hero">
-      <div class="hero-label">Interactive Workbench Series &middot; ${labs.length} Prompt-First Labs</div>
-      <h1>Prototyping Labs &amp;<br><em>Agent Prompts</em></h1>
+      <div class="hero-label">${labs.length} Labs &middot; ${built} built &middot; ${labs.length - built} proposed</div>
+      <h1>Labs: Prompt, Build,<br><em>Learn, Fold Back</em></h1>
       <p class="hero-subtitle">
-        Bite-sized, copy-paste tutorials for coding agents (Pi, Claude Code, Codex, Antigravity). Every lab includes a Mermaid flow diagram,
-        terminal/browser wireframe, repo anchors, an exact prompt defaulting to offline <code>fauxProvider</code> mocks, and verification checks.
+        Each lab tests one thing about building agents on Pi and Pi Durable. It starts as a prompt, a coding agent builds it,
+        we run its smoke test and write down what we learned, and fixes go back into the packages. Status shows how far each one got.
       </p>
     </div>
 
     <nav class="dept-switcher" id="lab-switcher" aria-label="Lab tracks">
-      <button type="button" class="dept-pill is-active" data-track="all"><span>All Labs</span><span class="dept-pill-count">${counts.all}</span></button>
-      <button type="button" class="dept-pill" data-track="runtime"><span>Durable Runtime</span><span class="dept-pill-count">${counts.runtime}</span></button>
-      <button type="button" class="dept-pill" data-track="proxy-governance"><span>Proxy &amp; Governance</span><span class="dept-pill-count">${counts["proxy-governance"]}</span></button>
-      <button type="button" class="dept-pill" data-track="protocols-ui"><span>Protocols &amp; UI</span><span class="dept-pill-count">${counts["protocols-ui"]}</span></button>
-      <button type="button" class="dept-pill" data-track="mesh-production"><span>Mesh &amp; Production</span><span class="dept-pill-count">${counts["mesh-production"]}</span></button>
+      <button type="button" class="dept-pill is-active" data-track="all"><span>All Labs</span><span class="dept-pill-count">${labs.length}</span></button>
+      ${LAB_TRACKS.map(
+        (t) =>
+          `<button type="button" class="dept-pill" data-track="${t.id}"><span>${esc(t.label)}</span><span class="dept-pill-count">${labs.filter((l) => l.track === t.id).length}</span></button>`,
+      ).join("\n      ")}
     </nav>
 
-    <div class="drafting-bento" style="margin-top:0">
-      <div class="example-grid" id="hub-lab-grid">
-        ${labs.map((lab) => renderLabCard(lab, ".")).join("\n        ")}
-      </div>
-    </div>
+    ${renderLabsByTrack(labs, ".")}
 
     ${renderDeckFeatureBanner(".")}
   </div>`;
@@ -3527,15 +3239,14 @@ function buildLabsHubPage(labs: LoadedLab[]): string {
   const scriptHtml = `<script>
   (() => {
     const switcher = document.getElementById("lab-switcher");
-    const cards = Array.from(document.querySelectorAll("#hub-lab-grid .item-card"));
+    const groups = Array.from(document.querySelectorAll("[data-track-group]"));
     switcher?.querySelectorAll("button[data-track]").forEach((btn) => {
       btn.addEventListener("click", () => {
         switcher.querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
         btn.classList.add("is-active");
         const track = btn.getAttribute("data-track") || "all";
-        cards.forEach((c) => {
-          const match = track === "all" || c.getAttribute("data-track") === track;
-          c.style.display = match ? "flex" : "none";
+        groups.forEach((g) => {
+          g.style.display = track === "all" || g.getAttribute("data-track-group") === track ? "" : "none";
         });
       });
     });
@@ -3543,8 +3254,8 @@ function buildLabsHubPage(labs: LoadedLab[]): string {
   </script>`;
 
   return renderShell({
-    title: "Prototyping Labs & Coding-Agent Prompts · Umwelten",
-    description: `${labs.length} prompt-first prototyping labs covering Pi Durable, Mycel authless tracing, credential proxies, MCP ui://, A2A meshes, and production ejection.`,
+    title: "Labs · Umwelten",
+    description: `${labs.length} prompt-first labs on Pi and Pi Durable: running models locally and through Mycel, durable agents, tools and ui:// views, and the coding bench.`,
     activeNav: "labs",
     prefix: ".",
     labCount: labs.length,
@@ -3563,7 +3274,7 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
       <a class="storyline-back" href="../labs.html">&larr; All Labs</a>
       <span class="storyline-center">
         <span class="storyline-pill">Lab ${esc(lab.num)} / ${padTotal}</span>
-        <span class="storyline-title">${esc(lab.shortTitle)}</span>
+        <span class="storyline-title">${esc(lab.title)}</span>
       </span>
       <div class="storyline-actions">
         <button type="button" class="storyline-btn" id="copy-lab-md-top">Copy Full MD</button>
@@ -3574,13 +3285,16 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
 
   const bodyHtml = `<div class="container">
     <div class="hero">
-      <div class="hero-label">Prototyping Lab ${esc(lab.num)} &middot; ${esc(lab.trackLabel)} &middot; ${esc(lab.visualSurface)}</div>
+      <div class="hero-label">Lab ${esc(lab.num)} &middot; ${esc(lab.trackLabel)} &middot; ${esc(lab.badge)}</div>
       <h1>${esc(lab.title)}</h1>
       <p class="hero-subtitle">${esc(lab.goal)}</p>
       <div class="hero-meta">
         <span><span class="badge badge-pareto">${esc(lab.badge)}</span></span>
-        <span><strong>Modes:</strong> ${esc(lab.modes.replace(/`/g, ""))}</span>
-        <span>Source: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/${esc(lab.file)}" target="_blank" rel="noopener"><code>${esc(lab.file)}</code></a></span>
+        ${lab.needs.length > 0 ? `<span><strong>Needs:</strong> ${esc(lab.needs.join(", "))}</span>` : ""}
+        ${lab.smokeCommand ? `<span><strong>Smoke:</strong> <code>${esc(lab.smokeCommand)}</code></span>` : ""}
+        ${lab.runCommand ? `<span><strong>Run:</strong> <code>${esc(lab.runCommand)}</code></span>` : ""}
+        ${lab.deck ? `<span><a href="${esc(lab.deck)}" target="_blank" rel="noopener">Deck &nearr;</a></span>` : ""}
+        <span>Source: <a href="https://github.com/The-Focus-AI/umwelten/tree/main/examples/${esc(lab.slug)}" target="_blank" rel="noopener"><code>examples/${esc(lab.slug)}</code></a></span>
       </div>
       ${
         lab.anchors.length > 0
@@ -3605,10 +3319,10 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
             <span class="item-kind">&larr; Previous Lab</span>
             <span>Lab ${esc(prev.num)}</span>
           </div>
-          <h3>${esc(prev.shortTitle)}</h3>
+          <h3>${esc(prev.title)}</h3>
         </div>
         <div class="item-footer">
-          <span>${esc(prev.visualSurface)}</span>
+          <span>${esc(prev.badge)}</span>
           <span class="item-cta">Open &rarr;</span>
         </div>
       </a>
@@ -3618,10 +3332,10 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
             <span class="item-kind">Next Lab &rarr;</span>
             <span>Lab ${esc(next.num)}</span>
           </div>
-          <h3>${esc(next.shortTitle)}</h3>
+          <h3>${esc(next.title)}</h3>
         </div>
         <div class="item-footer">
-          <span>${esc(next.visualSurface)}</span>
+          <span>${esc(next.badge)}</span>
           <span class="item-cta">Open &rarr;</span>
         </div>
       </a>
@@ -3672,7 +3386,7 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
   </script>`;
 
   return renderShell({
-    title: `Lab ${lab.num}: ${lab.shortTitle} · Umwelten Labs`,
+    title: `Lab ${lab.num}: ${lab.title} · Umwelten Labs`,
     description: lab.goal,
     activeNav: "labs",
     prefix: "..",
@@ -3863,13 +3577,12 @@ function buildArchitecturePage(): string {
 }
 
 function main() {
-  const { mockWatch, liveWatch, archives, jevLive, examplesMock, codingBench, localLabs } =
+  const { mockWatch, liveWatch, archives, jevLive, codingBench, localLabs } =
     loadSiteDatasets(ROOT);
   const labs = loadLabs(ROOT);
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, "styles"), { recursive: true });
-  fs.mkdirSync(path.join(OUT_DIR, "examples"), { recursive: true });
   fs.mkdirSync(path.join(OUT_DIR, "labs"), { recursive: true });
   fs.mkdirSync(path.join(OUT_DIR, "presentations", "durable-agents-architecture"), {
     recursive: true,
@@ -3878,23 +3591,25 @@ function main() {
   fs.writeFileSync(path.join(OUT_DIR, "styles", "labs.css"), LABS_CSS, "utf8");
   fs.writeFileSync(
     path.join(OUT_DIR, "index.html"),
-    buildIndexPage(mockWatch, liveWatch, archives, jevLive, codingBench, labs.length, localLabs),
+    buildIndexPage(mockWatch, liveWatch, archives, jevLive, codingBench, labs, localLabs),
     "utf8",
   );
   fs.writeFileSync(path.join(OUT_DIR, "local.html"), buildLocalPage(archives, localLabs), "utf8");
-  fs.writeFileSync(path.join(OUT_DIR, "examples.html"), buildExamplesHubPage(), "utf8");
+  fs.writeFileSync(
+    path.join(OUT_DIR, "examples.html"),
+    '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./labs.html"><title>Moved to Labs</title><a href="./labs.html">Examples are now Labs</a>\n',
+    "utf8",
+  );
   fs.writeFileSync(path.join(OUT_DIR, "labs.html"), buildLabsHubPage(labs), "utf8");
   fs.writeFileSync(path.join(OUT_DIR, "architecture.html"), buildArchitecturePage(), "utf8");
 
-  PROMPT_EXAMPLES.forEach((ex, i) => {
-    fs.writeFileSync(
-      path.join(OUT_DIR, "examples", `${ex.slug}.html`),
-      buildSingleExamplePage(ex, i, examplesMock.outputs, liveWatch),
-      "utf8",
-    );
-  });
-
   labs.forEach((lab, i) => {
+    const labDir = path.join(ROOT, "examples", lab.slug);
+    const images = fs.readdirSync(labDir).filter((f) => /\.(svg|png|jpe?g|gif|webp)$/i.test(f));
+    if (images.length > 0) {
+      fs.mkdirSync(path.join(OUT_DIR, "labs", lab.slug), { recursive: true });
+      for (const img of images) fs.copyFileSync(path.join(labDir, img), path.join(OUT_DIR, "labs", lab.slug, img));
+    }
     fs.writeFileSync(
       path.join(OUT_DIR, "labs", `${lab.slug}.html`),
       buildSingleLabPage(lab, i, labs),
@@ -3914,7 +3629,7 @@ function main() {
   }
 
   console.log(
-    `Built umwelten.thefocus.ai static site (${5 + PROMPT_EXAMPLES.length + labs.length + 1} HTML pages + labs.css) from reports/data/*.json + examples/labs -> ${OUT_DIR}`,
+    `Built umwelten.thefocus.ai static site (${5 + labs.length + 1} HTML pages + labs.css) from reports/data/*.json + examples/NN-* -> ${OUT_DIR}`,
   );
 }
 
