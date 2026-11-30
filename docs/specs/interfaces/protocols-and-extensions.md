@@ -3,7 +3,7 @@ kind: spec
 id: protocols-and-extensions
 title: A2A, MCP Client/Server, MCP Skills, CLI Bundle, and Installable Pi Extensions
 layer: interfaces
-version: 2
+version: 3
 uses:
   - standards/portable-agent-skills@1
   - standards/per-speaker-agent-identity@1
@@ -31,6 +31,8 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 - **[mcp-skills-in-durable-harness]**: `createMcpSkillsExtension` renders a stable `skills` prompt section (name, description, origin), parks `skill_load` on `McpSkillApprovalSignal` keyed by manifest hash, records active skills in `ActiveMcpSkillsDoc` (`fork: "current"`), and gates code-execution tools while a skill is active.
 - **[a2a-advertises-served-mcp-skills-only]**: A Habitat's A2A card advertises MCP skills it **serves** as agent skills with `id: "mcp-skill:<SKILL.md uri>"` and tag `mcp-skill` (`createA2ASurface({ servedMcpSkills })`), and never advertises MCP skills it has **loaded** from other servers.
 - **[mcp-serve-request-metering]**: `/mcp` accepts only unexpired **access** tokens as bearers (never refresh tokens), and `McpServeConfig.onRequest` reports every authenticated JSON-RPC request (user, OAuth client, method, params, and `clientInfo` from `_meta["io.modelcontextprotocol/clientInfo"]` or `initialize`) before serving it. `apps/focus-skills` uses it to record `skill_users` and `skill_usage` rows, a `SKILL.md` `resources/read` counting as a load.
+- **[mcp-app-tool-visibility]**: A tool whose MCP Apps `_meta.ui.visibility` excludes `"model"` is never offered to the model, and a view's `tools/call` reaches its own MCP server through the agent without starting a model turn or adding to the transcript, while calls to tools the server did not list or did not mark visible to apps are refused.
+- **[a2a-ui-view-artifacts]**: With `createA2ASurface({ uiResources: true })` the agent card advertises `text/html` output, and each completed task carries the `ui://` HTML views its turn produced as URL artifacts on the agent's own origin, served behind the A2A endpoint's authentication with an unguessable per-view MAC and a `sandbox` content security policy.
 - **[installable-pi-extension-package]**: Loading `@umwelten/pi` into a Pi `ExtensionAPI` host registers `umwelten_session_search`, `umwelten_promote_knowledge`, and `/umwelten-explorations` without duplicating Pi's native provider/`models.json` layer, while `@umwelten/pi/durable` exports the `pi-durable` Harness extensions.
 
 ## Implementation Notes
@@ -42,7 +44,17 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 - **Focus skills server** (`apps/focus-skills`): The-Focus-AI/standards `skills/` at a pinned commit, served by `createMcpServeMount` behind a GitHub OAuth App upstream; deployable as one Vercel Node function (Build Output API). It still registers clients by DCR (deprecated in 2026-07-28 but kept ≥12 months and the spec's fallback); CIMD is a later addition, not a launch requirement.
 - **Conformance**: `@modelcontextprotocol/conformance` 0.1.16 has 2025-era scenarios only; the applicable ones (`server-initialize`, `ping`, `tools-list`, `resources-list`, `dns-rebinding-protection`) pass against the example skill server, which validates localhost Host/Origin.
 
+- **pi-a2a URL artifacts** are accepted only on the agent's own origin, which is why views are served under `<endpointUrl>/ui/…` rather than from a separate host.
+- **Two-way view round trip**: view → host page (`postMessage`) → agent (`POST /api/apps/tools/call`) → `RemoteMcpClient.callToolForApp` → MCP server, answered under the same JSON-RPC id; credentials and visibility checks stay server-side. The host tags each view iframe with the server it came from, re-sends the latest `ui/notifications/tool-result` after `ui/notifications/initialized` so a re-rendered view isn't stale, and acknowledges older MCP-UI `{ type, messageId }` messages with `ui-message-received` / `ui-message-response`.
+- **ext-apps version**: `@modelcontextprotocol/ext-apps` 2.x matches the SDK 2.x client; `@mcp-ui/client` `AppFrame` depends on ext-apps 1.x and does not accept a 2.x `AppBridge`.
+
 ## Verification
 
 1. **Protocols, Pi Extension & Published Binary Check**: Run `pnpm exec vitest run packages/protocols/ packages/pi/ packages/cli/` followed by `pnpm -r build && node packages/umwelten/dist/cli/entry.js --help`.
 2. **MCP Skills Host & Harness Suite**: Run `pnpm exec vitest run packages/protocols/src/mcp packages/habitat/src/durable/mcp-skills.test.ts`, then `pnpm run demo:mcp-skills` (chat host ↔ skill server end to end), `pnpm run demo:focus-skills` (GitHub sign-in against a fake upstream, 15 skills, a load, usage rows) and, with the skill server running on `7701`, `pnpm run demo:mcp-skills:conformance`.
+3. **Views and two-way apps**: `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` (model gets a summary, A2A gets view artifacts) and `pnpm run demo:mcp-skills` (the board view's app-only call runs through the host, not the model or transcript).
+
+## Open Callouts
+
+- An agent cannot yet read or change state that lives only inside a view it rendered (an unsaved form). MCP Apps' draft app-provided tools would allow it, but the chat client's view host does not call `tools/list` or `tools/call` on a view; Lab 18 holds the design (D-21).
+- The home lights view learns about the agent's changes by polling every 2 seconds; there is no server push.

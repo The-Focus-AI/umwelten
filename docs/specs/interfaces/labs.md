@@ -1,0 +1,39 @@
+---
+kind: spec
+id: labs
+title: Prompt-First Labs and the Labs Site
+layer: interfaces
+version: 1
+---
+
+## Intent
+
+Show how to run models and build agents on umwelten with labs that each test one thing. Every lab starts as a prompt, gets built, records what was learned, and folds its fixes back into the packages. The same labs are the walkthroughs people read on the site and the checks that keep the behavior working.
+
+## Invariants
+
+- **[independent-lab-code]** (*NEVER*): Code in one `examples/NN-<slug>/` lab folder **NEVER** imports from another lab folder; shared code lives in `examples/_shared/` or in a package.
+
+## Acceptance Criteria
+
+- **[lab-folder-contract]**: Every `examples/NN-<slug>/` folder has a `README.md` whose frontmatter names its `title`, `track`, `status` (`proposed`, `built`, `learned` or `folded`), the one thing it `tests`, and its `run` and `smoke` commands, plus a `PROMPT.md` holding the prompt to build it; every lab with status `learned` or `folded` has a `FINDINGS.md`.
+- **[offline-smoke-exits-zero]**: The `smoke` command of every lab whose status is not `proposed` runs with no API keys against offline fakes and exits 0 when all of its checks pass, printing one PASS or FAIL line per check.
+- **[one-site-page-per-lab]**: `pnpm run site:build` renders one `labs/<folder>.html` page per lab that combines its README, prompt and findings, lists every lab on `labs.html` grouped by track with its status, and turns a `../NN-<slug>/` link in lab Markdown into that lab's page.
+
+## Implementation Notes
+
+- **Frontmatter parsing**: the site reads flat `key: value` lines; values may be wrapped in double quotes, and `needs` is a `[a, b]` list.
+- **Support folders** start with `_` (`_chat`, `_model-watch`, `_model-showdown`, `_client-env`, `_shared`) and are not labs. `_model-watch` reads `20-jev-calibration/fixtures.ts`.
+- **Mock mode is offline**: `examples/_shared/mock-runtime.ts` rejects any non-loopback `fetch`; a model a lab uses in mock mode must be passed to `setupExampleRuntime` or `resolvePiModel` resolves it on the real provider.
+- **Live mode**: labs that call Mycel take `--live --model mycel:<id>` and need `MYCEL_URL=https://mycel.thefocus.ai`, because `@umwelten/pi` defaults it to `http://localhost:7438`.
+
+## Verification
+
+1. **Folder contract and independence**: `for d in examples/[0-9][0-9]-*/; do test -f $d/README.md -a -f $d/PROMPT.md || echo MISSING $d; done` prints nothing, and `rg -n "from ['\"]\.\./[0-9]{2}-" examples/[0-9][0-9]-*` finds no matches.
+2. **Smokes**: run each non-proposed lab's `smoke:` line from its README with no `*_API_KEY` set; each exits 0.
+3. **Site**: `pnpm run site:build`, then open `build/site/labs.html` and one page per track.
+
+## Open Callouts
+
+- Labs 01, 15–17 and 21 are `proposed` (prompt only), and Lab 18 has design findings but no code.
+- Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`).

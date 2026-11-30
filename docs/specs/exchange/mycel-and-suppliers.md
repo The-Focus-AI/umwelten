@@ -3,7 +3,7 @@ kind: spec
 id: mycel-and-suppliers
 title: Mycel Token Exchange and Dial-In Supplier Agent
 layer: exchange
-version: 2
+version: 3
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -28,7 +28,12 @@ Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inferen
 
 - **Container bundle isolation**: `@umwelten/mycel` builds into a standalone `dist/mycel.js` ESM bundle with a `createRequire` banner so `ws` runs cleanly in a minimal Node container without `node_modules`.
 
+- **Cache reads are billed at full prompt price**: the Exchange meters prompt tokens itself and ignores upstream `cached_tokens` (ADR 0017), so caching lowers buyer latency and Exchange cost, not the buyer's bill. `GET /v1/models` has no cache-read price, so selection by price cannot account for caching.
+- **Cache hits depend on the upstream**: Anthropic models cache reliably at breakpoints; GLM-5.3-Flash and DeepSeek hit only sometimes, because upstream routing is not sticky, and GLM never reports cache writes.
+
 ## Verification
 
 1. **Exchange, Store Conformance & Supplier Suite**: Run `pnpm exec vitest run packages/mycel/ packages/supplier/` and `node packages/mycel/dist/mycel.js --help` after `pnpm -r build`.
 2. **Client-Local LLM Proxy & Tracing Drill**: Run `pnpm run demo:client-env -- --smoke`.
+3. **Model selection from the catalog**: `pnpm exec tsx examples/02-mycel-model-selection/run.ts --smoke` exits 0 (capability filter, per-request price ranking, bearer and `X-Mycel-End-User` on every request).
+

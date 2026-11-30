@@ -3,7 +3,7 @@ kind: spec
 id: pi-model-runtime
 title: Direct Pi-AI Model Resolution and Uncapped Turn Execution
 layer: foundation
-version: 2
+version: 3
 uses:
   - standards/uncapped-benchmark-generation@1
   - standards/per-speaker-agent-identity@1
@@ -24,6 +24,15 @@ Execute model turns, tool loops, and constrained structured outputs directly thr
 - **[multi-step-tool-and-structured-execution]**: `runPiTurn` and `runPiStructuredObject` validate tool arguments, execute multi-step tool calls over raw `models.stream()` without injecting default `maxTokens`, and enforce Zod schemas via `__structured_output` constrained sampling.
 - **[local-runtime-dialect-controls]**: Local endpoints (`llamaswap-nothink`, `llamabarn-nothink`, `ollama`) forward `chat_template_kwargs` / `think` controls, and `@umwelten/supplier` distinguishes rejected `vLLM` API keys (`VllmAuthError`) from unreachable local ports.
 
+- **[mycel-requests-carry-cache-breakpoints]**: Requests to the `mycel` provider, whether registered on a shared `Models` object or built as an ad-hoc target, carry Anthropic-style `cache_control` breakpoints, so an upstream that caches at breakpoints reads a repeated prompt prefix from cache on later requests.
+
+## Implementation Notes
+
+- **pi-ai adds breakpoints only for `openrouter` with `anthropic/` models.** Mycel relays to OpenRouter-style upstreams under its own provider id, so `@umwelten/pi` sets `compat.cacheControlFormat: "anthropic"` for `mycel`; without it Opus through Mycel cached nothing (0 → 6,612 cached tokens once added).
+- **`MYCEL_URL` defaults to `http://localhost:7438`**; hosted Mycel needs it set explicitly.
+- **Importing `@umwelten/pi` runs `loadEnv()`**, which loads the nearest `.env` walking up from `process.cwd()` (see D-15).
+
 ## Verification
 
 1. **Direct Pi-AI & Supplier Discovery Suite**: Run `pnpm exec vitest run packages/pi/src/models.test.ts packages/supplier/src/discover.test.ts`.
+2. **Mycel prompt caching**: `pnpm exec tsx examples/03-mycel-prompt-caching/run.ts --smoke` exits 0, including "without the compat no breakpoints are sent" and "later requests read the cached prefix".
