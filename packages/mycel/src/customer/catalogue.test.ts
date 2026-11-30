@@ -194,7 +194,7 @@ describe("admin catalogue", () => {
     });
     expect(JSON.parse(String(chatInit?.body))).toEqual({
       model: "mixed",
-      max_tokens: 64,
+      max_tokens: 1024,
       messages: [{ role: "user", content: "Say OK." }],
     });
     const decisionsCall = upstream.mock.calls[2];
@@ -749,10 +749,9 @@ describe("admin catalogue", () => {
     );
     expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).toEqual({
       model: "inception/mercury-3",
-      max_tokens: 64,
+      max_tokens: 1024,
       messages: [{ role: "user", content: "Say OK." }],
-      reasoning: { effort: "none" },
-      include_reasoning: false,
+      reasoning: { effort: "low", exclude: true },
     });
     const body = await response.json();
     expect(

@@ -287,13 +287,14 @@ async function probe(
     headers["content-type"] = "application/json";
     const chatBody: Record<string, unknown> = {
       model,
-      max_tokens: 64,
+      max_tokens: 1024,
       messages: [{ role: "user", content: "Say OK." }],
     };
-    // A short fixture with reasoning left on often returns null content.
+    // Reasoning counts against max_tokens, and some models (Gemini 4 Hydrogen)
+    // can't turn it off: "none" left them no room to answer. Low effort works on
+    // every reasoning model and leaves most of the 1024 tokens for the reply.
     if (supplier.baseUrl.includes("openrouter.ai")) {
-      chatBody.reasoning = { effort: "none" };
-      chatBody.include_reasoning = false;
+      chatBody.reasoning = { effort: "low", exclude: true };
     }
     const requests = {
       chat: ["/chat/completions", chatBody],

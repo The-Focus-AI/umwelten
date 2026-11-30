@@ -908,6 +908,10 @@ export function createOperationHandler(options: OperationHandlerOptions) {
       sendJson(res, 502, {
         error: BuyerError.UPSTREAM_ERROR,
         message: error instanceof Error ? error.message : String(error),
+        // Like a non-2xx upstream: say which check failed and show what came back.
+        ...(prepared.operation === "decisions" && error instanceof Error && typeof error.cause === "string"
+          ? { reason: error.cause, body: Buffer.from(responseBody).toString("utf8").slice(0, 2000) }
+          : {}),
       });
       return true;
     }
