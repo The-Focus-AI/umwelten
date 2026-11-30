@@ -30,4 +30,4 @@ if ! command -v pi >/dev/null 2>&1; then
   pnpm add -g @earendil-works/pi-coding-agent
 fi
 
-exec pnpm exec tsx examples/multi-a2a/e2e.ts "$@"
+exec pnpm exec tsx examples/11-a2a-coordinator/e2e.ts "$@"

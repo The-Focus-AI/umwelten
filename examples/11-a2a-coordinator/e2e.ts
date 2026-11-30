@@ -44,6 +44,8 @@ interface RunningAgentServer {
   token: string;
   habitat: DurableHabitat;
   server: Server;
+  /** A2A JSON-RPC POSTs this agent received, to see whether a model delegated to it. */
+  counter: { a2aPosts: number };
   close: () => Promise<void>;
 }
 
@@ -142,7 +144,9 @@ async function startA2AAgentServer(opts: {
     | ((req: IncomingMessage, res: ServerResponse) => Promise<boolean>)
     | undefined;
 
+  const counter = { a2aPosts: 0 };
   const server = createServer((req, res) => {
+    if (req.method === "POST" && req.url?.startsWith("/a2a")) counter.a2aPosts++;
     if (!httpHandler) {
       res.writeHead(503).end("Initializing");
       return;
@@ -183,6 +187,7 @@ async function startA2AAgentServer(opts: {
     token: opts.token,
     habitat,
     server,
+    counter,
     async close() {
       server.closeIdleConnections?.();
       await new Promise<void>((resolveClose) => {
@@ -201,7 +206,7 @@ function assertPiInstalled(): string {
         `Install it on a clean machine with:\n` +
         `  pnpm add -g @earendil-works/pi-coding-agent\n` +
         `or run:\n` +
-        `  ./examples/multi-a2a/clean-machine.sh`,
+        `  ./examples/11-a2a-coordinator/clean-machine.sh`,
     );
   }
   return res.stdout.trim();
@@ -423,7 +428,29 @@ async function main(): Promise<void> {
       401,
       `Expected 401 fail-closed without bearer token, got ${unauthRes.status}`,
     );
-    console.log(`2. Verified Agent Card discovery + fail-closed 401 auth.`);
+    // Tokens are per agent: the researcher's token must not open the reviewer.
+    const crossRes = await fetch(`${reviewerServer.url}/a2a`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "a2a-version": "1.0",
+        authorization: `Bearer ${tokenA}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "cross-1",
+        method: "SendMessage",
+        params: {
+          message: { messageId: "cross-msg-1", role: "ROLE_USER", parts: [{ text: "Wrong token ping" }] },
+        },
+      }),
+    });
+    assert.equal(
+      crossRes.status,
+      401,
+      `Expected 401 for the researcher's token on the reviewer, got ${crossRes.status}`,
+    );
+    console.log(`2. Verified Agent Card discovery + fail-closed 401 auth (no token, and another agent's token).`);
 
     const configPath = join(tmpRoot, "agents.json");
     const agentsConfig = {
@@ -539,9 +566,38 @@ async function main(): Promise<void> {
 
     if (values.live) {
       console.log("\n5. Running LLM-orchestrated multi-agent turn via Pi model tools:");
+      // The coordinating pi uses the same --model as the habitats. pi has no
+      // built-in Mycel provider, so an isolated agent dir defines it; nothing
+      // touches ~/.pi/agent.
+      const spec = parseModelSpecString(values.model);
+      const agentDir = join(tmpRoot, "pi-agent");
+      await mkdir(agentDir, { recursive: true });
+      if (spec.provider === "mycel") {
+        const mycelUrl = (process.env.MYCEL_URL ?? "http://localhost:7438").replace(/\/$/, "");
+        const piModels = {
+          providers: {
+            mycel: {
+              baseUrl: `${mycelUrl}/v1`,
+              api: "openai-completions",
+              apiKey: "$MYCEL_API_KEY",
+              headers: { "X-Mycel-End-User": "lab-11-coordinator" },
+              compat: { cacheControlFormat: "anthropic" },
+              models: [{ id: spec.name }],
+            },
+          },
+        };
+        await writeFile(join(agentDir, "models.json"), `${JSON.stringify(piModels, null, 2)}\n`, "utf8");
+      }
+      const postsBefore = [researcherServer.counter.a2aPosts, reviewerServer.counter.a2aPosts];
       const llmRun = await spawnProcess(
         "pi",
         [
+          "--agent-dir",
+          agentDir,
+          "--provider",
+          spec.provider,
+          "--model",
+          spec.name,
           "-p",
           "--no-session",
           "--no-extensions",
@@ -564,6 +620,15 @@ async function main(): Promise<void> {
         );
       }
       console.log(llmRun.stdout.trim());
+      const delegated = [
+        researcherServer.counter.a2aPosts - postsBefore[0],
+        reviewerServer.counter.a2aPosts - postsBefore[1],
+      ];
+      assert.ok(
+        delegated[0] > 0 && delegated[1] > 0,
+        `Expected the model to message both agents; A2A POSTs researcher=${delegated[0]}, reviewer=${delegated[1]}`,
+      );
+      console.log(`   - PASS model delegated to both agents (A2A POSTs: researcher ${delegated[0]}, reviewer ${delegated[1]})`);
     }
 
     console.log("\nALL MULTI-A2A PI CHECKS PASSED.");
