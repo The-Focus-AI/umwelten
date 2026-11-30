@@ -521,6 +521,28 @@ async function main() {
     );
   }
   console.log(`\n✅ Wrote ${outFilename} -> ${outPath}`);
+
+  if (!isLive) {
+    // Grading must tell scripted full fixes (Fable) from partial ones: a
+    // grader that passes everything, or nothing, fails the smoke.
+    const full = rows.find((r) => r.id === "claude-fable-5-2");
+    const partial = rows.filter((r) => r.id !== "claude-fable-5-2");
+    const checks = [
+      {
+        name: "full-fixes-pass",
+        ok: full !== undefined && full.passedTasks === full.totalTasks && full.totalTasks > 0,
+        detail: `scripted full fixes passed ${full?.passedTasks ?? 0}/${full?.totalTasks ?? 0}`,
+      },
+      {
+        name: "partial-fixes-fail",
+        ok: partial.length > 0 && partial.every((r) => r.passedTasks < r.totalTasks),
+        detail: partial.map((r) => `${r.id} ${r.passedTasks}/${r.totalTasks}`).join(", "),
+      },
+    ];
+    console.log("");
+    for (const c of checks) console.log(`  ${c.ok ? "PASS" : "FAIL"}  ${c.name}: ${c.detail}`);
+    if (checks.some((c) => !c.ok)) process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {

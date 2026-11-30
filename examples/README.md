@@ -61,7 +61,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 
 | Lab | Tests | Status |
 | --- | --- | --- |
-| [19 · Coding bench on pinned repos](./19-coding-bench/) | A model working as a pi-durable coding agent in an isolated git checkout fixes a multi-file bug, graded by held-out tests. | Built |
+| [19 · Coding bench on pinned repos](./19-coding-bench/) | A model working as a pi-durable coding agent in an isolated git checkout fixes a multi-file bug, graded by held-out tests. | Learned |
 | [20 · Calibrated judgments with Jev](./20-jev-calibration/) | Jev returns calibrated probability judgments, scored by Brier, RPS and ECE against an LLM baseline. | Built |
 | [21 · Prototype to spec to standalone repo](./21-prototype-to-production/) | An agent prototyped in a sandbox can be distilled into specs, ejected as a standalone repo, and pass verify-deploy. | Proposed |
 
