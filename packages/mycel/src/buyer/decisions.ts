@@ -120,14 +120,18 @@ export function decisionsUsage(
             ? Object.keys(question.criteria as Record<string, unknown>)
             : (question.criteria as unknown[]).map((_, index) => String(index));
         // OpenRouter makes this map optional. Mycel additionally requires a
-        // complete distribution when supplied, tolerating floating-point
-        // rounding without changing any values. No argmax/expectation identity
-        // is promised by the upstream schema, so none is imposed here.
+        // complete distribution when supplied, tolerating rounding without
+        // changing any values: providers round each probability (Clef via
+        // DeepInfra sends 4 decimals, e.g. 0.9956 + 0.002 + 0.0023 = 0.9999),
+        // so allow half a unit in the third decimal per option. No
+        // argmax/expectation identity is promised by the upstream schema, so
+        // none is imposed here.
         if (
           !object(probabilities) ||
           !sameKeys(probabilities, keys) ||
           !values.every(probability) ||
-          Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) > 1e-6
+          Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) >
+            values.length * 5e-4
         ) {
           invalidResponse(`${key}: probabilities`);
         }

@@ -75,7 +75,7 @@ describe("Decisions response validation", () => {
         pair(-0.1, 1.1),
         pair(0.2, 1.1),
         pair(0.2, 0.7),
-        pair(0.5, 0.500002),
+        pair(0.5, 0.502),
       ]) {
         const malformed = {
           ...result,
@@ -176,6 +176,18 @@ describe("Decisions response validation", () => {
     const before = structuredClone(independent);
     expect(() => decisionsUsage(independent, questions)).not.toThrow();
     expect(independent).toEqual(before);
+  });
+
+  it("accepts per-value rounding but not a distribution that is short", () => {
+    const withTeam = (probabilities: Record<string, number>) => ({
+      ...result,
+      answers: { ...result.answers, team: { ...result.answers.team, probabilities } },
+    });
+    // Clef via DeepInfra, rounded to 4 decimals: sums to 0.9999.
+    expect(() => decisionsUsage(withTeam({ ui: 0.0044, pay: 0.9955 }), questions)).not.toThrow();
+    expect(() => decisionsUsage(withTeam({ ui: 0.2, pay: 0.79 }), questions)).toThrow(
+      "invalid_decisions_response",
+    );
   });
 });
 
