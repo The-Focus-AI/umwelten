@@ -17,7 +17,7 @@ import { PILOT_CASES } from "./fixtures.js";
 const { values } = parseArgs({
   args: process.argv.slice(2).filter((a) => a !== "--"),
   options: {
-    backend: { type: "string", default: "openrouter" },
+    backend: { type: "string", default: "mycel" },
     provider: { type: "string" },
     model: { type: "string" },
     limit: { type: "string", default: "6" },
@@ -34,10 +34,11 @@ if (!Number.isInteger(limit) || limit < 1 || limit > PILOT_CASES.length)
   throw new Error("--limit must be an integer from 1 to 60");
 if ([values.mock, values.live, values.replay].filter(Boolean).length > 1)
   throw new Error("Choose at most one of --mock, --live, or --replay");
-if (!["openrouter", "typesafe", "mycel", "llm"].includes(values.backend))
-  throw new Error("--backend must be openrouter, typesafe, mycel or llm");
-if (values.backend === "llm" && (!values.provider || !values.model))
-  throw new Error("LLM mode requires --provider and --model");
+if (!["mycel", "llm"].includes(values.backend))
+  throw new Error("--backend must be mycel or llm");
+// D-28: every model call goes through Mycel; the LLM baseline uses Mycel chat.
+if (values.backend === "llm" && (values.provider !== "mycel" || !values.model))
+  throw new Error("LLM mode requires --provider mycel and --model");
 
 // Interleave families so the default three-call smoke covers all judgment kinds.
 const families = ["support", "evidence", "completion"];
@@ -72,10 +73,7 @@ const backend = values.mock
         provider: values.provider!,
         name: values.model!,
       })
-    : createJevBackend({
-        provider: values.backend as "openrouter" | "typesafe" | "mycel",
-        model: values.model,
-      });
+    : createJevBackend({ model: values.model });
 
 if (values.mock) {
   const mockOut = path.join(os.tmpdir(), `umwelten-jev-mock-${process.pid}`);
@@ -127,25 +125,12 @@ if (values.mock) {
   );
 } else {
   if (values.live) {
-    const key =
-      values.backend === "typesafe"
-        ? "TYPESAFE_API_KEY"
-        : values.backend === "openrouter"
-          ? "OPENROUTER_API_KEY"
-          : values.backend === "mycel" || values.provider === "mycel"
-            ? "MYCEL_API_KEY"
-            : values.provider === "openrouter"
-              ? "OPENROUTER_API_KEY"
-              : undefined;
-    if (key && !process.env[key])
-      throw new Error(`Configure ${key} in the environment before --live`);
     if (
-      (values.backend === "mycel" || values.provider === "mycel") &&
-      (!process.env.MYCEL_URL ||
-        !(process.env.MYCEL_END_USER || process.env.HABITAT_ID))
+      !process.env.MYCEL_API_KEY ||
+      !(process.env.MYCEL_END_USER || process.env.HABITAT_ID)
     ) {
       throw new Error(
-        "Mycel requires MYCEL_URL and MYCEL_END_USER (or HABITAT_ID), in addition to its Application credential",
+        "Configure MYCEL_API_KEY and MYCEL_END_USER (or HABITAT_ID) before --live",
       );
     }
   }
