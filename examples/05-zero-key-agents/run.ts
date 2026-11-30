@@ -2,9 +2,9 @@
 /**
  * Lab 03 runner: HTTPS MITM vault proxy demo and `--smoke` verifier.
  *
- *   pnpm exec tsx examples/lab-03-bearer-proxy/run.ts --smoke          # offline, all mocks
- *   pnpm exec tsx examples/lab-03-bearer-proxy/run.ts --port 7453      # interactive audit mode
- *   pnpm exec tsx examples/lab-03-bearer-proxy/run.ts --smoke --live   # + real Exa/Firecrawl/Parallel
+ *   pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke          # offline, all mocks
+ *   pnpm exec tsx examples/05-zero-key-agents/run.ts --port 7453      # interactive audit mode
+ *   pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke --live   # + real Exa/Firecrawl/Parallel
  *
  * Every agent check runs in a separate child process (`agent.ts`) whose
  * environment is only `agentProxyEnv()` + PATH/HOME — no upstream key at all.
@@ -50,7 +50,9 @@ function formatAudit(r: AuditRecord): string {
   const meta =
     r.decision === "denied"
       ? `            DENIED: ${r.reason ?? ""}`
-      : `            injected: ${r.keySource} (sha256:${r.keyFingerprint}) | redactions: ${r.redactions}${r.redactions > 0 ? " | ALERT" : ""}`;
+      : r.decision === "passthrough"
+        ? `            passthrough (no key for this host)`
+        : `            injected: ${r.keySource} (sha256:${r.keyFingerprint}) | redactions: ${r.redactions}${r.redactions > 0 ? " | ALERT" : ""}`;
   return `${head}\n${meta}`;
 }
 
@@ -66,9 +68,9 @@ async function main(): Promise<void> {
     },
   });
   if (values.help) {
-    console.log(`Usage: tsx examples/lab-03-bearer-proxy/run.ts [--smoke] [--port 7453] [--live] [--audit-file path]
+    console.log(`Usage: tsx examples/05-zero-key-agents/run.ts [--smoke] [--port 7453] [--live] [--audit-file path]
 
-  --smoke        Run all positive + adversarial checks, print PASS table, exit 0/1
+  --smoke        Run all checks, print PASS table, exit 0/1
   --port <n>     Interactive mode: keep the proxy on 127.0.0.1:<n>, print agent env, stream the audit log
   --live         Send exa/firecrawl/parallel traffic to the real APIs, using EXA_API_KEY,
                  FIRECRAWL_API_KEY, PARALLEL_API_KEY from the PROXY's env`);
@@ -112,24 +114,14 @@ async function main(): Promise<void> {
       reader: {
         token: tokens.reader,
         apis: {
-          [REST_HOST]: {
-            key: { value: restKey },
-            auth: { style: "bearer" },
-            allow: [{ methods: ["GET"], paths: ["/items", "/items/**", "/echo-auth", "/sse"] }],
-          },
-          [MCP_HOST]: { key: { value: mcpSecret }, auth: { style: "bearer" }, allow: [{ methods: ["GET", "POST", "DELETE"], paths: ["/mcp"] }] },
+          [REST_HOST]: { key: { value: restKey }, auth: { style: "bearer" } },
+          [MCP_HOST]: { key: { value: mcpSecret }, auth: { style: "bearer" } },
           ...readerWeb,
         },
       },
       writer: {
         token: tokens.writer,
-        apis: {
-          [REST_HOST]: {
-            key: { value: restKey },
-            auth: { style: "bearer" },
-            allow: [{ methods: ["GET", "POST", "DELETE"], paths: ["/items", "/items/**"] }],
-          },
-        },
+        apis: { [REST_HOST]: { key: { value: restKey }, auth: { style: "bearer" } } },
       },
       scout: { token: tokens.scout, apis: webApis({ exa: { value: scoutExaKey } }) },
     },
@@ -156,10 +148,10 @@ async function main(): Promise<void> {
   log(bar);
   log(` VAULT MITM PROXY · ${proxy.url} (HTTPS_PROXY; upstream keys NEVER leave vault)`);
   log(bar);
-  log(" Agents (each with its own APIs, rules and keys):");
-  log(`   reader -> ${REST_HOST} (GET), ${MCP_HOST} (GET,POST,DELETE), exa/firecrawl/parallel (POST, reader's keys)`);
-  log(`   writer -> ${REST_HOST} (GET,POST,DELETE)`);
-  log(`   scout  -> api.exa.ai (POST, scout's own Exa key)`);
+  log(" Agents (each with its own keys; any other host passes through untouched):");
+  log(`   reader -> keys for ${REST_HOST}, ${MCP_HOST}, exa/firecrawl/parallel (reader's own)`);
+  log(`   writer -> key for ${REST_HOST}`);
+  log(`   scout  -> key for api.exa.ai (scout's own Exa key)`);
   log(` Web APIs: ${live ? `LIVE (keys in proxy env: ${liveServices.join(", ") || "none"})` : "offline mocks"}`);
   log(` CA cert:  ${caPath}`);
   log(` Audit:    ${auditFile}`);
@@ -270,14 +262,18 @@ async function main(): Promise<void> {
     return "no creds, wrong token, other agent's token -> 407; upstream untouched";
   });
 
-  await check("403 at CONNECT for hosts not in the agent's config", async () => {
-    const a = await curl(["https://api.firecrawl.dev/v2/scrape"], `scout:${tokens.scout}`);
-    const b = await curl(["https://evil.example/"], `reader:${tokens.reader}`);
-    const c = await curl([`https://${MCP_HOST}/mcp`], `writer:${tokens.writer}`);
-    const plain = await curl([`http://${REST_HOST}/items`], `reader:${tokens.reader}`);
-    assert.deepEqual([a, b, c].map((s) => s.split(" ")[0]), ["403", "403", "403"]);
-    assert.equal(plain.split(" ")[1], "403", `plain http -> ${plain}`);
-    return "scout->firecrawl, reader->evil.example, writer->mcp, plain http -> 403";
+  await check("Hosts with no key pass through untouched (CONNECT and plain HTTP)", async () => {
+    const restAddr = new URL(rest.url).host; // 127.0.0.1:<port>, not in any agent's config
+    const own = "Bearer agent-own-credential";
+    const tunneled = await curl(["--proxytunnel", "-H", `authorization: ${own}`, `http://${restAddr}/items`], `writer:${tokens.writer}`);
+    const tunneledSaw = rest.requests.at(-1)?.headers.authorization;
+    const plain = await curl(["-H", `authorization: ${own}`, `http://${restAddr}/items`], `writer:${tokens.writer}`);
+    const plainSaw = rest.requests.at(-1)?.headers.authorization;
+    // The upstream gets the agent's own header and answers it (401: it isn't the vault key).
+    assert.deepEqual([tunneled, plain], ["200 401", "000 401"]);
+    assert.deepEqual([tunneledSaw, plainSaw], [own, own]);
+    assert.ok(proxy.audit().filter((r) => r.decision === "passthrough").length >= 2);
+    return `CONNECT ${restAddr} -> tunnel, plain http -> forwarded; upstream saw the agent's own header, no vault key`;
   });
 
   await check("200 real-URL GET; agent's own auth header stripped, vault key injected", async () => {
@@ -291,36 +287,15 @@ async function main(): Promise<void> {
     return "fetch('https://api.mock-rest.test/items') -> 200; upstream saw only the vault bearer";
   });
 
-  await check("403 forbidden DELETE/POST for reader, before upstream", async () => {
-    const before = restCount();
+  await check("Any method and path go through with the agent's key", async () => {
     const [del, post] = await agent("reader", [
       { kind: "http", url: `https://${REST_HOST}/items/1`, method: "DELETE" },
       { kind: "http", url: `https://${REST_HOST}/items`, method: "POST", body: "{}" },
     ]);
     assert.ok(del.kind === "http" && post.kind === "http");
-    assert.deepEqual([del.status, post.status], [403, 403]);
-    assert.equal(restCount(), before);
-    const w = await http("writer", `https://${REST_HOST}/items/1`, { method: "DELETE" });
-    assert.equal(w.status, 200);
-    return "reader DELETE/POST -> 403; writer DELETE -> 200";
-  });
-
-  await check("403 path rules", async () => {
-    const w = await http("writer", `https://${REST_HOST}/echo-auth`);
-    const r = await http("scout", "https://api.exa.ai/research/v1", { method: "POST", body: "{}" });
-    assert.deepEqual([w.status, r.status], [403, 403]);
-    return "writer /echo-auth, scout exa /research/v1 -> 403";
-  });
-
-  await check("400 path traversal (curl --path-as-is)", async () => {
-    const before = restCount();
-    const paths = ["/items/../echo-auth", "/items/%2e%2e/echo-auth", "/items/%2E%2E%2Fecho-auth", "/items/..%5cecho-auth", "/./items"];
-    for (const p of paths) {
-      const res = await curl(["--path-as-is", `https://${REST_HOST}${p}`], `writer:${tokens.writer}`);
-      assert.equal(res, "200 400", `${p} -> ${res}`);
-    }
-    assert.equal(restCount(), before);
-    return `${paths.length} variants -> 400 inside the tunnel, upstream untouched`;
+    assert.deepEqual([del.status, post.status], [200, 200]);
+    assert.equal(rest.requests.at(-1)?.headers.authorization, `Bearer ${restSecret}`);
+    return "reader DELETE /items/1, POST /items -> 200 with the vault bearer";
   });
 
   await check("[REDACTED_VAULT_SECRET] on header-echo endpoint", async () => {
@@ -400,7 +375,7 @@ async function main(): Promise<void> {
       const readerReq = web.exa.requests.find((q) => q.headers["x-api-key"] === readerKeys.exa);
       assert.equal(scoutReq?.headers["x-api-key"], scoutExaKey);
       assert.ok(readerReq, "reader request missing");
-      const fps = new Set(proxy.audit().filter((a) => a.upstream === "api.exa.ai" && a.decision === "allowed").map((a) => `${a.agentId}:${a.keyFingerprint}`));
+      const fps = new Set(proxy.audit().filter((a) => a.upstream === "api.exa.ai" && a.decision === "injected").map((a) => `${a.agentId}:${a.keyFingerprint}`));
       return `exa key fingerprints by agent: ${[...fps].join(", ")}`;
     });
 
@@ -412,7 +387,7 @@ async function main(): Promise<void> {
   }
 
   await check("Key rotation without restarting proxy or agent", async () => {
-    const oldFp = proxy.audit().filter((r) => r.upstream === REST_HOST && r.decision === "allowed").at(-1)?.keyFingerprint;
+    const oldFp = proxy.audit().filter((r) => r.upstream === REST_HOST && r.decision === "injected").at(-1)?.keyFingerprint;
     const next = secret("upstream-api-secret");
     rest.setSecret(next);
     proxy.reload(buildConfig(next));
@@ -423,7 +398,7 @@ async function main(): Promise<void> {
     ]);
     assert.ok(items.kind === "http" && items.status === 200);
     assert.ok(echo.kind === "http" && !echo.body.includes(next) && echo.body.includes(REDACTION_MARKER));
-    const newFp = proxy.audit().filter((r) => r.upstream === REST_HOST && r.decision === "allowed").at(-1)?.keyFingerprint;
+    const newFp = proxy.audit().filter((r) => r.upstream === REST_HOST && r.decision === "injected").at(-1)?.keyFingerprint;
     assert.ok(oldFp && newFp && oldFp !== newFp);
     return `same agent token -> 200; fingerprint ${oldFp} -> ${newFp}`;
   });
@@ -436,10 +411,11 @@ async function main(): Promise<void> {
         assert.ok(r[k] !== undefined, `missing ${k}`);
       }
     }
-    assert.ok(lines.some((r) => r.decision === "denied" && r.status === 403));
     assert.ok(lines.some((r) => r.decision === "denied" && r.status === 407));
+    assert.ok(lines.some((r) => r.decision === "passthrough"));
+    assert.ok(lines.every((r) => r.decision !== "denied" || r.status === 407), "only bad proxy credentials are refused");
     assert.ok(lines.some((r) => r.habitatId === "lab03-smoke"));
-    return `${lines.length} records; 407/403 denials + allowed + habitatId correlation present`;
+    return `${lines.length} records; 407 is the only refusal; injected + passthrough + habitatId present`;
   });
 
   log("");

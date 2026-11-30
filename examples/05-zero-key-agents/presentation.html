@@ -559,7 +559,7 @@
   <main class="deck-viewport" id="deck">
 
     <!-- SLIDE: COVER -->
-    <section class="slide dark active" data-title="Cover: Agents With Zero API Keys" data-notes="Lab 03 is the tools half of the agent. Agents call the real API URLs, like api.exa.ai, with ordinary clients and no keys. A per-agent HTTPS proxy authenticates them, enforces their rules, injects their own key, and redacts any key that comes back. Every number in this deck comes from examples/lab-03-bearer-proxy/run.ts --smoke.">
+    <section class="slide dark active" data-title="Cover: Agents With Zero API Keys" data-notes="Lab 03 is the tools half of the agent. Agents call the real API URLs, like api.exa.ai, with ordinary clients and no keys. A per-agent HTTPS proxy authenticates them, injects their own key, and redacts any key that comes back. Every number in this deck comes from examples/05-zero-key-agents/run.ts --smoke.">
       <div class="topbar">
         <span class="slide-kicker">Umwelten Labs · Lab 03 Walkthrough</span>
         <span class="slide-num">01 / 07</span>
@@ -569,7 +569,7 @@
           <span class="pill red" style="margin-bottom: 14px;">Bearer-Token Vault · HTTPS MITM Proxy</span>
           <h1 class="display" style="margin-top: 8px; max-width: 22ch;">Agents That Call Real APIs Holding Zero Keys</h1>
           <p class="lead" style="margin-top: 16px;">
-            The agent sees <code>https://api.exa.ai</code> and a valid certificate. Its environment holds only a proxy address with its own id and token. The proxy holds every key and decides, per agent, what each one may call.
+            The agent sees <code>https://api.exa.ai</code> and a valid certificate. Its environment holds only a proxy address with its own id and token. The proxy holds every key and adds the agent's own key to calls that need one. It blocks nothing.
           </p>
         </div>
         <div class="grid-4">
@@ -578,8 +578,8 @@
             <p class="copy" style="margin-top: 6px;"><code>agentId:token</code> at <code>CONNECT</code>, else 407.</p>
           </div>
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">Authorize</div>
-            <p class="copy" style="margin-top: 6px;">Host, method and path rules per agent, else 403.</p>
+            <div class="mono-label">Pass through</div>
+            <p class="copy" style="margin-top: 6px;">Hosts with no key for this agent go through untouched.</p>
           </div>
           <div class="card dark-card" style="border-top: 3px solid var(--alert-red);">
             <div class="mono-label">Inject</div>
@@ -592,13 +592,13 @@
         </div>
       </div>
       <div class="slide-footer">
-        <span>examples/lab-03-bearer-proxy</span>
+        <span>examples/05-zero-key-agents</span>
         <span>Press G for Grid · N for Notes · Arrow Keys to Navigate</span>
       </div>
     </section>
 
     <!-- SLIDE: ARCHITECTURE -->
-    <section class="slide" data-title="Architecture: The Proxy Sits Between Agent and Internet" data-notes="The agent process gets HTTPS_PROXY with its id and token, the proxy's CA in NODE_EXTRA_CA_CERTS, and NODE_USE_ENV_PROXY=1 so Node's built-in fetch honors the proxy. For each CONNECT the proxy checks credentials and host, then terminates TLS with a per-host certificate signed by its own CA. Inside the tunnel it applies rules, swaps credentials and streams the response back through the redactor.">
+    <section class="slide" data-title="Architecture: The Proxy Sits Between Agent and Internet" data-notes="The agent process gets HTTPS_PROXY with its id and token, the proxy's CA in NODE_EXTRA_CA_CERTS, and NODE_USE_ENV_PROXY=1 so Node's built-in fetch honors the proxy. For each CONNECT the proxy checks the token. For a host it holds a key for, it terminates TLS with a per-host certificate signed by its own CA, swaps credentials and streams the response back through the redactor.">
       <div class="topbar">
         <span class="slide-kicker">Architecture</span>
         <span class="slide-num">02 / 07</span>
@@ -622,10 +622,10 @@
               <text x="26" y="214" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#d93025">0 upstream keys</text>
               <rect x="236" y="60" width="180" height="202" rx="4" fill="#faf8f2" stroke="#d93025" stroke-width="2"/>
               <text x="248" y="84" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#d93025">MITM PROXY :7453</text>
-              <text x="248" y="108" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">1 · 407 / 403 at CONNECT</text>
+              <text x="248" y="108" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">1 · 407 on bad token</text>
               <text x="248" y="130" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">2 · TLS with own CA</text>
-              <text x="248" y="152" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">3 · 400 on traversal</text>
-              <text x="248" y="174" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">4 · 403 on rules</text>
+              <text x="248" y="152" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">3 · no key? pass through</text>
+              <text x="248" y="174" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">4 · any method, any path</text>
               <text x="248" y="196" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">5 · strip auth, inject key</text>
               <text x="248" y="218" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">6 · stream + redact</text>
               <text x="248" y="246" font-family="Courier Prime, monospace" font-size="10.5" fill="#524f47">audit.jsonl</text>
@@ -659,20 +659,20 @@
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-03-bearer-proxy/proxy.ts · startMitmProxy()</span>
+        <span>Ref: examples/05-zero-key-agents/proxy.ts · startMitmProxy()</span>
         <span>02 / 07</span>
       </div>
     </section>
 
     <!-- SLIDE: CONFIG -->
-    <section class="slide" data-title="Per-Agent Config" data-notes="Config is keyed by agent. Each agent has a proxy token and a map of hosts it may reach. Each host entry says where the key comes from, how to inject it, and which methods and paths are allowed. webApis() fills in the right auth style and rules for Exa, Firecrawl and Parallel. Two agents can use the same API with different keys, which the smoke checks by key fingerprint.">
+    <section class="slide" data-title="Per-Agent Config" data-notes="Config is keyed by agent. Each agent has a proxy token and a map of hosts it may reach. Each host entry says where the key comes from and how to inject it. webApis() fills in the right auth style for Exa, Firecrawl and Parallel. Hosts not listed pass through untouched. Two agents can use the same API with different keys, which the smoke checks by key fingerprint.">
       <div class="topbar">
         <span class="slide-kicker">Building Block · Config</span>
         <span class="slide-num">03 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">Every Agent Gets Its Own Hosts, Rules and Keys</h2>
+          <h2 class="title">Every Agent Gets Its Own Keys</h2>
           <p class="lead" style="margin-top: 6px;">Keys are read from the <em>proxy's</em> environment. The agent only ever knows its own token.</p>
         </div>
         <div class="grid-2-wide">
@@ -689,7 +689,6 @@
       "api.github.com": {
         key: { env: "GITHUB_RO_TOKEN" },
         auth: { style: "bearer" },
-        allow: [{ methods: ["GET"], paths: ["/repos/**"] }],
       },
     },
   },
@@ -700,7 +699,7 @@
           <div style="display: flex; flex-direction: column; gap: 12px;">
             <div class="card accent-blue">
               <h3 class="card-head"><code>webApis()</code> Knows Each Service</h3>
-              <p class="copy">Exa and Parallel: <code>x-api-key</code>. Firecrawl: <code>Authorization: Bearer</code>. Only their search and fetch paths, <code>POST</code> only.</p>
+              <p class="copy">Exa and Parallel: <code>x-api-key</code>. Firecrawl: <code>Authorization: Bearer</code>. Any path on the host gets the key.</p>
             </div>
             <div class="card accent-red">
               <h3 class="card-head">Per-Agent Keys, Proven</h3>
@@ -714,41 +713,40 @@
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-03-bearer-proxy/services.ts · webApis()</span>
+        <span>Ref: examples/05-zero-key-agents/services.ts · webApis()</span>
         <span>03 / 07</span>
       </div>
     </section>
 
     <!-- SLIDE: ENFORCEMENT -->
-    <section class="slide" data-title="Enforcement Order" data-notes="These are real audit lines from the smoke run. Denials happen before the upstream is contacted: at CONNECT for credentials and hosts, then on the raw path before normalization for traversal tricks, then on method and path rules. Only a request that passes all of them gets a key.">
+    <section class="slide" data-title="What the Proxy Does" data-notes="These are real audit lines from the smoke run. The only refusal is a missing or wrong proxy token, at CONNECT, before any upstream is contacted. A host with a key for this agent gets the key on any method and path. Any other host passes through untouched, with the agent's own headers. The first build also had per-agent host, method and path rules; they were removed because nothing needed them.">
       <div class="topbar">
-        <span class="slide-kicker">Building Block · Enforcement</span>
+        <span class="slide-kicker">Building Block · Routing</span>
         <span class="slide-num">04 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">Every Denial Happens Before the Upstream Is Contacted</h2>
+          <h2 class="title">Only a Bad Token Is Refused. Everything Else Goes Through.</h2>
           <p class="lead" style="margin-top: 6px;">Real audit lines from <code>run.ts --smoke</code>.</p>
         </div>
         <div class="svg-frame" style="padding: 14px 16px;">
 <pre style="font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre; overflow-x: auto;">anonymous  CONNECT api.mock-rest.test:443          -> 407  Missing or invalid proxy credentials
-scout      CONNECT api.firecrawl.dev              -> 403  Host api.firecrawl.dev not granted to scout
-reader     GET     http://api.mock-rest.test/items -> 403  Plain-HTTP proxying refused; use HTTPS via CONNECT
-writer     GET     /items/%2e%2e/echo-auth        -> 400  Path traversal, encoded separator, or absolute-form URL rejected
-reader     DELETE  /items/1                       -> 403  Method DELETE not in [GET]
-scout      POST    api.exa.ai /research/v1        -> 403  Path /research/v1 not allowed for POST
-reader     GET     api.mock-rest.test /items      -> 200  injected: inline (sha256:a7bea48401ca) | redactions: 0
-reader     GET     api.mock-rest.test /echo-auth  -> 200  injected: inline (sha256:a7bea48401ca) | redactions: 2 | ALERT</pre>
+writer     CONNECT 127.0.0.1:43619                -> 200  passthrough (no key for this host)
+writer     GET     127.0.0.1:43619 /items         -> 401  passthrough (no key for this host)
+reader     GET     api.mock-rest.test /items      -> 200  injected: inline (sha256:23a7f8dd8724) | redactions: 0
+reader     DELETE  api.mock-rest.test /items/1    -> 200  injected: inline (sha256:23a7f8dd8724) | redactions: 0
+reader     POST    api.mock-rest.test /items      -> 200  injected: inline (sha256:23a7f8dd8724) | redactions: 0
+reader     GET     api.mock-rest.test /echo-auth  -> 200  injected: inline (sha256:23a7f8dd8724) | redactions: 2 | ALERT</pre>
         </div>
         <div class="grid-4">
-          <div class="card accent-blue"><div class="mono-label">1 · CONNECT</div><p class="copy" style="margin-top: 6px;">407 bad creds; 403 host not granted, port ≠ 443, plain HTTP.</p></div>
-          <div class="card accent-blue"><div class="mono-label">2 · Raw path</div><p class="copy" style="margin-top: 6px;">400 on <code>..</code>, <code>%2f</code>, <code>%5c</code>, NUL, absolute-form.</p></div>
-          <div class="card accent-red"><div class="mono-label">3 · Rules</div><p class="copy" style="margin-top: 6px;">403 on method or path. Globs: <code>*</code> one segment, <code>**</code> any.</p></div>
+          <div class="card accent-blue"><div class="mono-label">1 · Token</div><p class="copy" style="margin-top: 6px;">407 on a missing or wrong <code>agentId:token</code>. The only refusal.</p></div>
+          <div class="card accent-blue"><div class="mono-label">2 · Keyed host</div><p class="copy" style="margin-top: 6px;">TLS with the proxy's CA; any method and path get the agent's key.</p></div>
+          <div class="card accent-red"><div class="mono-label">3 · Other hosts</div><p class="copy" style="margin-top: 6px;">Plain tunnel or forward, untouched, with the agent's own headers.</p></div>
           <div class="card"><div class="mono-label">4 · Headers</div><p class="copy" style="margin-top: 6px;">Drop <code>authorization</code>, <code>x-api-key</code>, <code>cookie</code>; keep <code>mcp-*</code>; inject key.</p></div>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-03-bearer-proxy/README.md · Enforcement order</span>
+        <span>Ref: examples/05-zero-key-agents/README.md · What the proxy does</span>
         <span>04 / 07</span>
       </div>
     </section>
@@ -831,7 +829,7 @@ const habitat = await DurableHabitat.open({
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-03-bearer-proxy/tools.ts · agent.ts</span>
+        <span>Ref: examples/05-zero-key-agents/tools.ts · agent.ts</span>
         <span>06 / 07</span>
       </div>
     </section>
@@ -845,14 +843,14 @@ const habitat = await DurableHabitat.open({
       <div class="slide-body">
         <div>
           <h2 class="title">What We've Learned</h2>
-          <p class="lead" style="margin-top: 6px;">Smoke: 19/19 passed. The caveats are in the Lab 03 README.</p>
+          <p class="lead" style="margin-top: 6px;">Smoke: 17/17 passed. The caveats are in the Lab 03 README.</p>
         </div>
         <div class="grid-2">
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
             <div class="mono-label">Answers</div>
             <ul class="tight" style="margin-top: 8px;">
               <li><strong>Secret isolation:</strong> zero keys in the agent env, its output, or the audit log.</li>
-              <li><strong>Per-agent rules:</strong> host, method and path checks stop requests before the upstream.</li>
+              <li><strong>Per-agent keys:</strong> each agent's calls carry its own key; only a bad proxy token is refused.</li>
               <li><strong>Streaming:</strong> SSE and MCP Streamable HTTP pass through TLS with redaction on.</li>
             </ul>
           </div>
@@ -865,10 +863,10 @@ const habitat = await DurableHabitat.open({
             </ul>
           </div>
         </div>
-        <p class="copy">Read the details: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/lab-03-bearer-proxy/README.md#caveats" style="color: var(--paper);">examples/lab-03-bearer-proxy/README.md § Caveats</a> · <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/labs/03-centralized-bearer-token-proxy.md" style="color: var(--paper);">Lab 03 guide</a></p>
+        <p class="copy">Read the details: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/05-zero-key-agents/README.md#caveats" style="color: var(--paper);">examples/05-zero-key-agents/README.md § Caveats</a> · <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/05-zero-key-agents/FINDINGS.md" style="color: var(--paper);">What we learned</a></p>
       </div>
       <div class="slide-footer">
-        <span>Umwelten Labs · examples/lab-03-bearer-proxy</span>
+        <span>Umwelten Labs · examples/05-zero-key-agents</span>
         <span>07 / 07</span>
       </div>
     </section>
