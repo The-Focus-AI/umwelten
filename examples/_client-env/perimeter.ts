@@ -1,5 +1,5 @@
 /**
- * Trusted `PerimeterGateway` Plane (`examples/client-env/`).
+ * Trusted `PerimeterGateway` Plane (`examples/_client-env/`).
  *
  * Holds ALL secrets, deploys a dedicated client-local Mycel Exchange for LLM
  * proxying & micro-dollar metering, runs the Hybrid HTTP/MCP Credential Proxy

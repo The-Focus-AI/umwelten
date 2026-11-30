@@ -7,9 +7,9 @@
  * is passed.
  *
  * Usage:
- *   pnpm tsx examples/model-showdown/generate-report.ts               # console table (mock cache)
- *   pnpm tsx examples/model-showdown/generate-report.ts --live        # console table (live cache)
- *   pnpm tsx examples/model-showdown/generate-report.ts --format md   # structured markdown
+ *   pnpm tsx examples/_model-showdown/generate-report.ts               # console table (mock cache)
+ *   pnpm tsx examples/_model-showdown/generate-report.ts --live        # console table (live cache)
+ *   pnpm tsx examples/_model-showdown/generate-report.ts --format md   # structured markdown
  */
 
 import fs from "node:fs";

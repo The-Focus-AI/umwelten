@@ -2,7 +2,7 @@
  * End-to-end check of the MCP skills chat example on one host, three processes' worth:
  * skill server (MCP 2026-07-28 + Skills ext) ← agent (DurableHabitat, A2A + host API) ← chat UI (web client).
  *
- *   pnpm tsx examples/mcp-skills-chat/e2e.ts
+ *   pnpm tsx examples/_chat/e2e.ts
  *
  * Covers: connect by URL, tool + skill discovery with origin, the agent's A2A card
  * never advertising skills it loaded, lazy load parked on approval, origin-tagged skill content,

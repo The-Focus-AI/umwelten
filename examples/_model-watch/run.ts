@@ -8,8 +8,7 @@
  *   Cerebras GPT-OSS-120B, Groq GPT-OSS-20B, DeepSeek/GLM/Qwen/MiniMax Flash, and
  *   4 local `llama-swap` targets) end-to-end through `EvalSuite`, Node JS subprocess
  *   verification, and `PairwiseRanker` using `@earendil-works/pi-ai` `fauxProvider`,
- *   then executes every standalone script in `examples/` and captures stdout into
- *   `reports/data/{model-watch-mock,examples-mock}.json`.
+ *   and writes `reports/data/model-watch-mock.json`.
  *
  * Live (`--live`):
  *   Probes all configured cloud API keys (`GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`,
@@ -63,7 +62,7 @@ import {
   type MatrixModelEntry,
 } from "../_shared/model-matrix.js";
 import { setupExampleRuntime } from "../_shared/mock-runtime.js";
-import { PILOT_CASES } from "../jev/fixtures.js";
+import { PILOT_CASES } from "../20-jev-calibration/fixtures.js";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.join(ROOT, "reports", "data");
@@ -1166,21 +1165,6 @@ console.log(JSON.stringify({ passed, total: cases.length, failures }));
   };
 }
 
-function captureExampleStdout(args: string[]): string {
-  const out = execFileSync("pnpm", ["tsx", ...args], {
-    cwd: ROOT,
-    timeout: 45_000,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  return out
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[[0-9;]*m/g, "")
-    .replace(/\/tmp\/[A-Za-z0-9_-]+/g, "/tmp/umwelten-run")
-    .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>")
-    .trim();
-}
-
 async function main() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -1339,38 +1323,13 @@ async function main() {
         {
           executedAt: new Date().toISOString(),
           caseCount: cases.length,
-          reproduceCommand: "pnpm tsx examples/jev/run.ts --backend mycel --live --limit 9",
+          reproduceCommand: "pnpm tsx examples/20-jev-calibration/run.ts --backend mycel --live --limit 9",
           nativeJev: { backend: jevBackend.identity, summary: summarizePilot(jevRun.records) },
           llmBaseline: { backend: llmBackend.identity, summary: summarizePilot(llmRun.records) },
         },
         null,
         2,
       ) + "\n",
-      "utf8",
-    );
-  }
-
-  // Execute every standalone example script cleanly and capture verbatim stdout
-  if (!isLive && !isSmoke) {
-    console.log("\nExecuting standalone example scripts in mock mode to capture outputs...");
-    const examplesMock = {
-      mode: "mock" as const,
-      generatedAt: new Date().toISOString(),
-      outputs: {
-        "car-wash-traps": captureExampleStdout(["examples/evals/car-wash.ts"]),
-        "reasoning-puzzles": captureExampleStdout(["examples/evals/reasoning.ts"]),
-        "instruction-compliance": captureExampleStdout(["examples/evals/instruction.ts"]),
-        "tool-math-elo": captureExampleStdout(["examples/evals/tool-math.ts"]),
-        "model-showdown-combiner": captureExampleStdout(["examples/model-showdown/generate-report.ts"]),
-        "jev-calibration": captureExampleStdout(["examples/jev/run.ts", "--mock"]),
-        "pi-extension-sessions": captureExampleStdout(["examples/pi-extension/demo.ts"]),
-        "durable-habitat-a2a": captureExampleStdout(["examples/durable-habitat/host.ts"]),
-        "mycel-exchange-e2e": captureExampleStdout(["examples/mycel-e2e/run.ts"]),
-      },
-    };
-    fs.writeFileSync(
-      path.join(DATA_DIR, "examples-mock.json"),
-      JSON.stringify(examplesMock, null, 2) + "\n",
       "utf8",
     );
   }

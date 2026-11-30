@@ -1,7 +1,7 @@
 /**
  * Home lights: a small MCP server whose `ui://` view is a two-way light panel.
  *
- *   pnpm tsx examples/home-lights-mcp/server.ts --port 7710
+ *   pnpm tsx examples/14-two-way-mcp-app/server.ts --port 7710
  *
  * Tools:
  * - `show_lights` (model + app): opens the panel (an MCP App view) and returns

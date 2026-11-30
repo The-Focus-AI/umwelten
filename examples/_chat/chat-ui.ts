@@ -5,7 +5,7 @@
  * host API (`agent.ts`). It holds no model, no MCP connections, and no state;
  * the agent owns all of that and would keep running without it.
  *
- *   pnpm tsx examples/mcp-skills-chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
+ *   pnpm tsx examples/_chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
  */
 
 import { readFile } from "node:fs/promises";

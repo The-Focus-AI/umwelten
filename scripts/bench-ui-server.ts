@@ -37,12 +37,12 @@ import {
   selectMatrixModels,
   type MatrixModelEntry,
 } from "../examples/_shared/model-matrix.js";
-import { createMockTargetMap } from "../examples/coding-bench/mock-solutions.js";
+import { createMockTargetMap } from "../examples/19-coding-bench/mock-solutions.js";
 import {
   saveSingleRecordToCodingReport,
   type CodingBenchReportPayload,
-} from "../examples/coding-bench/report-store.js";
-import { loadCodingFixtures } from "../examples/coding-bench/tasks.js";
+} from "../examples/19-coding-bench/report-store.js";
+import { loadCodingFixtures } from "../examples/19-coding-bench/tasks.js";
 import { renderBenchUiHtml } from "./bench-ui-html.js";
 import { LABS_CSS } from "./site-styles.js";
 
@@ -173,7 +173,7 @@ function readReportIfExists(filePath: string): CodingBenchReportPayload | null {
 }
 
 function loadCatalogModels(rootDir: string): MatrixModelEntry[] {
-  const matrixPath = path.join(rootDir, "examples", "model-watch", "models.json");
+  const matrixPath = path.join(rootDir, "examples", "_model-watch", "models.json");
   const manifest = loadModelMatrix(matrixPath);
   const seen = new Set<string>();
   const out: MatrixModelEntry[] = [];
@@ -429,7 +429,7 @@ export async function createBenchUiServer(
         }
 
         const matrix = loadModelMatrix(
-          path.join(rootDir, "examples", "model-watch", "models.json"),
+          path.join(rootDir, "examples", "_model-watch", "models.json"),
         );
         const baseEntries = selectMatrixModels(matrix, { models: rawModels });
 

@@ -22,10 +22,10 @@ the docs site.
 From the **umwelten repo root** (with API keys in `.env`):
 
 ```bash
-dotenvx run -- pnpm tsx examples/model-showdown/run-all.ts
+dotenvx run -- pnpm tsx examples/_model-showdown/run-all.ts
 
 # Re-render cached results without running models again
-pnpm tsx examples/model-showdown/generate-report.ts --format md \
+pnpm tsx examples/_model-showdown/generate-report.ts --format md \
   --output output/model-showdown-results.md
 ```
 

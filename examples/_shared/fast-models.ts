@@ -2,7 +2,7 @@
  * Dynamic Model Matrix Loader for Umwelten examples and Model Watch.
  *
  * Replaces static cloud price tables with the declarative manifest in
- * `examples/model-watch/models.json`, hydrated with live pricing and thinking
+ * `examples/_model-watch/models.json`, hydrated with live pricing and thinking
  * metadata from `@earendil-works/pi-ai` (`builtinModels()`).
  */
 
@@ -31,7 +31,7 @@ function requireRosterModel(
   const match = FAST_MODEL_ROSTER.find(predicate);
   if (!match) {
     throw new Error(
-      `Required quick-slice model "${label}" not found in active FAST_MODEL_ROSTER (${FAST_MODEL_ROSTER.length} entries). Check examples/model-watch/models.json.`,
+      `Required quick-slice model "${label}" not found in active FAST_MODEL_ROSTER (${FAST_MODEL_ROSTER.length} entries). Check examples/_model-watch/models.json.`,
     );
   }
   return match;

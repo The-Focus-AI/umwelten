@@ -1,6 +1,6 @@
 import type { EvalDimension } from "@umwelten/evaluation/evaluation/combine/types.js";
 
-/** Active 5-dimension Model Watch suite (`examples/model-watch/run.ts`). */
+/** Active 5-dimension Model Watch suite (`examples/_model-watch/run.ts`). */
 export const MODEL_WATCH_SUITE: EvalDimension[] = [
   {
     evalName: "model-watch-reasoning",

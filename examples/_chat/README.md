@@ -11,9 +11,9 @@ The example runs as three separate processes, each with one job:
 | **Chat UI** | `chat-ui.ts` (`:7700`) | Web page | A thin client: serves the page (and `marked` for Markdown) and forwards `/api/*` to the agent. No state. |
 
 ```bash
-pnpm tsx examples/mcp-skills-chat/skill-server.ts --port 7701
-pnpm tsx examples/mcp-skills-chat/agent.ts --port 7702 --bash --connect examples=http://127.0.0.1:7701/mcp
-pnpm tsx examples/mcp-skills-chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
+pnpm tsx examples/_chat/skill-server.ts --port 7701
+pnpm tsx examples/_chat/agent.ts --port 7702 --bash --connect examples=http://127.0.0.1:7701/mcp
+pnpm tsx examples/_chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
 # open http://127.0.0.1:7700
 
 pnpm run demo:mcp-skills               # scripted end-to-end check of all three
@@ -53,7 +53,7 @@ A Habitat's A2A card may advertise the MCP skills it **serves** (`createA2ASurfa
 When a server for The-Focus-AI/standards `skills/` exists, add its URL with a label such as `standards`. Its skills appear as `standards/<name>`. You can try this today by serving a local checkout:
 
 ```bash
-pnpm tsx examples/mcp-skills-chat/skill-server.ts --port 7703 --skills ../standards/skills --name standards
+pnpm tsx examples/_chat/skill-server.ts --port 7703 --skills ../standards/skills --name standards
 ```
 
 Then choose **+ Add server** in the chat with URL `http://127.0.0.1:7703/mcp` and label `standards`, or start the agent with `--connect standards=http://127.0.0.1:7703/mcp`.

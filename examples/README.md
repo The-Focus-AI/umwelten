@@ -1,38 +1,78 @@
-# Umwelten Examples (on Pi & Pi Durable)
+# Umwelten labs
 
-Every example in `examples/` focuses strictly on what Umwelten adds on top of `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, the official MCP SDK (`@modelcontextprotocol/client` / `server` 2.x), and `@earendil-works/pi-durable`.
+Every folder `NN-name/` here is a lab. Each lab tests one thing about running models or building agents with umwelten on pi and pi-durable, and each one follows the same loop: **prompt → build → learn → fold the fixes back into the code.**
 
-## Instant Offline Mock vs. `--live` Device Runs
+A lab folder holds:
 
-By default, every evaluation example runs in **deterministic mock mode** (`examples/_shared/mock-runtime.ts`, powered by `@earendil-works/pi-ai`'s `fauxProvider` and isolated under `output/mock-evaluations/`) so you can verify the full `EvalSuite`, `VerifyTask`, `JudgeTask`, Node subprocess code runner, `PairwiseRanker` Elo, and `Jev` calibration pipelines in under two seconds with zero API keys.
+- `README.md`: frontmatter (`title`, `track`, `status`, `tests`, `needs`, `run`, `smoke`, `deck`) and a walkthrough.
+- `PROMPT.md`: the prompt a coding agent builds the lab from.
+- `FINDINGS.md`: what building and running it taught us, once there is something to report.
+- The code, when the lab is built. Labs don't import from each other; shared helpers live in `_shared/`.
 
-When you are ready to run against real cloud APIs and local GPUs (`llama-swap` / `ollama`) on your machine, pass `--live` (which uses the clean `output/evaluations/` cache directory):
+Status: **Proposed** has a prompt only. **Built** runs. **Learned** has findings. **Folded back** means its fixes landed in the packages.
+
+The site (`pnpm run site:build`) renders each lab as one page from these three files, grouped by track.
+
+## Running a lab
 
 ```bash
-# 1. Run any standalone recipe immediately (mock mode via fauxProvider)
-pnpm tsx examples/evals/car-wash.ts
-pnpm tsx examples/evals/reasoning.ts
-pnpm tsx examples/evals/instruction.ts
-pnpm tsx examples/evals/tool-math.ts
-pnpm tsx examples/jev/run.ts --mock
-pnpm tsx examples/pi-extension/demo.ts
-pnpm tsx examples/durable-habitat/host.ts
-pnpm tsx examples/mycel-e2e/run.ts
-
-# 2. Run the full 20-model Fast Roster (Gemini 3.x/4 + Haiku/Sonnet 5.5 + GPT-6 + Cerebras/Groq + Local)
-pnpm run site:bench                  # mock wiring run -> reports/data/model-watch-mock.json
-pnpm tsx examples/model-showdown/generate-report.ts
-
-# 3. Later on your workstation with API keys + local llama-swap running:
-pnpm run site:bench --live           # real cloud + local run -> reports/data/model-watch-live.json
-pnpm run site:build                  # rebuild build/site/
+pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke   # offline, faux model, exits 0 when every check passes
+pnpm exec tsx examples/02-mycel-model-selection/run.ts --smoke --live   # same checks against Mycel (needs MYCEL_API_KEY)
 ```
 
-## Clean Fast Models Roster (`examples/_shared/fast-models.ts`)
+Each lab's `smoke:` line in its frontmatter is the command to run.
 
-All cloud slugs resolve directly against `@earendil-works/pi-ai` `builtinModels()`:
+## Catalog
 
-- **Google Gemini (3.x+ & 4.x)**: `google:gemini-4-hydrogen`, `google:gemini-3.8-flash`, `google:gemini-3.5-flash-lite`, `google:gemini-3.1-flash-lite`, `google:gemini-3-flash-preview`
-- **Frontier Fast**: `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `openai:gpt-6-luna`, `openai:gpt-6.1-terra`, `xai:grok-4.3`
-- **Wafer / LPU & Open Flash**: `cerebras:gpt-oss-120b`, `groq:openai/gpt-oss-20b`, `openrouter:deepseek/deepseek-v4.1-flash`, `openrouter:z-ai/glm-5.3-flash`, `openrouter:qwen/qwen3.8-flash`, `openrouter:minimax/minimax-m3.1-flash`
-- **Local (`llama-swap` continuous batching)**: `llamaswap:gemma-4-26b`, `llamaswap:gpt-oss-20b`, `llamaswap:nemotron-3-nano-4b`, `llamaswap:gemma-4-e2b`
+### Run models
+
+| Lab | Tests | Status |
+| --- | --- | --- |
+| [01 · Serve a local model through Mycel](./01-local-model-on-mycel/) | A model running on your own machine dials into Mycel as a supplier and answers a pi tool-calling turn through the same endpoint as hosted models. | Proposed |
+| [02 · Mycel model selection](./02-mycel-model-selection/) | An agent can pick the cheapest Mycel model that has the capabilities its task needs from `GET /v1/models`, and that model answers through pi. | Learned |
+| [03 · Mycel prompt caching](./03-mycel-prompt-caching/) | A pi agent on Mycel sends `cache_control` breakpoints, so later turns read its long system prompt from the upstream cache. | Folded back |
+| [04 · Mycel Exchange end to end](./04-mycel-exchange/) | A buyer's turn through a local Mycel Exchange is metered in exact micro-dollars, and request parameters pass through to the supplier untouched. | Built |
+| [05 · Agents hold no API keys](./05-zero-key-agents/) | Agents call real API URLs with no keys while a per-agent HTTPS proxy injects each agent's own key and redacts any key that comes back. | Learned |
+
+### Durable agents
+
+| Lab | Tests | Status |
+| --- | --- | --- |
+| [06 · Crash mid-turn, resume cleanly](./06-durable-crash-resume/) | After SIGKILL mid-turn, reopening habitat.sqlite keeps every committed entry and resume() finishes the turn without re-running a finished tool call. | Learned |
+| [07 · Forks copy nothing](./07-durable-forks/) | Forking a DurableHabitat conversation at an entry creates one conversations row with a parent, copies no entries, and leaves the parent unchanged, while per-turn annotation probes start empty on the fork. | Learned |
+| [08 · Cron survives eviction](./08-durable-cron-eviction/) | A sleeping durable HabitatCronTask keeps its wake().at deadline across HabitatHost idle eviction, and a transparent reload fires it on time and re-arms it. | Learned |
+| [09 · Mounted repos stay read-only](./09-repo-guards/) | createRepoScopeExtension lets a Habitat read a Mounted directory but blocks writes to it, leaving its checksum unchanged. | Learned |
+| [10 · Serve habitats over A2A](./10-habitats-over-a2a/) | One HabitatHost lazily opens per-habitat SQLite files on request and serves each one as an A2A 1.0 agent. | Built |
+| [11 · Pi coordinates several A2A agents](./11-a2a-coordinator/) | The pi CLI discovers, authenticates to and drives two remote A2A habitats through pi-a2a. | Built |
+| [12 · Session search inside pi](./12-pi-session-search/) | @umwelten/pi finds a pi-durable conversation alongside other harnesses' sessions and promotes a rule into FACTS.md. | Built |
+
+### Tools & UI
+
+| Lab | Tests | Status |
+| --- | --- | --- |
+| [13 · A plain tool returns a ui:// view](./13-ui-views-from-tools/) | A tool result splits two ways: a short summary for the model and a ui:// view of the facts for the user, chosen by the ontology's display hints. | Folded back |
+| [14 · Two-way MCP App](./14-two-way-mcp-app/) | A ui:// view calls app-only tools on its MCP server through the host without a model turn, while the model changes the same state from chat. | Folded back |
+| [15 · MCP OAuth and the ui:// round trip](./15-mcp-oauth-ui-roundtrip/) | An OAuth 2.1 MCP server and RemoteMcpClient keep ui:// views and _meta out of the model's text while preserving them for the user. | Proposed |
+| [16 · Many MCP tools: direct, search or codemode](./16-many-tool-scaling/) | With 60+ MCP tools connected, direct schemas, lazy tool-search and codemode trade prompt tokens against selection accuracy and turns. | Proposed |
+| [17 · Probe any URL and bridge A2A to MCP](./17-url-probe-bridge/) | One probe classifies any URL as A2A or MCP with its auth scheme, and a thin bridge exposes an A2A habitat as MCP tools with its ui:// views. | Proposed |
+| [18 · An agent operates its own ui:// app](./18-agent-operable-ui/) | Push, pull (app-registered tools) or click: which way lets an agent read and operate a ui:// app in the fewest calls, with destructive actions still gated on a person. | Proposed |
+
+### Code & ship
+
+| Lab | Tests | Status |
+| --- | --- | --- |
+| [19 · Coding bench on pinned repos](./19-coding-bench/) | A model working as a pi-durable coding agent in an isolated git checkout fixes a multi-file bug, graded by held-out tests. | Built |
+| [20 · Calibrated judgments with Jev](./20-jev-calibration/) | Jev returns calibrated probability judgments, scored by Brier, RPS and ECE against an LLM baseline. | Built |
+| [21 · Prototype to spec to standalone repo](./21-prototype-to-production/) | An agent prototyped in a sandbox can be distilled into specs, ejected as a standalone repo, and pass verify-deploy. | Proposed |
+
+## Support folders
+
+These are not labs. They hold shared code and tools the labs and the site use.
+
+| Folder | What it is |
+| --- | --- |
+| [`_chat/`](./_chat/) | The chat client and MCP skill server that labs 13 and 14 plug into (`pnpm run demo:mcp-skills`). |
+| [`_model-watch/`](./_model-watch/) | The model matrix runner behind the site's Model Explorer (`pnpm run site:bench`). |
+| [`_model-showdown/`](./_model-showdown/) | Report generator for model-watch results. |
+| [`_client-env/`](./_client-env/) | Client-environment perimeter demo. Superseded by Lab 05; kept because specs and decision D-11 reference it. |
+| [`_shared/`](./_shared/) | Model roster, model matrix and the offline mock runtime. |

@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_MATRIX_PATH = path.resolve(
   HERE,
   "..",
-  "model-watch",
+  "_model-watch",
   "models.json",
 );
 

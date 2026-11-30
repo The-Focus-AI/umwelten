@@ -1,12 +1,23 @@
-# Lab 04: ontology agent with `ui://` result views
+---
+title: A plain tool returns a ui:// view
+track: tools-ui
+status: folded
+tests: A tool result splits two ways: a short summary for the model and a ui:// view of the facts for the user, chosen by the ontology's display hints.
+needs: [tool-calling]
+run: pnpm exec tsx examples/13-ui-views-from-tools/run.ts
+smoke: pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke
+deck: https://artifacts.thefocus.ai/a/ooNhZe16stg
+---
+
+# A plain tool returns a ui:// view
 
 A pi-durable `DurableHabitat` that answers Acme finance questions from the Acme FinOps ontology. Each answer goes two ways: the model gets a one-line summary, and the user gets a `ui://` view of the facts. The ontology's display hints pick that view's default layout; the model never writes HTML.
 
 ```zsh
-pnpm exec tsx examples/lab-04-ontology-ui/run.ts            # agent :7704 + chat UI :7740, offline demo model
-pnpm exec tsx examples/lab-04-ontology-ui/run.ts --smoke    # offline, 29 checks, exit 0/1
-MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/lab-04-ontology-ui/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
-pnpm exec tsx examples/lab-04-ontology-ui/agent.ts --port 7704 [--work-dir dir]   # the agent alone
+pnpm exec tsx examples/13-ui-views-from-tools/run.ts            # agent :7704 + chat UI :7740, offline demo model
+pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke    # offline, 29 checks, exit 0/1
+MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/13-ui-views-from-tools/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
+pnpm exec tsx examples/13-ui-views-from-tools/agent.ts --port 7704 [--work-dir dir]   # the agent alone
 ```
 
 Try "Which invoices count as Overdue A/R?", "Who owes us the most?" and "Why isn't INV-1051 overdue?".
@@ -14,8 +25,8 @@ Try "Which invoices count as Overdue A/R?", "Who owes us the most?" and "Why isn
 - `ontology.ts`: classes with display hints, example QuickBooks data, the Overdue A/R rule, the three queries, and `chooseView`.
 - `views.ts`: one self-contained HTML page per result, with table, by-customer, graph and facts views and a "Show excluded" toggle.
 - `agent.ts`: the `DurableHabitat`, the `query_ontology` tool (a plain `tool()` returning `withUIResources`), an offline demo model, the host API, and A2A with views as artifacts.
-- `run.ts`: starts the agent behind the existing chat client `examples/mcp-skills-chat/chat-ui.ts`, or runs the smoke test.
+- `run.ts`: starts the agent behind the existing chat client `examples/_chat/chat-ui.ts`, or runs the smoke test.
 
-Walkthrough and findings: [the lab guide](../labs/04-adaptive-dev-result-ui.md).
+Findings: [FINDINGS.md](./FINDINGS.md).
 
-[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/ooNhZe16stg)) is a 8-slide deck in the style of [Lab 01's deck](../lab-01-pi-durable/presentation.html), covering the tool bridge, how the ontology picks a view, and the two-way [home lights](../home-lights-mcp/README.md) panel. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
+[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/ooNhZe16stg)) is a 8-slide deck in the style of [Lab 01's deck](../06-durable-crash-resume/presentation.html), covering the tool bridge, how the ontology picks a view, and the two-way [home lights](../14-two-way-mcp-app/README.md) panel. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
