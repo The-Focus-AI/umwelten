@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { chmod, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   createModels,
@@ -29,6 +31,8 @@ describe("PiDurableSessionAdapter → Exploration projection", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
+    await chmod(dir, 0o755);
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -132,5 +136,83 @@ describe("PiDurableSessionAdapter → Exploration projection", () => {
     const projected = await projectSessions(dir, { registry: adapterReg });
     expect(projected.explorations).toHaveLength(2);
     expect(projected.sources[0].source).toBe("pi-durable");
+  });
+
+  /** One root conversation with a single faux exchange, closed so only `habitat.sqlite` remains. */
+  async function writeStore(dbPath: string): Promise<void> {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    faux.setResponses([fauxAssistantMessage("Mycel settles in micro-dollars.")]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const harness = await Harness.open(
+      await openNodeSqliteStorage(dbPath),
+      { models, registry: createRegistry() },
+      BACKGROUND_CONTEXT,
+    );
+    const root = await harness.root(BACKGROUND_CONTEXT, {
+      agent: { model: { provider: "faux", modelId: "faux-1" } },
+    });
+    const sub = await root.submit(
+      { type: "input", content: "How does Mycel handle money?", whenBusy: "followUp" },
+      BACKGROUND_CONTEXT,
+    );
+    await sub.wait(BACKGROUND_CONTEXT);
+    await root.waitForIdle(BACKGROUND_CONTEXT);
+    await harness.close(BACKGROUND_CONTEXT);
+  }
+
+  /** Name and SHA-256 of every `habitat.sqlite*` file (main db, -wal, -shm, journals). */
+  async function snapshotStore(): Promise<Record<string, string>> {
+    const snapshot: Record<string, string> = {};
+    for (const name of (await readdir(dir)).sort()) {
+      if (!name.startsWith("habitat.sqlite")) continue;
+      snapshot[name] = createHash("sha256")
+        .update(await readFile(join(dir, name)))
+        .digest("hex");
+    }
+    return snapshot;
+  }
+
+  it("reads a store it cannot write (read-only file and directory) and leaves it byte-identical", async () => {
+    const dbPath = join(dir, "habitat.sqlite");
+    await writeStore(dbPath);
+    for (const name of await readdir(dir)) await chmod(join(dir, name), 0o444);
+    await chmod(dir, 0o555);
+    const before = await snapshotStore();
+    expect(Object.keys(before)).toEqual(["habitat.sqlite"]);
+
+    const adapter = new PiDurableSessionAdapter({ storeDir: dir });
+    const discovered = await adapter.discoverSessions({ projectPath: dir });
+    expect(discovered.totalCount).toBe(1);
+    const messages = await adapter.getMessages(discovered.sessions[0].id);
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+
+    const adapterReg = new AdapterRegistry();
+    adapterReg.register(adapter);
+    const projected = await projectSessions(dir, { registry: adapterReg });
+    expect(projected.explorations).toHaveLength(1);
+
+    expect(await snapshotStore()).toEqual(before);
+  });
+
+  it("skips an older-schema store with a diagnostic instead of migrating it", async () => {
+    const dbPath = join(dir, "habitat.sqlite");
+    await writeStore(dbPath);
+    // Mark the store as written by pi-durable schema version 1; a read-write open would migrate it to the current version.
+    const db = new DatabaseSync(dbPath);
+    db.exec("UPDATE durable_schema SET version = 1 WHERE singleton = 1");
+    db.close();
+    const before = await snapshotStore();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const adapter = new PiDurableSessionAdapter({ storeDir: dir });
+    const discovered = await adapter.discoverSessions({ projectPath: dir });
+
+    expect(discovered.totalCount).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("schema version 1"));
+    expect(await snapshotStore()).toEqual(before);
+    const check = new DatabaseSync(dbPath, { readOnly: true });
+    expect(check.prepare("SELECT version FROM durable_schema").get()).toEqual({ version: 1 });
+    check.close();
   });
 });
