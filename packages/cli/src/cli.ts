@@ -129,7 +129,7 @@ attachHostOptions(
 );
 
 export const program = new Command("umwelten")
-  .version("0.7.1")
+  .version("0.7.2")
   .description(
     "Model evaluations, cross-harness session sensemaking, DurableHabitats, and the Mycel Token Exchange — built on Pi and Pi Durable",
   );
