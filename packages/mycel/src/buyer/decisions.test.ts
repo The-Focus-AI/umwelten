@@ -305,7 +305,13 @@ describe("Decisions serving path", () => {
               : { answers: {} }),
         });
       });
-      expect((await post()).status).toBe(failure === "http" ? 429 : 502);
+      const response = await post();
+      expect(response.status).toBe(failure === "http" ? 429 : 502);
+      if (failure === "probabilities") {
+        const body = (await response.json()) as { reason?: string; body?: string };
+        expect(body.reason).toBe("team: probabilities");
+        expect(body.body).toContain('"ui":0.2');
+      }
       expect(upstream).toHaveBeenCalledTimes(1);
       expect(await store.listRequests()).toMatchObject([
         { operation: "decisions", outcome: "supply-failed", charge: 0 },

@@ -59,6 +59,11 @@ export function validateDecisionsRequest(body: Record<string, unknown>): void {
   }
 }
 
+/** The cause names the failed check, so operators can see why an answer was refused. */
+function invalidResponse(reason: string): never {
+  throw new Error("invalid_decisions_response", { cause: reason });
+}
+
 /** Validate the response without rewriting probabilities, legends, or usage. */
 export function decisionsUsage(
   result: Record<string, unknown>,
@@ -79,12 +84,12 @@ export function decisionsUsage(
         !Number.isFinite(usage.cost) ||
         usage.cost < 0))
   ) {
-    throw new Error("invalid_decisions_response");
+    invalidResponse("model, answers, answer keys or usage");
   }
   for (const [key, question] of Object.entries(questions)) {
     const answer = result.answers[key];
     if (!object(question) || !object(answer) || answer.type !== question.type) {
-      throw new Error("invalid_decisions_response");
+      invalidResponse(`${key}: answer type`);
     }
     const value = answer[String(answer.type)];
     const valid =
@@ -100,10 +105,10 @@ export function decisionsUsage(
             : answer.type === "score" &&
               Array.isArray(question.criteria) &&
               value <= question.criteria.length - 1);
-    if (!valid) throw new Error("invalid_decisions_response");
+    if (!valid) invalidResponse(`${key}: ${String(answer.type)} value`);
     if (answer.type === "choice" || answer.type === "score") {
       if (answer.confidence !== undefined && !probability(answer.confidence)) {
-        throw new Error("invalid_decisions_response");
+        invalidResponse(`${key}: confidence`);
       }
       if (answer.probabilities !== undefined) {
         const probabilities = answer.probabilities;
@@ -124,7 +129,7 @@ export function decisionsUsage(
           !values.every(probability) ||
           Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) > 1e-6
         ) {
-          throw new Error("invalid_decisions_response");
+          invalidResponse(`${key}: probabilities`);
         }
       }
     }
