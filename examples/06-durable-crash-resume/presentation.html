@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Building on Pi &amp; Pi Durable — Lab 01 Torture Box Walkthrough</title>
+  <title>Lab 06 — Crash Mid-Turn, Resume Cleanly</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700;800;900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;0,8..60,900;1,8..60,400&display=swap" rel="stylesheet">
@@ -558,35 +558,31 @@
 
   <main class="deck-viewport" id="deck">
     <!-- SLIDE 1: COVER -->
-    <section class="slide dark active" data-title="Cover: Building on Pi &amp; Pi Durable" data-notes="This deck explains the two foundations under every Umwelten agent (pi and pi-durable), then shows how @umwelten/habitat and the Lab 01 torture box are built on top of them. Every example on these slides comes from code in this repo or a real run of examples/06-durable-crash-resume/run.ts.">
+    <section class="slide dark active" data-title="Cover: Crash Mid-Turn, Resume Cleanly" data-notes="Lab 06 tests one claim: after SIGKILL mid-turn, reopening habitat.sqlite keeps every committed entry and resume() finishes the turn without re-running a tool call that already finished. Every number on these slides comes from a real run of examples/06-durable-crash-resume/run.ts.">
       <div class="topbar">
-        <span class="slide-kicker">Umwelten Labs · Lab 01 Walkthrough</span>
-        <span class="slide-num">01 / 17</span>
+        <span class="slide-kicker">Umwelten Labs · Lab 06</span>
+        <span class="slide-num">01 / 07</span>
       </div>
       <div class="slide-body" style="gap: 28px;">
         <div>
-          <span class="pill red" style="margin-bottom: 14px;">Building Blocks + Worked Example</span>
-          <h1 class="display" style="margin-top: 8px; max-width: 22ch;">Building on Pi &amp; Pi Durable: The Lab 01 Torture Box</h1>
+          <span class="pill red" style="margin-bottom: 14px;">Durable Agents · Crash + Resume</span>
+          <h1 class="display" style="margin-top: 8px; max-width: 22ch;">Lab 06: Crash Mid-Turn, Resume Cleanly</h1>
           <p class="lead" style="margin-top: 16px;">
-            Pi gives every agent one model interface. Pi Durable turns the agent loop into rows in one SQLite file. <code>@umwelten/habitat</code> and the torture box are small layers of extensions on top, and each one crashes, forks, guards and cron-wakes the same <code>habitat.sqlite</code>.
+            A worker process commits a <code>write</code> tool result, then hangs waiting for the model. The parent kills it with <code>SIGKILL</code>, reopens the same <code>habitat.sqlite</code>, and calls <code>resume()</code>. Does every committed entry survive, and does the <code>write</code> stay done?
           </p>
         </div>
-        <div class="grid-4">
+        <div class="grid-3">
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">Layer 1 · pi-ai</div>
-            <p class="copy" style="margin-top: 6px;">Models, providers, messages, tools. One <code>Models</code> object for faux and real LLMs.</p>
-          </div>
-          <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">Layer 1 · @umwelten/pi</div>
-            <p class="copy" style="margin-top: 6px;"><code>"provider:model"</code> strings → a resolved model, plus Mycel and local endpoints.</p>
+            <div class="mono-label">Kept</div>
+            <p class="copy" style="margin-top: 6px;">6 of 6 pre-crash entries present after reopen.</p>
           </div>
           <div class="card dark-card" style="border-top: 3px solid var(--alert-red);">
-            <div class="mono-label">Layer 2 · pi-durable</div>
-            <p class="copy" style="margin-top: 6px;"><code>Harness</code> over <code>Storage</code>: entries, tasks, documents, extensions.</p>
+            <div class="mono-label">Unfinished</div>
+            <p class="copy" style="margin-top: 6px;">One task: <code>pi.generation</code>, pending. No tool task.</p>
           </div>
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">Layer 3–4 · Habitat + Lab</div>
-            <p class="copy" style="margin-top: 6px;"><code>DurableHabitat</code>, <code>HabitatHost</code>, and five torture drills.</p>
+            <div class="mono-label">Not re-run</div>
+            <p class="copy" style="margin-top: 6px;">1 <code>write</code> tool result; the parent's post-crash edit survived.</p>
           </div>
         </div>
       </div>
@@ -596,701 +592,270 @@
       </div>
     </section>
 
-    <!-- SLIDE 2: STACK -->
-    <section class="slide" data-title="The Stack: Four Layers Under the Torture Box" data-notes="Read bottom-up. Each layer only depends on the one below it. The lab never touches SQLite directly: it calls DurableHabitat and HabitatHost, which call the Harness, which commits to Storage. The model is plugged in at the bottom as a Models object.">
+    <!-- SLIDE 2: BUILDING BLOCKS -->
+    <section class="slide" data-title="Building Blocks: DurableHabitat, Worker, Inspect/Resume" data-notes="Three pieces. DurableHabitat.open with a workDir stores the Harness in habitat.sqlite. The script forks itself as a worker so it can be killed for real with SIGKILL. The parent reopens the file and uses harness.inspect() and harness.resume(). The model is a faux provider so the stall point is exact.">
       <div class="topbar">
-        <span class="slide-kicker">The Stack</span>
-        <span class="slide-num">02 / 17</span>
+        <span class="slide-kicker">Building Blocks</span>
+        <span class="slide-num">02 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">Four Layers, Each a Thin Wrapper on the One Below</h2>
-          <p class="lead" style="margin-top: 6px;">The lab is 789 lines of <code>run.ts</code>. It needed no change to pi, pi-durable or <code>@umwelten/habitat</code>.</p>
+          <h2 class="title">Three Pieces: a SQLite Habitat, a Killable Worker, Inspect + Resume</h2>
+          <p class="lead" style="margin-top: 6px;">One file, <code>run.ts</code>. No change to pi-durable 1.6.0 or <code>@umwelten/habitat</code>.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card accent-blue">
+            <span class="pill blue">@umwelten/habitat</span>
+            <h3 class="card-head" style="margin-top: 10px;"><code>DurableHabitat</code> on SQLite</h3>
+            <ul class="tight" style="margin-top: 8px;">
+              <li><code>workDir</code> → <code>habitat/habitat.sqlite</code>.</li>
+              <li><code>env: "local"</code> installs <code>CodingTools</code> (<code>write</code>).</li>
+              <li><code>ownedRepoRoot</code> = <code>owned-app/</code>, where the marker goes.</li>
+              <li>Every entry and task state is a committed row.</li>
+            </ul>
+          </div>
+          <div class="card accent-red">
+            <span class="pill red">node:child_process</span>
+            <h3 class="card-head" style="margin-top: 10px;">The Worker + <code>SIGKILL</code></h3>
+            <ul class="tight" style="margin-top: 8px;">
+              <li>The script <code>fork()</code>s itself with <code>--worker &lt;root&gt;</code>.</li>
+              <li>Warm-up <code>ask()</code>, then <code>submit()</code> a <code>[crash:stall]</code> turn.</li>
+              <li>After the tool result, the faux model returns a promise that never resolves.</li>
+              <li>The worker sends its entries over IPC; the parent kills it.</li>
+            </ul>
+          </div>
+          <div class="card accent-blue">
+            <span class="pill blue">@earendil-works/pi-durable</span>
+            <h3 class="card-head" style="margin-top: 10px;"><code>inspect()</code> / <code>resume()</code></h3>
+            <ul class="tight" style="margin-top: 8px;">
+              <li>Parent waits for the worker's <code>exit</code>: one writer per file.</li>
+              <li><code>DurableHabitat.open()</code> on the same <code>workDir</code>.</li>
+              <li><code>harness.inspect()</code> lists unfinished tasks.</li>
+              <li><code>harness.resume()</code> + <code>waitForIdle()</code> finish the turn.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="pull-quote">The worker always uses the faux model so it stops at the same point every time. With <code>--live</code>, only the resumed generation calls the live model.</div>
+      </div>
+      <div class="slide-footer">
+        <span>Ref: examples/06-durable-crash-resume/run.ts · runWorker() · crashDrill()</span>
+        <span>02 / 07</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: TASK STATES -->
+    <section class="slide" data-title="Where the Kill Lands: Task States" data-notes="pi-durable runs each step as a task whose state is committed. The write tool task reached terminal and committed its result before the kill. The next generation task was running, waiting on the model. On reopen, the cut-off generation comes back pending and inspect() lists only it. The finished tool task is absent from the list, not shown as terminal.">
+      <div class="topbar">
+        <span class="slide-kicker">The Mechanism</span>
+        <span class="slide-num">03 / 07</span>
+      </div>
+      <div class="slide-body">
+        <div>
+          <h2 class="title">The Kill Lands Between a Finished Tool and an Unfinished Generation</h2>
+          <p class="lead" style="margin-top: 6px;">Each task phase commits its next state. Whatever was committed is where a restart begins.</p>
         </div>
         <div class="grid-2-wide">
           <div class="svg-frame">
-            <svg viewBox="0 0 640 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Four-layer stack under the Lab 01 torture box">
-              <rect x="16" y="14" width="608" height="72" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
-              <text x="32" y="37" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#0055aa">LAYER 4 · LAB (examples/06-durable-crash-resume/run.ts)</text>
-              <text x="32" y="59" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">REPL + --smoke · /ask /fork /guard /crash /cron · faux brain · guard-log hook</text>
-
-              <rect x="16" y="102" width="608" height="86" rx="4" fill="#faf8f2" stroke="#1a1a1a" stroke-width="1.5"/>
-              <text x="32" y="126" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#1a1a1a">LAYER 3 · @umwelten/habitat (packages/habitat/src/durable)</text>
-              <text x="32" y="148" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">DurableHabitat.open() · HabitatHost (evict + wake) · A2A surface</text>
-              <text x="32" y="168" font-family="Inter, sans-serif" font-size="12" fill="#524f47">Extensions: repo-scope · fanout probes · cron schedules · ui:// resources</text>
-
-              <rect x="16" y="204" width="608" height="76" rx="4" fill="#faf8f2" stroke="#d93025" stroke-width="2"/>
-              <text x="32" y="228" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#d93025">LAYER 2 · @earendil-works/pi-durable 1.6.0</text>
-              <text x="32" y="250" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">Harness · Storage · Registry · entries · tasks · documents · submissions</text>
-              <text x="32" y="268" font-family="Inter, sans-serif" font-size="12" fill="#524f47">CodingTools (read/write/edit/bash) · NodeExecutionEnv · openNodeSqliteStorage</text>
-
-              <rect x="16" y="296" width="608" height="70" rx="4" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="1.5"/>
-              <text x="32" y="320" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#f3f2ea">LAYER 1 · @earendil-works/pi-ai &amp; @umwelten/pi</text>
-              <text x="32" y="342" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#f3f2ea">Models · Provider · Message · fauxProvider · resolvePiModel()</text>
+            <svg viewBox="0 0 640 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Task timeline around the SIGKILL">
+              <defs><marker id="arr3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1a1a1a"/></marker>
+              <marker id="arr3r" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#d93025"/></marker></defs>
+              <rect x="16" y="30" width="180" height="70" rx="4" fill="#1a1a1a"/>
+              <text x="28" y="54" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#f3f2ea">pi.tool · write</text>
+              <text x="28" y="76" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#f3f2ea">terminal</text>
+              <text x="28" y="92" font-family="Inter, sans-serif" font-size="11" fill="#e8e6df">result = entry #17</text>
+              <rect x="236" y="30" width="180" height="70" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
+              <text x="248" y="54" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#0055aa">pi.generation #18</text>
+              <text x="248" y="76" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">running</text>
+              <text x="248" y="92" font-family="Inter, sans-serif" font-size="11" fill="#524f47">waiting on the faux model</text>
+              <line x1="196" y1="65" x2="234" y2="65" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr3)"/>
+              <line x1="440" y1="16" x2="440" y2="114" stroke="#d93025" stroke-width="2" stroke-dasharray="5 4"/>
+              <text x="450" y="58" font-family="Courier Prime, monospace" font-size="12" font-weight="700" fill="#d93025">SIGKILL</text>
+              <text x="450" y="76" font-family="Inter, sans-serif" font-size="11" fill="#524f47">worker exits</text>
+              <path d="M 326 100 V 150" fill="none" stroke="#d93025" stroke-width="2" marker-end="url(#arr3r)"/>
+              <text x="336" y="132" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#d93025">reopen</text>
+              <rect x="236" y="152" width="180" height="56" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
+              <text x="248" y="176" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#0055aa">pi.generation #18</text>
+              <text x="248" y="196" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">pending → resume()</text>
+              <line x1="416" y1="180" x2="470" y2="180" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr3)"/>
+              <rect x="472" y="152" width="152" height="56" rx="4" fill="#faf8f2" stroke="#1a1a1a"/>
+              <text x="484" y="176" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#1a1a1a">new entry #19</text>
+              <text x="484" y="196" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">assistant answer</text>
+              <text x="16" y="236" font-family="Courier Prime, monospace" font-size="12" fill="#1a1a1a">inspect(): scheduling=paused · task #18 pi.generation -&gt; pending</text>
             </svg>
           </div>
           <div style="display: flex; flex-direction: column; gap: 12px;">
-            <div class="card accent-blue">
-              <h3 class="card-head">Pi Is the Model Plane</h3>
-              <p class="copy">Everything that talks to an LLM goes through a pi-ai <code>Models</code> object. Swap it and nothing above notices.</p>
-            </div>
             <div class="card accent-red">
-              <h3 class="card-head">Pi Durable Is the State Plane</h3>
-              <p class="copy">Every turn, tool call, schedule and annotation is a committed row. A process is just a cache of the file.</p>
+              <h3 class="card-head">What <code>inspect()</code> Listed</h3>
+              <p class="copy">Exactly one task: <code>#18 pi.generation → pending</code>. The finished <code>write</code> was not listed.</p>
+            </div>
+            <div class="card accent-blue">
+              <h3 class="card-head">Absent, Not <code>terminal</code></h3>
+              <p class="copy"><code>inspect()</code> returns only unfinished tasks. A finished tool shows up as missing from the list.</p>
             </div>
             <div class="card">
-              <h3 class="card-head">Habitat Is a Bundle of Extensions</h3>
-              <p class="copy">Most of <code>@umwelten/habitat</code> is <code>defineExtension()</code> calls installed into one registry.</p>
+              <h3 class="card-head">One Writer per File</h3>
+              <p class="copy">The parent opens <code>habitat.sqlite</code> only after the worker's <code>exit</code> event.</p>
             </div>
           </div>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Packages: pi-ai · @umwelten/pi · pi-durable · @umwelten/habitat</span>
-        <span>02 / 17</span>
+        <span>Ref: packages/habitat/src/durable/durable-habitat.ts · pi-durable Harness.inspect()</span>
+        <span>03 / 07</span>
       </div>
     </section>
 
-    <!-- SLIDE 3: PART 01 -->
-    <section class="slide dark" data-title="Part 01: Pi — One Interface for Every Model" data-notes="Part 1 covers what pi gives you before durability: a model registry, a message format, tool declarations, and a faux provider that makes everything testable offline.">
+    <!-- SLIDE 4: PROOF OF NO RE-RUN -->
+    <section class="slide" data-title="How the Smoke Proves No Re-Run" data-notes="A re-run of the write tool would be invisible if we only checked that the marker exists, because a second write produces the same file. So after the crash, the parent overwrites crash-marker.txt with TAMPERED text. If resume() ran the write again, the file would go back to the original text. The check also counts tool-result entries: exactly one.">
       <div class="topbar">
-        <span class="slide-kicker accent-red">Part 01 · The Model Plane</span>
-        <span class="slide-num">03 / 17</span>
-      </div>
-      <div class="slide-body" style="justify-content: center;">
-        <div class="section-numeral">01</div>
-        <h1 class="display" style="max-width: 20ch;">Pi: One Interface for Every Model</h1>
-        <p class="lead" style="margin-top: 16px;">
-          <code>@earendil-works/pi-ai</code> defines what a model, a message and a tool are. <code>@umwelten/pi</code> turns a string like <code>mycel:z-ai/glm-5.3-flash</code> into one of those models.
-        </p>
-      </div>
-      <div class="slide-footer">
-        <span>@earendil-works/pi-ai · @umwelten/pi</span>
-        <span>03 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 4: PI BUILDING BLOCKS -->
-    <section class="slide" data-title="Pi Building Blocks" data-notes="pi-ai's Models is a registry of providers. A Provider knows its models, auth and API. A request is a Context of system prompt, messages and tools. Messages have three roles. @umwelten/pi adds the model-spec string format and the resolution logic, including Mycel, Ollama and other local endpoints.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 01 · Building Blocks</span>
-        <span class="slide-num">04 / 17</span>
+        <span class="slide-kicker">The Evidence</span>
+        <span class="slide-num">04 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">Five Pi Types Cover Every Model Call in the Lab</h2>
-          <p class="lead" style="margin-top: 6px;">Pi Durable never calls a provider SDK directly. It takes a <code>Models</code> object and asks it to stream.</p>
-        </div>
-        <div class="grid-2">
-          <div class="card accent-blue">
-            <span class="pill blue">@earendil-works/pi-ai</span>
-            <ul class="tight" style="margin-top: 10px;">
-              <li><strong><code>Models</code> / <code>MutableModels</code>:</strong> registry of providers; <code>createModels()</code>, <code>setProvider()</code>, <code>streamSimple()</code>, <code>completeSimple()</code>.</li>
-              <li><strong><code>Provider</code> + <code>Model</code>:</strong> an API (<code>openai-completions</code>, <code>anthropic-messages</code>…), base URL, auth, costs.</li>
-              <li><strong><code>Context</code>:</strong> <code>{ systemPrompt, messages, tools }</code>.</li>
-              <li><strong><code>Message</code>:</strong> <code>user</code>, <code>assistant</code> (text, thinking, <code>toolCall</code> blocks), <code>toolResult</code>.</li>
-              <li><strong><code>fauxProvider()</code>:</strong> a scripted provider for tests and offline demos.</li>
-            </ul>
-          </div>
-          <div class="card">
-            <span class="pill">@umwelten/pi (packages/pi/src/models.ts)</span>
-            <ul class="tight" style="margin-top: 10px;">
-              <li><strong><code>parseModelSpecString()</code>:</strong> <code>"provider:model[@effort]"</code> → <code>ModelSpec</code>.</li>
-              <li><strong><code>resolvePiModel()</code>:</strong> <code>ModelSpec</code> → <code>{ models, piModel }</code>, checking credentials.</li>
-              <li><strong><code>getPiModels()</code>:</strong> built-in providers plus <code>~/.pi/agent/models.json</code>.</li>
-              <li><strong>Endpoints:</strong> <code>mycel</code>, <code>ollama</code>, <code>mlx</code> and other local or exchange providers.</li>
-              <li><strong><code>tool()</code> / <code>runPiTurn()</code>:</strong> Zod tools and a one-shot turn, used outside durability.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Ref: node_modules/@earendil-works/pi-ai/dist/models.d.ts</span>
-        <span>04 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 5: FAUX VS LIVE -->
-    <section class="slide" data-title="Faux vs Live Is Just a Different Models Object" data-notes="This is the whole of the lab's model wiring. Offline, a FauxResponseFactory reads the transcript and returns the next AssistantMessage, re-queueing itself so it never runs out. Live, resolvePiModel returns a real Models plus the model's provider and id. Everything else in the lab is identical in both modes, which is why the smoke run passed on both.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 01 · In the Lab</span>
-        <span class="slide-num">05 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title"><code>--live</code> Swaps One Object; the Drills Don't Change</h2>
-          <p class="lead" style="margin-top: 6px;">The same five checks passed with the scripted faux brain and with GLM-5.3-Flash through Mycel.</p>
+          <h2 class="title">Tamper With the Side Effect, Then Count Tool Results</h2>
+          <p class="lead" style="margin-top: 6px;">A second <code>write</code> would put the original text back. So the parent changes it first.</p>
         </div>
         <div class="grid-2-wide">
           <div class="svg-frame" style="padding: 14px 16px;">
-            <div class="mono-label" style="margin-bottom: 8px;">run.ts · modelWiring()</div>
-<pre style="font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;">if (!live) return { models: () =&gt; fauxModels(paths), ref: FAUX_REF };
+            <div class="mono-label" style="margin-bottom: 8px;">run.ts · after SIGKILL</div>
+<pre style="font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;">const MARKER_TEXT = "written before SIGKILL\n";
+const TAMPERED = "edited by the parent after the crash\n";
 
-const target = await resolvePiModel(parseModelSpecString(spec));
-return {
-  models: () =&gt; target.models,
-  ref: { provider: target.piModel.provider,
-         modelId: target.piModel.id },
-};</pre>
-            <div class="mono-label" style="margin: 14px 0 8px;">faux brain · one factory, re-queued every call</div>
-<pre style="font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;">const brain: FauxResponseFactory = (context) =&gt; {
-  faux.appendResponses([brain]);
-  // read context.messages, decide on tool calls…
-  return fauxAssistantMessage(calls, { stopReason: "toolUse" });
-};</pre>
+worker.kill("SIGKILL");
+const how = await exited;              // one writer per file
+await writeFile(join(owned, MARKER), TAMPERED);</pre>
+            <div class="mono-label" style="margin: 14px 0 8px;">run.ts · the no-rerun check</div>
+<pre style="font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;">const toolResults = post.filter((p) =&gt; p.role === "toolResult").length;
+const marker = await readFile(join(owned, MARKER), "utf8");
+check("no-rerun", toolResults === 1 &amp;&amp; marker === TAMPERED, …);</pre>
           </div>
           <div style="display: flex; flex-direction: column; gap: 12px;">
-            <div class="card accent-blue">
-              <h3 class="card-head">Offline by Default</h3>
-              <p class="copy">The faux brain scripts <code>[guard:*]</code>, <code>[crash:*]</code> and <code>[cron]</code> turns and reads/writes paths named in a prompt.</p>
-            </div>
             <div class="card accent-red">
-              <h3 class="card-head">Gotcha: <code>stopReason</code></h3>
-              <p class="copy"><code>fauxAssistantMessage()</code> defaults to <code>"stop"</code>. Tool-call turns need <code>{ stopReason: "toolUse" }</code> or the run ends without running tools.</p>
+              <h3 class="card-head">Marker Still <code>TAMPERED</code></h3>
+              <p class="copy">After <code>resume()</code>, <code>crash-marker.txt</code> still held the parent's edit. The tool did not write again.</p>
+            </div>
+            <div class="card accent-blue">
+              <h3 class="card-head">Exactly 1 Tool Result</h3>
+              <p class="copy">The transcript has one <code>pi.tool-result</code> entry (#17), committed by the worker before the kill.</p>
             </div>
             <div class="card">
-              <h3 class="card-head">Live via Mycel</h3>
-              <p class="copy"><code>MYCEL_URL=https://mycel.thefocus.ai</code> + <code>--live --model mycel:z-ai/glm-5.3-flash</code>.</p>
+              <h3 class="card-head">Also Checked</h3>
+              <p class="copy"><code>sigkill</code>, <code>inspect</code>, <code>preserved</code> (every pre-crash id + kind), <code>resumed</code> (a new assistant entry).</p>
             </div>
           </div>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/06-durable-crash-resume/run.ts · fauxModels() · modelWiring()</span>
-        <span>05 / 17</span>
+        <span>Ref: examples/06-durable-crash-resume/run.ts · crashDrill()</span>
+        <span>04 / 07</span>
       </div>
     </section>
 
-    <!-- SLIDE 6: PART 02 -->
-    <section class="slide dark" data-title="Part 02: Pi Durable — The Agent Loop as a Database" data-notes="Part 2: pi-durable. The key idea is that there is no in-memory agent loop to lose. Every step of a run is a task whose state is committed, and every message is an entry. A process that dies leaves rows the next process picks up.">
+    <!-- SLIDE 5: REAL OUTPUT -->
+    <section class="slide" data-title="The Real Run" data-notes="Output from a narrated run of run.ts on the faux model. The worker had 6 committed entries. IDs share one global counter with tasks, which is why they skip. After resume, the six old entries are marked with a check and one new assistant entry, #19, is marked plus. The five PASS lines are identical in --smoke mode; three consecutive smoke runs all exited 0.">
       <div class="topbar">
-        <span class="slide-kicker accent-red">Part 02 · The State Plane</span>
-        <span class="slide-num">06 / 17</span>
-      </div>
-      <div class="slide-body" style="justify-content: center;">
-        <div class="section-numeral">02</div>
-        <h1 class="display" style="max-width: 20ch;">Pi Durable: The Agent Loop as a Database</h1>
-        <p class="lead" style="margin-top: 16px;">
-          A <code>Harness</code> runs conversations by committing entries, tasks and documents to one <code>Storage</code>, one transaction at a time. Kill the process at any moment and the file still says exactly what happened and what is left to do.
-        </p>
-        <div class="grid-3" style="margin-top: 12px;">
-          <div class="card dark-card">
-            <div class="mono-label">Records</div>
-            <p class="copy" style="margin-top: 6px;">Entries, tasks, documents, submissions, conversations.</p>
-          </div>
-          <div class="card dark-card">
-            <div class="mono-label">Runtime</div>
-            <p class="copy" style="margin-top: 6px;">Scheduler that runs task phases and reruns cut-off ones.</p>
-          </div>
-          <div class="card dark-card">
-            <div class="mono-label">Extensions</div>
-            <p class="copy" style="margin-top: 6px;">Tools, hooks, tasks and prompt sections in a registry.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>@earendil-works/pi-durable 1.6.0</span>
-        <span>06 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 7: HARNESS -->
-    <section class="slide" data-title="Harness, Storage, Registry" data-notes="Harness.open takes a Storage and options: models, registry, an env factory for the execution environment, and onWake for hosts that arm their own timers. Every write goes through commit on a single writer line; never call Harness reads inside a commit callback or it deadlocks. root() is the reserved conversation; createConversation and fork make others.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 02 · Core Objects</span>
-        <span class="slide-num">07 / 17</span>
+        <span class="slide-kicker">The Run</span>
+        <span class="slide-num">05 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">One Harness, One Storage, One Writer Line</h2>
-          <p class="lead" style="margin-top: 6px;">From <code>DurableHabitat.open()</code> in <code>packages/habitat/src/durable/durable-habitat.ts</code>.</p>
+          <h2 class="title">Six Entries Kept, One Answer Added, Five PASS Lines</h2>
+          <p class="lead" style="margin-top: 6px;"><code>pnpm exec tsx examples/06-durable-crash-resume/run.ts</code>, offline faux model.</p>
         </div>
-        <div class="grid-2-wide">
-          <div class="svg-frame">
-            <svg viewBox="0 0 640 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Harness between callers and storage">
-              <defs><marker id="arr7" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1a1a1a"/></marker>
-              <marker id="arr7b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0055aa"/></marker></defs>
-              <rect x="16" y="20" width="150" height="66" rx="4" fill="#e8e6df" stroke="#1a1a1a"/>
-              <text x="28" y="44" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#1a1a1a">CALLER</text>
-              <text x="28" y="66" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">Lab / Habitat</text>
-              <rect x="246" y="20" width="170" height="160" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
-              <text x="258" y="44" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#0055aa">HARNESS</text>
-              <text x="258" y="68" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">Session commit line</text>
-              <text x="258" y="88" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">Task scheduler</text>
-              <text x="258" y="108" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">Registry snapshot</text>
-              <text x="258" y="128" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">Models (pi-ai)</text>
-              <text x="258" y="148" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">env() → ExecutionEnv</text>
-              <rect x="490" y="20" width="134" height="66" rx="4" fill="#1a1a1a"/>
-              <text x="502" y="44" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#f3f2ea">STORAGE</text>
-              <text x="502" y="66" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#f3f2ea">habitat.sqlite</text>
-              <rect x="490" y="114" width="134" height="66" rx="4" fill="#faf8f2" stroke="#1a1a1a"/>
-              <text x="502" y="138" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#1a1a1a">EXECUTIONENV</text>
-              <text x="502" y="160" font-family="Inter, sans-serif" font-size="12" fill="#1a1a1a">Node / SSH / none</text>
-              <line x1="166" y1="53" x2="244" y2="53" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr7)"/>
-              <text x="205" y="45" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#524f47">submit, read</text>
-              <line x1="416" y1="53" x2="488" y2="53" stroke="#0055aa" stroke-width="2" marker-end="url(#arr7b)"/>
-              <text x="452" y="45" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#0055aa">commit</text>
-              <line x1="416" y1="147" x2="488" y2="147" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr7)"/>
-              <text x="452" y="139" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#524f47">tools</text>
-              <text x="16" y="222" font-family="Courier Prime, monospace" font-size="12" fill="#1a1a1a">Harness.open(storage, { models, registry, env, onWake }, ctx)</text>
-            </svg>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 12px;">
-            <div class="card accent-blue">
-              <h3 class="card-head">Pluggable Both Ways</h3>
-              <p class="copy"><code>Storage</code>: <code>openNodeSqliteStorage</code>, <code>MemoryStorage</code>, Postgres. <code>ExecutionEnv</code>: <code>NodeExecutionEnv</code>, SSH, or <code>undefined</code> for API-only agents.</p>
-            </div>
-            <div class="card">
-              <h3 class="card-head">Calls You'll Use</h3>
-              <p class="copy"><code>root()</code>, <code>createConversation()</code>, <code>snapshot(Doc…)</code>, <code>inspect()</code>, <code>wake()</code>, <code>resume()</code>, <code>close()</code>.</p>
-            </div>
-            <div class="card accent-red">
-              <h3 class="card-head">Rule: No Reads Inside <code>commit()</code></h3>
-              <p class="copy">Mutate through <code>tx</code> only; a Harness read inside the callback waits on the line it holds.</p>
-            </div>
-          </div>
+        <div class="svg-frame" style="padding: 14px 16px;">
+<pre style="font-family: var(--mono); font-size: 12px; line-height: 1.42; white-space: pre-wrap;">reopened …/habitat/habitat.sqlite; inspect(): scheduling=paused
+  task #18 pi.generation -&gt; pending
+entries after resume (✓ pre-crash, + new):
+  ✓ #7 pi.user · user: [crash] warm-up turn that fully commits
+  ✓ #10 pi.system · system
+  ✓ #11 pi.assistant · assistant: (faux) You said: [crash] warm-up turn that fully commits
+  ✓ #12 pi.user · user: [crash:stall] Write crash-marker.txt, then answer.
+  ✓ #15 pi.assistant · assistant: →write()
+  ✓ #17 pi.tool-result · toolResult write OK: Successfully wrote to …
+  + #19 pi.assistant · assistant: Tool results: write:OK
+PASS sigkill: worker exited via SIGKILL
+PASS inspect: unfinished tasks [pi.generation]
+PASS preserved: 6 pre-crash entries still present
+PASS resumed: new answer: assistant: Tool results: write:OK
+PASS no-rerun: write tool results=1, marker still holds the post-crash edit=true</pre>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: pi-durable dist/harness/types.d.ts · HarnessOptions · Harness</span>
-        <span>07 / 17</span>
+        <span>--smoke prints only the PASS/FAIL lines and exits 0 when all pass</span>
+        <span>05 / 07</span>
       </div>
     </section>
 
-    <!-- SLIDE 8: RECORDS -->
-    <section class="slide" data-title="Five Records Hold All Agent State" data-notes="These are the tables in habitat.sqlite. Each has a few indexed columns and the full object as JSON in record. IDs come from one global counter, which is why the first root entry is #7. A fork is a single conversations row pointing at its parent and the entry it branched at, so forking copies nothing. The examples are real rows from a lab smoke run with --keep.">
+    <!-- SLIDE 6: GOTCHAS -->
+    <section class="slide" data-title="Gotchas From Building the Lab" data-notes="These cost time while building the lab. Each is in FINDINGS.md.">
       <div class="topbar">
-        <span class="slide-kicker">Part 02 · Records</span>
-        <span class="slide-num">08 / 17</span>
+        <span class="slide-kicker">Gotchas</span>
+        <span class="slide-num">06 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">Five Kinds of Record, One <code>habitat.sqlite</code></h2>
-          <p class="lead" style="margin-top: 6px;">Real rows from the lab's main store after <code>run.ts --smoke --keep</code>. IDs share one global counter.</p>
-        </div>
-        <div class="grid-3">
-          <div class="card accent-blue">
-            <div class="mono-label">entries · append-only</div>
-            <h3 class="card-head" style="margin-top: 6px;">The Transcript</h3>
-            <p class="copy"><code>pi.user</code>, <code>pi.assistant</code>, <code>pi.tool-result</code>, <code>pi.system</code>.</p>
-            <p class="copy" style="margin-top: 6px;"><code>#11 pi.assistant "(faux) You said: Hello torture box…"</code></p>
-          </div>
-          <div class="card accent-red">
-            <div class="mono-label">tasks · stateful work</div>
-            <h3 class="card-head" style="margin-top: 6px;">Every Unit of Work</h3>
-            <p class="copy"><code>pi.generation</code>, <code>pi.tool</code>, <code>umwelten.fanout-probe</code>, <code>umwelten.cron</code>.</p>
-            <p class="copy" style="margin-top: 6px;"><code>#16 pi.generation terminal → {entryId: 17}</code></p>
-          </div>
-          <div class="card accent-blue">
-            <div class="mono-label">documents · typed JSON</div>
-            <h3 class="card-head" style="margin-top: 6px;">State Work Reads &amp; Writes</h3>
-            <p class="copy">Scoped to session, conversation or task; revisions in <code>document_revisions</code>.</p>
-            <p class="copy" style="margin-top: 6px;"><code>pi.usage {totalTokens: 9973, cost: $0.0019}</code></p>
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="card surface">
-            <div class="mono-label">submissions · admitted inputs</div>
-            <p class="copy" style="margin-top: 6px;">Link a user entry to its answer; <code>request_id</code> deduplicates. <code>#8 done, entry 7 → answer 11</code></p>
-          </div>
-          <div class="card surface">
-            <div class="mono-label">conversations · transcript scopes</div>
-            <p class="copy" style="margin-top: 6px;">A fork stores only its parent: <code>#26 {parent: {conversationId: 1, at: 11}}</code>. Zero entries copied.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Tables: entries · tasks · documents · document_revisions · submissions · conversations</span>
-        <span>08 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 9: TASKS -->
-    <section class="slide" data-title="Tasks: Phases, Checkpoints, Resume" data-notes="defineTask gives a task named phases. Each phase ends by committing the next state: running another phase, sleeping until a time, or terminal. A task that was running when the process died is found again on open and runs from its last committed checkpoint. That is exactly what /crash showed: the generation task came back pending, the finished tool task stayed terminal, so resume() answered without re-running the write.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 02 · Tasks</span>
-        <span class="slide-num">09 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title">A Task Cut Off by SIGKILL Comes Back Pending and Runs Again</h2>
-          <p class="lead" style="margin-top: 6px;">Each phase commits the next <code>TaskState</code>; whatever was committed is where a restart begins.</p>
-        </div>
-        <div class="grid-2-wide">
-          <div class="svg-frame">
-            <svg viewBox="0 0 640 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Task state machine">
-              <defs><marker id="arr9" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1a1a1a"/></marker>
-              <marker id="arr9r" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#d93025"/></marker></defs>
-              <rect x="16" y="40" width="118" height="54" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
-              <text x="28" y="64" font-family="Courier Prime, monospace" font-size="12" font-weight="700" fill="#0055aa">pending</text>
-              <text x="28" y="82" font-family="Inter, sans-serif" font-size="11" fill="#524f47">submit / reopen</text>
-              <rect x="180" y="40" width="118" height="54" rx="4" fill="#e6eef7" stroke="#0055aa" stroke-width="2"/>
-              <text x="192" y="64" font-family="Courier Prime, monospace" font-size="12" font-weight="700" fill="#0055aa">running</text>
-              <text x="192" y="82" font-family="Inter, sans-serif" font-size="11" fill="#524f47">phase executes</text>
-              <rect x="344" y="40" width="118" height="54" rx="4" fill="#faf8f2" stroke="#1a1a1a"/>
-              <text x="356" y="64" font-family="Courier Prime, monospace" font-size="12" font-weight="700" fill="#1a1a1a">sleeping</text>
-              <text x="356" y="82" font-family="Inter, sans-serif" font-size="11" fill="#524f47">until / signal</text>
-              <rect x="506" y="40" width="118" height="54" rx="4" fill="#1a1a1a"/>
-              <text x="518" y="64" font-family="Courier Prime, monospace" font-size="12" font-weight="700" fill="#f3f2ea">terminal</text>
-              <text x="518" y="82" font-family="Inter, sans-serif" font-size="11" fill="#e8e6df">outcome stored</text>
-              <line x1="134" y1="67" x2="178" y2="67" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr9)"/>
-              <line x1="298" y1="67" x2="342" y2="67" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr9)"/>
-              <text x="320" y="32" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#524f47">sleepUntil</text>
-              <line x1="462" y1="67" x2="504" y2="67" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr9)"/>
-              <path d="M 239 94 V 140 H 75 V 96" fill="none" stroke="#d93025" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr9r)"/>
-              <text x="157" y="158" text-anchor="middle" font-family="Courier Prime, monospace" font-size="11" font-weight="700" fill="#d93025">SIGKILL → reopen</text>
-              <path d="M 403 94 V 120 H 260 V 96" fill="none" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#arr9)"/>
-              <text x="331" y="134" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#524f47">due → resume()</text>
-              <text x="16" y="200" font-family="Courier Prime, monospace" font-size="12" fill="#1a1a1a">defineTask({ name, version, initial, phases: { arm, fire }, abort })</text>
-              <text x="16" y="218" font-family="Courier Prime, monospace" font-size="12" fill="#1a1a1a">runtime.commit(tx =&gt; nextState) · runtime.sleepUntil(at, checkpoint)</text>
-            </svg>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 12px;">
-            <div class="card accent-red">
-              <h3 class="card-head">What <code>/crash</code> Showed</h3>
-              <p class="copy">After SIGKILL, <code>inspect()</code> listed <code>#18 pi.generation → pending</code>. The <code>pi.tool</code> write was already terminal, so <code>resume()</code> answered without writing twice.</p>
-            </div>
-            <div class="card accent-blue">
-              <h3 class="card-head">What <code>/cron</code> Showed</h3>
-              <p class="copy"><code>umwelten.cron</code> sleeps with <code>until</code> stored in the row, so <code>wake().at</code> survives eviction.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Ref: packages/habitat/src/durable/extensions.ts · HabitatCronTask</span>
-        <span>09 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 10: EXTENSIONS -->
-    <section class="slide" data-title="Extensions: How You Add Behavior" data-notes="An Extension is a named bundle: tools, hooks on built-in tasks, its own task definitions, prompt sections, wraps and a namespace. Documents are declared separately with defineDoc or defineDocFamily and used from any extension. Hooks are the main seam: beforeTool can block or rewrite a call, afterTool can replace a result, afterRun can spawn child tasks with hookTask.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 02 · Extensions</span>
-        <span class="slide-num">10 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title">An Extension Is Tools + Hooks + Tasks, Installed in a Registry</h2>
-          <p class="lead" style="margin-top: 6px;"><code>registry.install(defineExtension({ name, tools, hooks, tasks, sections }))</code>. Documents are declared once with <code>defineDoc</code> and used anywhere.</p>
-        </div>
-        <div class="grid-4">
-          <div class="card accent-blue">
-            <div class="mono-label">defineTool</div>
-            <h3 class="card-head" style="margin-top: 6px;">Tools</h3>
-            <p class="copy">JSON-schema params, <code>execute(args, api, ctx)</code>; <code>api.commit()</code> writes docs.</p>
-          </div>
-          <div class="card accent-red">
-            <div class="mono-label">hook(Task, …)</div>
-            <h3 class="card-head" style="margin-top: 6px;">Hooks</h3>
-            <p class="copy"><code>ToolTask</code>: <code>beforeTool</code>, <code>afterTool</code>. <code>GenerationTask</code>: <code>afterRun</code>. <code>CompactionTask</code>: <code>beforeCompact</code>.</p>
-          </div>
-          <div class="card accent-blue">
-            <div class="mono-label">defineTask</div>
-            <h3 class="card-head" style="margin-top: 6px;">Tasks</h3>
-            <p class="copy">Your own durable work; spawn from a hook with <code>hookTask()</code> or from a commit with <code>tx.createTask()</code>.</p>
-          </div>
-          <div class="card">
-            <div class="mono-label">defineDoc(Family)</div>
-            <h3 class="card-head" style="margin-top: 6px;">Documents</h3>
-            <p class="copy"><code>scope</code>, <code>history</code>, <code>fork: "initial"</code> or copied, <code>initial()</code>.</p>
-          </div>
-        </div>
-        <div class="pull-quote">Pi Durable ships the built-ins (<code>pi.generation</code>, <code>pi.tool</code>, <code>CodingTools</code>, tool search) the same way, so your extension sits beside them, not inside them.</div>
-      </div>
-      <div class="slide-footer">
-        <span>Ref: pi-durable dist/harness/define.d.ts · types.d.ts Extension, ToolHooks</span>
-        <span>10 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 11: PART 03 -->
-    <section class="slide dark" data-title="Part 03: Building Something on Top" data-notes="Part 3 is the practical recipe: a minimal app on pi-durable in about 40 lines, then how @umwelten/habitat composed the same primitives into DurableHabitat and HabitatHost, and how the lab exercised them.">
-      <div class="topbar">
-        <span class="slide-kicker accent-red">Part 03 · Build on Top</span>
-        <span class="slide-num">11 / 17</span>
-      </div>
-      <div class="slide-body" style="justify-content: center;">
-        <div class="section-numeral">03</div>
-        <h1 class="display" style="max-width: 20ch;">Building Something on Top</h1>
-        <p class="lead" style="margin-top: 16px;">
-          Declare a document, write a tool and a hook, install them, open a Harness, submit. That is the whole pattern, from a 40-line app up to <code>@umwelten/habitat</code>.
-        </p>
-        <div class="grid-3" style="margin-top: 12px;">
-          <div class="card dark-card">
-            <div class="mono-label">Step 1 · Minimal App</div>
-            <p class="copy" style="margin-top: 6px;">A notes tool plus a bash guard on SQLite.</p>
-          </div>
-          <div class="card dark-card">
-            <div class="mono-label">Step 2 · Habitat</div>
-            <p class="copy" style="margin-top: 6px;">The same pattern with six extensions and a host.</p>
-          </div>
-          <div class="card dark-card">
-            <div class="mono-label">Step 3 · Lab</div>
-            <p class="copy" style="margin-top: 6px;">One more hook, then drills against the rows.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Recipe · Habitat · Lab</span>
-        <span>11 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 12: MINIMAL APP -->
-    <section class="slide" data-title="Step 1: A Minimal App on Pi Durable" data-notes="This is a complete program that type-checks in examples/tsconfig.json and runs with tsx; it printed { notes: [ 'ship Friday' ] }. It shows all four building blocks: a document, a tool that commits to it, a hook that blocks a tool, and a Harness over SQLite driven by a faux model.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 03 · Step 1</span>
-        <span class="slide-num">12 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title">A Durable Notes Agent in One Screen</h2>
-          <p class="lead" style="margin-top: 6px;">Type-checked against pi-durable 1.6.0 and run with <code>tsx</code>.</p>
-        </div>
-        <div class="grid-2-wide">
-          <div class="svg-frame" style="padding: 12px 16px;">
-<pre style="font-family: var(--mono); font-size: 11px; line-height: 1.38; white-space: pre-wrap;">const NotesDoc = defineDoc&lt;{ notes: string[] }&gt;({ kind: "app.notes", version: 1,
-  scope: "conversation", history: "latest", fork: "initial",
-  initial: () =&gt; ({ notes: [] }), checkpointWhen: () =&gt; true });
-
-const Notes = defineExtension({ name: "app.notes",
-  tools: [defineTool({ name: "remember", description: "Save a note",
-    parameters: { type: "object", required: ["text"],
-                  properties: { text: { type: "string" } } } as const,
-    async execute(args, api, c) {
-      const { text } = args as { text: string };
-      await api.commit(async (tx) =&gt;
-        (await tx.doc(NotesDoc, api.conversationId)).notes.push(text), c);
-      return { output: [{ type: "text", text: "saved" }] };
-    } })],
-  hooks: [hook(ToolTask, { beforeTool: (call) =&gt;
-    call.name === "bash" ? { block: "no shell here" } : undefined })] });
-
-const registry = createRegistry(); registry.install(Notes);
-const harness = await Harness.open(await openNodeSqliteStorage("app.sqlite"),
-  { models, registry }, ctx);
-const root = await harness.root(ctx, { agent: { model } });
-await (await root.submit({ type: "input", content: "Remember: ship Friday" }, ctx)).wait(ctx);
-await harness.snapshot(NotesDoc, root.id, ctx); // { notes: ["ship Friday"] }</pre>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 12px;">
-            <div class="card accent-blue">
-              <h3 class="card-head">Document</h3>
-              <p class="copy">Per-conversation JSON. A fork starts with an empty list.</p>
-            </div>
-            <div class="card accent-blue">
-              <h3 class="card-head">Tool + Commit</h3>
-              <p class="copy">The note lands in the same transaction log as the transcript.</p>
-            </div>
-            <div class="card accent-red">
-              <h3 class="card-head">Hook</h3>
-              <p class="copy">A policy in one line; the blocked call is recorded as an error result.</p>
-            </div>
-            <div class="card">
-              <h3 class="card-head">Harness</h3>
-              <p class="copy">Crash it mid-turn and reopen: the run resumes.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Imports: pi-durable · pi-durable/storage/sqlite/node · chord/context · pi-ai</span>
-        <span>12 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 13: HABITAT -->
-    <section class="slide" data-title="Step 2: How @umwelten/habitat Composes the Blocks" data-notes="DurableHabitat.open is the minimal app at production scale: it picks Storage from workDir, picks an ExecutionEnv from env, installs CodingTools and repo-scope only when there is an env, and always installs tool search, schedules, fanout and UI resources. HabitatHost multiplexes many habitat.sqlite files and uses wake() and onWake to decide when a Habitat can leave memory and when to reopen it.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 03 · Step 2</span>
-        <span class="slide-num">13 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title"><code>DurableHabitat.open()</code> Is the Same Recipe With Six Extensions</h2>
-          <p class="lead" style="margin-top: 6px;">Each Habitat feature is one <code>registry.install()</code> on top of pi-durable primitives.</p>
-        </div>
-        <div class="grid-2">
-          <div class="card">
-            <span class="pill">Installed by DurableHabitat.open()</span>
-            <ul class="tight" style="margin-top: 10px;">
-              <li><strong><code>CodingTools</code></strong> (only with an <code>env</code>): read, write, edit, bash.</li>
-              <li><strong><code>umwelten.repo-scope</code>:</strong> <code>beforeTool</code> blocks writes outside Owned roots.</li>
-              <li><strong><code>umwelten.fanout</code>:</strong> <code>afterRun</code> → probe task → <code>ConversationAnnotationsDoc</code>.</li>
-              <li><strong><code>umwelten.schedules</code>:</strong> <code>HabitatCronTask</code> + <code>HabitatSchedulesDoc</code>.</li>
-              <li><strong><code>umwelten.ui-resources</code>:</strong> <code>publish_ui_resource</code> → <code>ui://</code> doc.</li>
-              <li><strong>Tool search + bridged Umwelten/MCP tools</strong>.</li>
-            </ul>
-          </div>
-          <div class="card accent-red">
-            <span class="pill red">HabitatHost · many files, one process</span>
-            <ul class="tight" style="margin-top: 10px;">
-              <li><strong><code>get(id)</code>:</strong> opens <code>dataDir/&lt;id&gt;/habitat.sqlite</code> on demand.</li>
-              <li><strong><code>evictIdle()</code>:</strong> closes a Harness idle past <code>idleEvictMs</code> when <code>wake().active</code> is false.</li>
-              <li><strong>Wake timer:</strong> arms <code>setTimeout</code> for <code>wake().at</code>; the timer calls <code>get(id)</code> + <code>resume()</code>.</li>
-              <li><strong><code>createHttpHandler()</code>:</strong> serves A2A 1.0 per Habitat.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Ref: packages/habitat/src/durable/durable-habitat.ts · extensions.ts</span>
-        <span>13 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 14: LAB DRILLS -->
-    <section class="slide" data-title="Step 3: Each Lab Drill Checks Rows Pi Durable Writes" data-notes="The lab adds one extension, lab.guard-log, an afterTool hook that logs every tool call for the tool-audit probe and /tree. Every drill then asserts against state pi-durable already keeps. Numbers are from the offline smoke run; the live GLM run passed the same checks.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 03 · Step 3</span>
-        <span class="slide-num">14 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title">Five Drills, Five PASS Lines, One Extra Hook</h2>
-          <p class="lead" style="margin-top: 6px;">The lab's only extension is <code>lab.guard-log</code>, an <code>afterTool</code> hook. Everything else checks existing rows.</p>
-        </div>
-        <div class="grid-3">
-          <div class="card accent-blue">
-            <div class="mono-label">/ask · fanout</div>
-            <p class="copy" style="margin-top: 6px;">Submission → generation → <code>afterRun</code> probe task. <strong>2 annotations per turn.</strong></p>
-          </div>
-          <div class="card accent-blue">
-            <div class="mono-label">/fork · conversations</div>
-            <p class="copy" style="margin-top: 6px;">One row with a parent. <strong>Root stayed at 8 entries; fork added 4.</strong></p>
-          </div>
-          <div class="card accent-red">
-            <div class="mono-label">/guard · beforeTool</div>
-            <p class="copy" style="margin-top: 6px;">Read allowed, write blocked. <strong><code>mounted-lib</code> checksum unchanged.</strong></p>
-          </div>
-          <div class="card accent-red">
-            <div class="mono-label">/crash · task resume</div>
-            <p class="copy" style="margin-top: 6px;">SIGKILL a worker mid-generation, reopen. <strong>6 entries kept, write not repeated.</strong></p>
-          </div>
-          <div class="card accent-blue">
-            <div class="mono-label">/cron · sleep + host</div>
-            <p class="copy" style="margin-top: 6px;">Sleeping task, evict, reload, fire. <strong>Next wake +59s.</strong></p>
-          </div>
-          <div class="card surface">
-            <div class="mono-label">Run it</div>
-            <p class="copy" style="margin-top: 6px;"><code>pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke</code></p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-footer">
-        <span>Verified offline (faux) and live (mycel:z-ai/glm-5.3-flash)</span>
-        <span>14 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 15: GOTCHAS -->
-    <section class="slide" data-title="Rules Learned Building the Lab" data-notes="These are the things that cost time while building the lab. Most are written in the pi-durable type docs or the durable-habitats spec but are easy to miss.">
-      <div class="topbar">
-        <span class="slide-kicker">Part 03 · Gotchas</span>
-        <span class="slide-num">15 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title">Six Rules for Building on Pi Durable</h2>
-          <p class="lead" style="margin-top: 6px;">Each one showed up while building and testing <code>run.ts</code>.</p>
+          <h2 class="title">Six Things That Bit Us</h2>
+          <p class="lead" style="margin-top: 6px;">Each one showed up while building and running <code>run.ts</code>.</p>
         </div>
         <div class="grid-2">
           <div class="card accent-red">
             <ul class="tight">
-              <li><strong>One writer per file.</strong> Close a Habitat, or wait for a killed worker's <code>exit</code>, before reopening the same <code>habitat.sqlite</code>.</li>
-              <li><strong>No Harness reads inside <code>commit()</code>.</strong> Use <code>tx.doc()</code>; return the next <code>TaskState</code>.</li>
-              <li><strong>Faux tool turns need <code>stopReason: "toolUse"</code>.</strong></li>
+              <li><strong>One writer per <code>habitat.sqlite</code>.</strong> Reopen only after the killed worker's <code>exit</code> event.</li>
+              <li><strong><code>inspect()</code> lists only unfinished tasks.</strong> Its state type has no <code>terminal</code> kind; a finished tool is absent.</li>
+              <li><strong>The worker must stay alive until killed.</strong> A <code>setInterval</code> keeps the event loop busy while the faux model hangs.</li>
             </ul>
           </div>
           <div class="card accent-blue">
             <ul class="tight">
-              <li><strong>The clock is read at open.</strong> The lab warps <code>Date.now</code>, and only Habitats reopened after the warp see it.</li>
-              <li><strong>Probes see text only.</strong> <code>TurnAnnotationProbe</code> gets the last user and assistant text; tool data needs a hook.</li>
-              <li><strong>Document columns are JSON-encoded.</strong> Query <code>kind = '"pi.user"'</code> with inner quotes.</li>
+              <li><strong>Live resume needs <code>configure({ model })</code>.</strong> The conversation stored the faux model; set the live one on root before <code>resume()</code>.</li>
+              <li><strong>Live models copy the transcript's style.</strong> GLM answered "(faux) Wrote <code>crash-marker.txt</code>, then: …".</li>
+              <li><strong><code>--live</code> via Mycel needs <code>MYCEL_URL</code>.</strong> It defaults to <code>localhost:7438</code>.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: docs/specs/orchestration/durable-habitats.md · Implementation Notes</span>
-        <span>15 / 17</span>
+        <span>Ref: examples/06-durable-crash-resume/FINDINGS.md · Gotchas</span>
+        <span>06 / 07</span>
       </div>
     </section>
 
-    <!-- SLIDE 16: SUMMARY -->
-    <section class="slide dark" data-title="Summary: The Recipe" data-notes="Close with the recipe. To build your own thing on top: pick models through @umwelten/pi, declare documents, write tools and hooks as an extension, open a Harness or a DurableHabitat, and test it by crashing and forking it like the lab does.">
-      <div class="topbar">
-        <span class="slide-kicker">Summary</span>
-        <span class="slide-num">16 / 17</span>
-      </div>
-      <div class="slide-body">
-        <div>
-          <h2 class="title">The Recipe: Models, Docs, Extension, Harness, Torture</h2>
-          <p class="lead" style="margin-top: 6px;">The same five steps produced the minimal notes app, <code>@umwelten/habitat</code>, and the lab.</p>
-        </div>
-        <div class="grid-4">
-          <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">1 · Models</div>
-            <p class="copy" style="margin-top: 6px;"><code>resolvePiModel(parseModelSpecString(spec))</code>, or <code>fauxProvider</code> offline.</p>
-          </div>
-          <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">2 · Docs &amp; Extension</div>
-            <p class="copy" style="margin-top: 6px;"><code>defineDoc</code> for state; <code>defineTool</code>, <code>hook</code>, <code>defineTask</code> for behavior.</p>
-          </div>
-          <div class="card dark-card" style="border-top: 3px solid var(--alert-red);">
-            <div class="mono-label">3 · Harness</div>
-            <p class="copy" style="margin-top: 6px;"><code>Harness.open()</code> directly, or <code>DurableHabitat.open({ extensions })</code> for the Habitat set.</p>
-          </div>
-          <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">4 · Torture It</div>
-            <p class="copy" style="margin-top: 6px;">Fork, SIGKILL, evict and reopen; assert on rows, like <code>run.ts --smoke</code>.</p>
-          </div>
-        </div>
-        <div class="pull-quote" style="background: var(--void-soft); color: var(--paper);">If the state is in the file, a crash is just a pause. Build so that every fact you care about is a committed row.</div>
-      </div>
-      <div class="slide-footer">
-        <span>Umwelten Labs · examples/06-durable-crash-resume</span>
-        <span>16 / 17</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 17: WHAT WE'VE LEARNED -->
-    <section class="slide dark" data-title="What We've Learned" data-notes="Close with the findings. The full write-up, with the answers to each question the lab set out to test and the gotchas, is in examples/06-durable-crash-resume through 09-repo-guards, one FINDINGS.md per lab.">
+    <!-- SLIDE 7: WHAT WE'VE LEARNED -->
+    <section class="slide dark" data-title="What We've Learned" data-notes="Close with the answer and its limits. A kill after a tool commits its result is safe: the tool does not run again. A kill during the tool's execution, or during a commit, was not tested; a tool cut off mid-execution may run twice and needs its own idempotency.">
       <div class="topbar">
         <span class="slide-kicker accent-red">Findings</span>
-        <span class="slide-num">17 / 17</span>
+        <span class="slide-num">07 / 07</span>
       </div>
       <div class="slide-body">
         <div>
           <h2 class="title">What We've Learned</h2>
-          <p class="lead" style="margin-top: 6px;">Offline and live runs passed all five drills. The full write-up is section 7 of the Lab 01 guide.</p>
+          <p class="lead" style="margin-top: 6px;">The offline smoke run and a live run (<code>mycel:z-ai/glm-5.3-flash</code>) passed all five checks.</p>
         </div>
         <div class="grid-2">
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
-            <div class="mono-label">Answers</div>
+            <div class="mono-label">The Answer</div>
             <ul class="tight" style="margin-top: 8px;">
-              <li><strong>Crash:</strong> committed entries survive SIGKILL; finished tool calls don't run again. A kill mid-tool is untested.</li>
-              <li><strong>Fork:</strong> one row with a parent, no entries copied; <code>fork: "initial"</code> docs start empty.</li>
-              <li><strong>Cron:</strong> the deadline lives in the task row, so it survives eviction.</li>
-              <li><strong>Guard:</strong> mounted writes blocked, checksum unchanged.</li>
+              <li>Every committed entry survived <code>SIGKILL</code> mid-generation.</li>
+              <li>On reopen, only <code>pi.generation</code> was unfinished, as <code>pending</code>.</li>
+              <li><code>resume()</code> produced the answer.</li>
+              <li>The committed <code>write</code> did not run again: 1 tool result, marker still edited.</li>
             </ul>
           </div>
           <div class="card dark-card" style="border-top: 3px solid var(--alert-red);">
-            <div class="mono-label">Gotchas</div>
+            <div class="mono-label">Not Tested</div>
             <ul class="tight" style="margin-top: 8px;">
-              <li>Probes see text only; tool data needs an <code>afterTool</code> hook.</li>
-              <li>Cron is per-minute and the clock is read at open.</li>
-              <li>A live model may refuse the guard drill's write.</li>
-              <li>One writer per <code>habitat.sqlite</code>; <code>--live</code> via Mycel needs <code>MYCEL_URL</code>.</li>
+              <li>A kill <em>during</em> a tool's execution. The tool may run twice, so it needs its own idempotency.</li>
+              <li>A kill during a commit itself.</li>
             </ul>
           </div>
         </div>
+        <div class="pull-quote" style="background: var(--void-soft); color: var(--paper);">If the state is in the file, a crash is just a pause. A tool call is safe once its result is a committed row.</div>
         <p class="copy">Read the findings: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/06-durable-crash-resume/FINDINGS.md" style="color: var(--paper);">examples/06-durable-crash-resume/FINDINGS.md</a></p>
       </div>
       <div class="slide-footer">
-        <span>Umwelten Labs · examples/06–09 durable labs</span>
-        <span>17 / 17</span>
+        <span>Umwelten Labs · examples/06-durable-crash-resume</span>
+        <span>07 / 07</span>
       </div>
     </section>
   </main>
@@ -1315,7 +880,7 @@ await harness.snapshot(NotesDoc, root.id, ctx); // { notes: ["ship Friday"] }</p
     <div class="ctrl-group">
       <button type="button" class="ctrl-btn" id="btn-prev">Prev</button>
       <button type="button" class="ctrl-btn" id="btn-next">Next</button>
-      <span class="mono-label" id="slide-counter" style="color: var(--paper); margin-left: 8px;">01 / 12</span>
+      <span class="mono-label" id="slide-counter" style="color: var(--paper); margin-left: 8px;">01 / 07</span>
     </div>
     <div class="ctrl-group">
       <button type="button" class="ctrl-btn" id="btn-notes">Notes (N)</button>

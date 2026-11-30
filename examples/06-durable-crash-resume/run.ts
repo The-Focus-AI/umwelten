@@ -37,6 +37,8 @@ const FAUX_REF: ModelRef = { provider: "faux", modelId: "crash-lab" };
 const MARKER = "crash-marker.txt";
 const MARKER_TEXT = "written before SIGKILL\n";
 const TAMPERED = "edited by the parent after the crash\n";
+/** How long the parent waits for the worker to reach mid-turn. Raise it on a loaded machine. */
+const MIDTURN_TIMEOUT_MS = Number(process.env.LAB06_MIDTURN_TIMEOUT_MS) || 120_000;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -165,16 +167,19 @@ async function crashDrill(root: string, live: { models: MutableModels; ref: Mode
 
   // 1. Worker runs until it is mid-turn.
   const worker = fork(fileURLToPath(import.meta.url), ["--worker", root], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  const exited = new Promise<string>((r) => worker.once("exit", (code, signal) => r(String(signal ?? code))));
   try {
-    const exited = new Promise<string>((r) => worker.once("exit", (code, signal) => r(String(signal ?? code))));
     const stalled = await new Promise<WorkerMessage>((res, rej) => {
-      const timer = setTimeout(() => rej(new Error("worker never reached mid-turn")), 30_000);
+      const timer = setTimeout(() => rej(new Error(`worker never reached mid-turn within ${MIDTURN_TIMEOUT_MS} ms (set LAB06_MIDTURN_TIMEOUT_MS to wait longer)`)), MIDTURN_TIMEOUT_MS);
       worker.on("message", (msg: unknown) => {
         if (!isWorkerMessage(msg)) return;
         clearTimeout(timer);
         res(msg);
       });
-      worker.once("exit", () => rej(new Error("worker exited before reaching mid-turn")));
+      worker.once("exit", () => {
+        clearTimeout(timer);
+        rej(new Error("worker exited before reaching mid-turn"));
+      });
     });
     if (stalled.type === "error") throw new Error(`worker failed: ${stalled.message}`);
     log(`worker pid=${worker.pid} is mid-turn with ${stalled.entries.length} committed entries:`);
@@ -224,7 +229,9 @@ async function crashDrill(root: string, live: { models: MutableModels; ref: Mode
       await habitat.close();
     }
   } finally {
+    // On any failure path, kill a still-running worker and wait for it to exit so the temp root can be removed.
     if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGKILL");
+    await exited;
   }
   return results;
 }

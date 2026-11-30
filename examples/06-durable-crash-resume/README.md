@@ -6,7 +6,6 @@ tests: After SIGKILL mid-turn, reopening habitat.sqlite keeps every committed en
 needs: [tool-calling]
 run: pnpm exec tsx examples/06-durable-crash-resume/run.ts
 smoke: pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke
-deck: https://artifacts.thefocus.ai/a/bkgFgo2ilkg
 ---
 
 # Crash mid-turn, resume cleanly
@@ -21,7 +20,7 @@ pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke    # PASS/FAIL lin
 MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/06-durable-crash-resume/run.ts --live --model mycel:z-ai/glm-5.3-flash
 ```
 
-The worker always uses the faux model so the stall point is exact. With `--live`, only the resumed generation calls the live model. Add `--keep` to keep the temp root.
+The worker always uses the faux model so the stall point is exact. With `--live`, only the resumed generation calls the live model. Add `--keep` to keep the temp root. The parent waits up to 120 s for the worker to reach mid-turn; on a loaded machine, raise it with `LAB06_MIDTURN_TIMEOUT_MS`.
 
 ## Walkthrough
 
@@ -34,6 +33,6 @@ The worker always uses the faux model so the stall point is exact. With `--live`
 ## Files
 
 - `run.ts` — parent drill and the `--worker` child process.
-- `presentation.html` — the pi / pi-durable deck ([published copy](https://artifacts.thefocus.ai/a/bkgFgo2ilkg)).
+- `presentation.html` — the Lab 06 deck: the building blocks, how the smoke proves no re-run, the real run output, and what we learned.
 - `PROMPT.md` — prompt to rebuild this lab.
 - `FINDINGS.md` — what we learned.
