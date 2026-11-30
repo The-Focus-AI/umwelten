@@ -10,7 +10,8 @@
  * Run:
  *   pnpm run demo:multi-a2a
  *   pnpm run demo:multi-a2a -- --interactive
- *   pnpm run demo:multi-a2a -- --live --model google:gemini-4-hydrogen
+ *   MYCEL_URL=https://mycel.thefocus.ai pnpm run demo:multi-a2a -- --live
+ *     (default --model mycel:deepseek/deepseek-v4.1-flash; models go through Mycel)
  */
 
 import assert from "node:assert/strict";
@@ -44,7 +45,7 @@ interface RunningAgentServer {
   token: string;
   habitat: DurableHabitat;
   server: Server;
-  /** A2A JSON-RPC POSTs this agent received, to see whether a model delegated to it. */
+  /** A2A JSON-RPC POSTs this agent answered with 200, to see whether a model delegated to it. */
   counter: { a2aPosts: number };
   close: () => Promise<void>;
 }
@@ -146,7 +147,13 @@ async function startA2AAgentServer(opts: {
 
   const counter = { a2aPosts: 0 };
   const server = createServer((req, res) => {
-    if (req.method === "POST" && req.url?.startsWith("/a2a")) counter.a2aPosts++;
+    if (req.method === "POST" && req.url?.startsWith("/a2a")) {
+      // Count only requests the A2A handler accepted (200), so a 401 or a
+      // rejected request never counts as delegation.
+      res.once("finish", () => {
+        if (res.statusCode === 200) counter.a2aPosts++;
+      });
+    }
     if (!httpHandler) {
       res.writeHead(503).end("Initializing");
       return;
@@ -261,6 +268,7 @@ async function runPiA2aCommand(
   command: string,
   env: NodeJS.ProcessEnv,
   extPath: string,
+  timeoutMs: number,
 ): Promise<PiA2ADetails> {
   const res = await spawnProcess(
     "pi",
@@ -281,7 +289,7 @@ async function runPiA2aCommand(
       command,
     ],
     env,
-    60_000,
+    timeoutMs,
   );
 
   let found: PiA2ADetails | undefined;
@@ -320,7 +328,7 @@ agents from the Pi CLI using @leocavalcante/pi-a2a.
 Options:
   --interactive     Keep both A2A agents running and open an interactive Pi TUI
   --live            Back both agents with a real LLM and run a multi-agent Pi turn
-  --model <spec>    Model spec for --live backend agents (default: google:gemini-4-hydrogen)
+  --model <spec>    Model spec for --live backend agents (default: mycel:deepseek/deepseek-v4.1-flash)
   --help, -h        Show this help message`);
 }
 
@@ -330,7 +338,7 @@ async function main(): Promise<void> {
     options: {
       interactive: { type: "boolean", default: false },
       live: { type: "boolean", default: false },
-      model: { type: "string", default: "google:gemini-4-hydrogen" },
+      model: { type: "string", default: "mycel:deepseek/deepseek-v4.1-flash" },
       help: { type: "boolean", short: "h", default: false },
     },
     allowPositionals: true,
@@ -500,7 +508,9 @@ async function main(): Promise<void> {
 
     console.log("\n4. Driving both A2A agents via real `pi` CLI:");
 
-    const listReply = await runPiA2aCommand("/a2a list", childEnv, extPath);
+    // A live habitat turn under load can exceed 60 s; match the coordinator turn.
+    const sendTimeoutMs = values.live ? 120_000 : 60_000;
+    const listReply = await runPiA2aCommand("/a2a list", childEnv, extPath, sendTimeoutMs);
     assert.equal(listReply.ok, true, "Expected /a2a list ok=true");
     assert.deepEqual(
       [...(listReply.agents ?? [])].sort(),
@@ -513,6 +523,7 @@ async function main(): Promise<void> {
       "/a2a send researcher List two architectural risks of a shared cache.",
       childEnv,
       extPath,
+      sendTimeoutMs,
     );
     assert.equal(sendResearcher.ok, true, "Expected researcher send ok=true");
     assert.ok(
@@ -534,6 +545,7 @@ async function main(): Promise<void> {
       "/a2a send reviewer Audit a shared cache for auth and token-leak risks.",
       childEnv,
       extPath,
+      sendTimeoutMs,
     );
     assert.equal(sendReviewer.ok, true, "Expected reviewer send ok=true");
     assert.ok(
@@ -555,6 +567,7 @@ async function main(): Promise<void> {
       `/a2a result researcher ${sendResearcher.taskId}`,
       childEnv,
       extPath,
+      sendTimeoutMs,
     );
     assert.equal(taskLookup.ok, true, "Expected /a2a result researcher ok=true");
     assert.equal(taskLookup.taskId, sendResearcher.taskId, "Expected matching taskId");
@@ -609,7 +622,10 @@ async function main(): Promise<void> {
           "--no-builtin-tools",
           "-e",
           extPath,
-          "Use a2a_agents to list configured agents, call a2a_send on both researcher and reviewer, then summarize both responses in 3 bullets.",
+          "Use a2a_agents to list the configured agents. Then call a2a_send twice: " +
+            'send researcher the message "List two risks of using a shared Redis cache across services." ' +
+            'and send reviewer the message "Audit a shared Redis cache across services for bearer-token and credential leaks." ' +
+            "Finally summarize both agents' answers in 3 bullets.",
         ],
         childEnv,
         120_000,

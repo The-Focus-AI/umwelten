@@ -36,7 +36,7 @@ Keep both A2A agents running and drop into an interactive `pi` TUI connected to 
 pnpm run demo:multi-a2a -- --interactive
 ```
 
-Run with a real model backend plus an LLM-orchestrated multi-agent Pi turn. The habitats and the coordinating `pi` both use `--model`; for `mycel:` models the lab writes an isolated pi agent directory whose `models.json` defines the Mycel provider, so `~/.pi/agent` is never touched:
+Run with a real model backend plus an LLM-orchestrated multi-agent Pi turn. The habitats and the coordinating `pi` both use `--model` (default `mycel:deepseek/deepseek-v4.1-flash`; models go only through Mycel, D-28). For `mycel:` models the lab writes an isolated pi agent directory whose `models.json` defines the Mycel provider, so `~/.pi/agent` is never touched:
 
 ```zsh
 MYCEL_URL=https://mycel.thefocus.ai pnpm run demo:multi-a2a -- --live --model mycel:deepseek/deepseek-v4.1-flash
