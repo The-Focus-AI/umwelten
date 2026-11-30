@@ -14,7 +14,8 @@
  *
  * The MCP probe here is deliberately non-interactive: no OAuth browser
  * flow, no callback server. A 401 is an *answer* ("this endpoint exists
- * and wants OAuth"), not a prompt to authenticate — interactive auth
+ * and wants OAuth" when it advertises protected-resource metadata, else
+ * "wants a bearer token"), not a prompt to authenticate — interactive auth
  * belongs to `RemoteMcpClient`.
  */
 
@@ -100,11 +101,40 @@ export function agentCardCandidates(inputUrl: string): string[] {
   return candidates;
 }
 
+/**
+ * The endpoint a card advertises: the JSON-RPC entry of `supportedInterfaces`,
+ * else its first entry, else the top-level `url`. Relative URLs resolve
+ * against the card's own location. `undefined` when the card names none.
+ */
+function cardEndpoint(card: RawAgentCard, cardUrl: string): string | undefined {
+  const interfaces = Array.isArray(card.supportedInterfaces)
+    ? card.supportedInterfaces.filter((i) => typeof i?.url === 'string' && i.url !== '')
+    : [];
+  const jsonRpc = interfaces.find(
+    (i) => (i.protocolBinding ?? i.transport)?.toUpperCase().replace(/[^A-Z]/g, '') === 'JSONRPC',
+  );
+  const raw = jsonRpc?.url ?? interfaces[0]?.url ?? (typeof card.url === 'string' ? card.url : undefined);
+  if (!raw) return undefined;
+  // Absolute URLs pass through verbatim; only relative ones are resolved.
+  if (URL.canParse(raw)) return raw;
+  return URL.canParse(raw, cardUrl) ? new URL(raw, cardUrl).toString() : raw;
+}
+
+/** One entry of an A2A 1.0 card's `supportedInterfaces` (0.3 cards used `transport`). */
+interface RawAgentInterface {
+  url?: string;
+  protocolBinding?: string;
+  transport?: string;
+}
+
 interface RawAgentCard {
   name?: string;
   description?: string;
   version?: string;
+  /** Pre-1.0 cards: the primary endpoint. */
   url?: string;
+  /** A2A 1.0 cards: the endpoints, one per protocol binding. */
+  supportedInterfaces?: RawAgentInterface[];
   capabilities?: { streaming?: boolean };
   securitySchemes?: Record<string, unknown>;
   skills?: Array<{ id?: string; name?: string; description?: string }>;
@@ -139,7 +169,7 @@ async function probeA2A(
       card.securitySchemes && Object.keys(card.securitySchemes).length > 0;
     return {
       kind: 'a2a',
-      url: card.url ?? inputUrl,
+      url: cardEndpoint(card, candidate) ?? inputUrl,
       inputUrl,
       name: card.name,
       description: card.description,
@@ -158,6 +188,43 @@ async function probeA2A(
   return null;
 }
 
+/**
+ * Whether a server that answered 401/403 offers OAuth (MCP authorization /
+ * RFC 9728): its challenge carries `resource_metadata`, or it publishes
+ * protected-resource metadata at the path-specific or origin well-known URL.
+ * Otherwise the door is plain bearer auth.
+ */
+async function advertisesOAuth(
+  inputUrl: string,
+  challenge: string | null,
+  timeoutMs: number,
+): Promise<boolean> {
+  if (challenge && /\bresource_metadata\s*=/i.test(challenge)) return true;
+  const url = new URL(inputUrl);
+  const path = url.pathname.replace(/\/$/, '');
+  const candidates = [
+    ...(path ? [`${url.origin}/.well-known/oauth-protected-resource${path}`] : []),
+    `${url.origin}/.well-known/oauth-protected-resource`,
+  ];
+  for (const candidate of candidates) {
+    try {
+      const res = await fetch(candidate, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        continue;
+      }
+      const meta = (await res.json()) as { resource?: unknown } | null;
+      if (meta && typeof meta === 'object' && typeof meta.resource === 'string') return true;
+    } catch {
+      // Unreachable or not JSON — not OAuth metadata.
+    }
+  }
+  return false;
+}
+
 async function probeMcp(
   inputUrl: string,
   opts: DiscoverOptions,
@@ -170,8 +237,18 @@ async function probeMcp(
     { name: 'umwelten-endpoint-discovery', version: '2.0.0' },
     { versionNegotiation: { mode: 'auto', probe: { timeoutMs } } },
   );
+  // Remember the last auth challenge so a 401 can be classified afterwards
+  // (the SDK's UnauthorizedError does not carry the response headers).
+  let challenge: string | null = null;
   const transport = new StreamableHTTPClientTransport(new URL(inputUrl), {
     requestInit: { headers },
+    fetch: async (url, init) => {
+      const res = await fetch(url, init);
+      if (res.status === 401 || res.status === 403) {
+        challenge = res.headers.get('www-authenticate') ?? '';
+      }
+      return res;
+    },
   });
 
   try {
@@ -219,7 +296,9 @@ async function probeMcp(
         inputUrl,
         name: new URL(inputUrl).hostname,
         capabilities: [],
-        auth: 'oauth-required',
+        auth: (await advertisesOAuth(inputUrl, challenge, timeoutMs))
+          ? 'oauth-required'
+          : 'bearer',
       };
     }
     return null;
