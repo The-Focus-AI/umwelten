@@ -8,7 +8,11 @@
  *       → the Exchange (auth, Guarantee-filtered dispatch, metering, balances)
  *         → a Supplier
  *
- * Run:  pnpm tsx examples/mycel-e2e/run.ts
+ * Run:  pnpm tsx examples/04-mycel-exchange/run.ts [--smoke]
+ *
+ * Every check prints PASS or FAIL; the process exits 1 if any check fails.
+ * Expected charges come from the published catalogue price, not from the
+ * Exchange's own record.
  */
 
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
@@ -18,10 +22,29 @@ import { Operator } from "@umwelten/mycel/operator.js";
 import { Balances, applicationOwner, endUserOwner } from "@umwelten/mycel/metering/balances.js";
 import { createIdentityVerifier } from "@umwelten/mycel/auth/identity.js";
 import { createExchangeServer } from "@umwelten/mycel/server.js";
-import { startMockUpstream } from "@umwelten/mycel/testing/mock-upstream.js";
+import { MOCK_PROMPT_TOKENS, startMockUpstream } from "@umwelten/mycel/testing/mock-upstream.js";
 
 const log = (...parts: unknown[]) => console.log(parts.join(" "));
 const MODEL = "gemma-4-26b";
+
+const results: Array<{ name: string; ok: boolean; detail: string }> = [];
+function check(name: string, ok: boolean, detail: string): void {
+  results.push({ name, ok, detail });
+}
+
+/**
+ * The charge a buyer should see for a request, from the catalogue's retail
+ * $/M prices: each part rounds to the nearest micro-dollar on its own, and a
+ * priced request costs at least 1 micro-dollar.
+ */
+function expectedCharge(
+  dollarsPerMillion: { prompt: number; completion: number },
+  promptTokens: number,
+  completionTokens: number,
+): number {
+  const part = (dollars: number, tokens: number) => Math.round((dollars * 1_000_000 * tokens) / 1_000_000);
+  return Math.max(1, part(dollarsPerMillion.prompt, promptTokens) + part(dollarsPerMillion.completion, completionTokens));
+}
 
 async function main() {
   // ── A Supplier: a stand-in for a DGX behind a tunnel ────────────────
@@ -126,7 +149,24 @@ async function main() {
   log(`  tokens       ${record.promptTokens} prompt / ${record.completionTokens} completion`);
   log(`  cost         ${record.cost} micro-dollars (owned hardware)`);
   log(`  charge       ${record.charge} micro-dollars`);
-  log(`  balance left ${(await balances.get(owner)).microDollars}`);
+  const balanceAfter = (await balances.get(owner)).microDollars;
+  log(`  balance left ${balanceAfter}`);
+
+  const retail = {
+    prompt: catalogue[0]?.costs?.promptTokens ?? NaN,
+    completion: catalogue[0]?.costs?.completionTokens ?? NaN,
+  };
+  const expected = expectedCharge(retail, record.promptTokens, record.completionTokens);
+  check("dispatch", record.supplierId === "office-spark" && record.subject === "user-1",
+    `served by ${record.supplierId} for ${record.applicationId}/${record.subject}`);
+  check("own-count", record.promptTokens !== MOCK_PROMPT_TOKENS && record.promptTokens > 0,
+    `supplier reported ${MOCK_PROMPT_TOKENS} prompt tokens; the Exchange billed its own count, ${record.promptTokens}`);
+  check("exact-charge", record.charge === expected,
+    `${record.promptTokens} × $${retail.prompt}/M + ${record.completionTokens} × $${retail.completion}/M → expected ${expected}, charged ${record.charge}`);
+  check("integer-amounts", [record.charge, record.cost, balanceAfter].every(Number.isInteger),
+    `charge ${record.charge}, cost ${record.cost}, balance ${balanceAfter}`);
+  check("balance-debited", balanceAfter === 10_000_000 - record.charge,
+    `10000000 − ${record.charge} = ${balanceAfter}`);
 
   // ── The other way in: a caller that cannot serve a JWKS ─────────────
   //
@@ -161,6 +201,13 @@ Static credential: HTTP ${direct.status}`);
   );
   log(`  attributed to  ${forHabitat[0]?.applicationId} / ${forHabitat[0]?.subject}`);
   log(`  charged        ${forHabitat[0]?.charge} micro-dollars`);
+  const pool = (await balances.get(applicationOwner("help-habitat"))).microDollars;
+  check("static-credential", direct.status === 200 && forHabitat.length === 1 && forHabitat[0].subject === "operator",
+    `HTTP ${direct.status}, ${forHabitat.length} record(s), subject ${forHabitat[0]?.subject}`);
+  check("pool-debited", pool === 5_000_000 - (forHabitat[0]?.charge ?? NaN),
+    `unfunded subject drew from the Application pool: 5000000 → ${pool}`);
+  const callsBefore = supplierBox.requests.length;
+  const recordsBefore = (await store.listRequests()).length;
 
   // Without the header there is no subject, and no implicit fallback to the
   // Application's own id — otherwise a caller that forgot it would have its
@@ -175,12 +222,23 @@ Static credential: HTTP ${direct.status}`);
     body: JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "hi" }] }),
   });
   log(`  no end-user →  HTTP ${noSubject.status} (refused)`);
+  check("no-end-user-refused",
+    noSubject.status === 401 && supplierBox.requests.length === callsBefore && (await store.listRequests()).length === recordsBefore,
+    `HTTP ${noSubject.status}, ${supplierBox.requests.length - callsBefore} supplier call(s), ${(await store.listRequests()).length - recordsBefore} new record(s)`);
+
+  log("");
+  for (const c of results) log(`  ${c.ok ? "PASS" : "FAIL"}  ${c.name}: ${c.detail}`);
+  const passed = results.filter((c) => c.ok).length;
+  log(`\n  ${passed}/${results.length} passed`);
 
   await exchange.close();
   await supplierBox.close();
   // Local providers install a global undici dispatcher whose keep-alive sockets
   // hold the event loop open; everything above has already resolved.
-  process.exit(0);
+  process.exit(passed === results.length ? 0 : 1);
 }
 
-void main();
+main().catch((err: unknown) => {
+  console.error(err);
+  process.exit(1);
+});
