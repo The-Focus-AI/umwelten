@@ -5,7 +5,7 @@ status: folded
 tests: A ui:// view calls app-only tools on its MCP server through the host without a model turn, while the model changes the same state from chat.
 needs: [tool-calling]
 run: pnpm tsx examples/14-two-way-mcp-app/server.ts --port 7710
-smoke: pnpm run demo:mcp-skills
+smoke: pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts
 deck: https://artifacts.thefocus.ai/a/ooNhZe16stg
 ---
 
@@ -46,4 +46,12 @@ Then open http://localhost:7700 and say "Show me the lights in the house". `myce
 
 State lives in memory; restart the server to reset the lights.
 
-The last part of the [Lab 04 deck](https://artifacts.thefocus.ai/a/ooNhZe16stg) ([source](../13-ui-views-from-tools/presentation.html)) walks through this example.
+## Smoke
+
+```sh
+pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts
+```
+
+Runs offline with no API keys. It starts this server, the `_chat` agent and chat page on free ports, connects the server as `home`, and drives both directions. The view path goes through the host's `POST /api/apps/tools/call`. The model path is a real chat turn with a scripted pi-ai faux model that calls `set_light {room: "kitchen", on: false}`. It prints one `PASS`/`FAIL` line per check (tool visibility, the model's tool set, view get/set without a transcript entry, "all" off, refusals, the round trip, the `ui://` split, and the panel's protocol strings) and exits 1 if any check fails.
+
+The last part of the tools-ui deck ([published](https://artifacts.thefocus.ai/a/ooNhZe16stg), [source](../13-ui-views-from-tools/presentation.html)) walks through this example.
