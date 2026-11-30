@@ -174,7 +174,9 @@ describe("judgment contract", () => {
   });
 });
 
-describe("native Jev routes", () => {
+describe("native Jev through Mycel", () => {
+  const mycel = { apiKey: "test", endUser: "test-user" };
+
   it("routes Mycel with subject and ledger request ID without treating upstream expense as the charge", async () => {
     const transport = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json(
@@ -214,36 +216,34 @@ describe("native Jev routes", () => {
     );
   });
 
-  it.each([
-    [
-      "openrouter",
-      "https://openrouter.ai/api/alpha/decisions",
-      "typesafe/jev-1.13",
-    ],
-    ["typesafe", "https://api.typesafe.ai/v1/systemone", "jev-1.13.0"],
-  ] as const)(
-    "uses %s's decision endpoint, preserving raw metadata",
-    async (provider, endpoint, model) => {
-      const raw = {
-        model,
-        id: "request-123",
-        answers: answers(),
-        usage: { input_tokens: 476, output_tokens: 70, cost: 0.000019992 },
-      };
-      const transport = vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(Response.json(raw));
-      const signal = new AbortController().signal;
-      const result = await createJevBackend({
-        provider,
-        apiKey: "test-key",
-        fetch: transport,
-      }).judge(request, { signal });
+  it("defaults to the Mycel decisions endpoint and Jev model, sending wire questions", async () => {
+    const raw = {
+      model: "typesafe/jev-1.13",
+      id: "request-123",
+      answers: answers(),
+      usage: { input_tokens: 476, output_tokens: 70, cost: 0.000019992 },
+    };
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json(raw));
+    const signal = new AbortController().signal;
+    vi.stubEnv("MYCEL_URL", undefined);
+    vi.stubEnv("MYCEL_API_KEY", "env-key");
+    vi.stubEnv("MYCEL_END_USER", "env-user");
+    try {
+      const result = await createJevBackend({ fetch: transport }).judge(
+        request,
+        { signal },
+      );
       const [url, init] = transport.mock.calls[0];
-      expect(url).toBe(endpoint);
+      expect(url).toBe("https://mycel.thefocus.ai/v1/decisions");
       expect(init?.signal).toBe(signal);
+      expect(init?.headers).toMatchObject({
+        Authorization: "Bearer env-key",
+        "x-mycel-end-user": "env-user",
+      });
       expect(JSON.parse(init?.body as string)).toEqual({
-        model,
+        model: "typesafe/jev-1.13",
         state: request.state,
         questions: {
           refund: { type: "noul", instructions: "Refund requested?" },
@@ -259,17 +259,17 @@ describe("native Jev routes", () => {
           },
         },
       });
-      expect(result.metadata.cost).toEqual({
-        usd: 0.000019992,
-        source: "provider-reported",
-      });
+      expect(result.metadata.provider).toBe("mycel");
+      expect(result.metadata.requestId).toBe("request-123");
       expect(result.metadata.usage?.total).toBe(546);
       expect(result.raw).toEqual(raw);
-      expect(JSON.stringify(result)).not.toContain("test-key");
-    },
-  );
+      expect(JSON.stringify(result)).not.toContain("env-key");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
-  it("leaves unknown usage/cost unknown and prices free output correctly when rates are supplied", async () => {
+  it("leaves cost unknown with or without upstream usage", async () => {
     const transport = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -282,18 +282,14 @@ describe("native Jev routes", () => {
           usage: { input_tokens: 1000, output_tokens: 50 },
         }),
       );
-    const backend = createJevBackend({
-      provider: "typesafe",
-      apiKey: "test",
-      fetch: transport,
-      costs: { promptTokens: 0.042, completionTokens: 0 },
-    });
+    const backend = createJevBackend({ ...mycel, fetch: transport });
     const missing = await backend.judge(request);
     expect(missing.metadata.usage).toBeUndefined();
     expect(missing.metadata.cost).toBeUndefined();
-    const priced = await backend.judge(request);
-    expect(priced.metadata.cost?.usd).toBeCloseTo(0.000042);
-    expect(priced.metadata.model).toBe("jev-version");
+    const withUsage = await backend.judge(request);
+    expect(withUsage.metadata.usage?.total).toBe(1050);
+    expect(withUsage.metadata.cost).toBeUndefined();
+    expect(withUsage.metadata.model).toBe("jev-version");
   });
 
   it("retains invalid response evidence rather than treating it as a prediction", async () => {
@@ -303,8 +299,7 @@ describe("native Jev routes", () => {
       .mockResolvedValue(Response.json(raw));
     await expect(
       createJevBackend({
-        provider: "openrouter",
-        apiKey: "test",
+        ...mycel,
         fetch: transport,
       }).judge(request),
     ).rejects.toMatchObject({
@@ -321,8 +316,7 @@ describe("native Jev routes", () => {
         .mockResolvedValue(new Response("sensitive gateway body", { status }));
       await expect(
         createJevBackend({
-          provider: "openrouter",
-          apiKey: "test",
+          ...mycel,
           fetch: transport,
         }).judge(request),
       ).rejects.toThrow(`Decisions HTTP ${status}`);
@@ -334,8 +328,7 @@ describe("native Jev routes", () => {
     const transport = vi.fn<typeof fetch>();
     await expect(
       createJevBackend({
-        provider: "typesafe",
-        apiKey: "test",
+        ...mycel,
         fetch: transport,
       }).judge(request, { signal: AbortSignal.abort() }),
     ).rejects.toThrow();

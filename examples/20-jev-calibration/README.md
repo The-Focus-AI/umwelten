@@ -18,29 +18,25 @@ change agents, Mycel, or the existing generation/evaluation contracts.
 
 ## Access
 
-**No separate TypeSafe account is required when using OpenRouter.** A funded
-OpenRouter key can call `typesafe/jev-1.13` through
-`https://openrouter.ai/api/alpha/decisions`. This is an **alpha Decisions API**,
-not `/chat/completions`; ordinary chat clients and the regular chat model
-catalog are not authoritative for availability. Set `OPENROUTER_API_KEY` in
-your environment or a gitignored `.env`, never in source or a command argument.
+Every call goes through Mycel (decision D-28): no OpenRouter, TypeSafe or other
+vendor key is used. Set an existing Application credential in `MYCEL_API_KEY`
+and a stable `MYCEL_END_USER` (sent as `X-Mycel-End-User`) in your environment
+or a gitignored `.env`, never in source or a command argument. `MYCEL_URL` is
+optional and defaults to `https://mycel.thefocus.ai`. No database access, new
+account creation, or exchange deployment is needed.
 
-Direct TypeSafe access is also implemented: obtain a key from
-<https://console.typesafe.ai/keys>, set `TYPESAFE_API_KEY`, and select
-`--backend typesafe`. It uses `jev-1.13.0` at `/v1/systemone`.
+Native Jev (`typesafe/jev-1.13`, the default `--backend mycel`) uses Mycel's
+`POST /v1/decisions`. This is a **Decisions API**, not `/chat/completions`;
+ordinary chat clients and the chat model catalog are not authoritative for
+availability. The generative baseline (`--backend llm --provider mycel`) uses
+Mycel chat; Mycel must actually support the selected model's structured-output
+request, and a listing alone does not prove this capability.
 
-Mycel supplies **native Jev Decisions and generative baselines**. Set
-`MYCEL_URL=https://mycel.thefocus.ai`, an existing Application credential in
-`MYCEL_API_KEY`, and an appropriate stable `MYCEL_END_USER`. No database access,
-new account creation, or exchange deployment is needed when those are already
-available. Mycel must actually support the selected model's structured-output
-request; a listing alone does not prove this capability.
-
-Use `--backend mycel` for native Jev. Its response usage/cost comes from
-OpenRouter, not Mycel billing: the adapter stores `upstreamCostUsd` separately
-and leaves `metadata.cost` unknown. Reconcile the saved Mycel `requestId` with
-the Exchange ledger for actual charges. Never price upstream token counts as
-though they were Mycel's independently metered units.
+The decision response's usage/cost is the upstream supplier's, not Mycel
+billing: the adapter stores `upstreamCostUsd` separately and leaves
+`metadata.cost` unknown. Reconcile the saved Mycel `requestId` with the Exchange
+ledger for actual charges. Never price upstream token counts as though they
+were Mycel's independently metered units.
 
 Sources checked September 19, 2026:
 - <https://openrouter.ai/typesafe/jev-1.13>
@@ -54,30 +50,26 @@ Sources checked September 19, 2026:
 # Offline: validate all 60 synthetic cases; preview three selected calls.
 pnpm exec tsx examples/20-jev-calibration/run.ts
 
-# Paid: three calls, one of each judgment kind. Start here, not with a full run.
-pnpm exec tsx examples/20-jev-calibration/run.ts --live --out output/jev/openrouter-smoke
-
-# Native Jev through the deployed Mycel Exchange.
-pnpm exec tsx examples/20-jev-calibration/run.ts --backend mycel --live --out output/jev/mycel-jev
+# Paid: native Jev through Mycel, three calls, one of each judgment kind.
+# Start here, not with a full run.
+pnpm exec tsx examples/20-jev-calibration/run.ts --live --limit 3 --out output/jev/mycel-jev
 
 # Extend the same smoke cache to the 60-case development pilot.
-pnpm exec tsx examples/20-jev-calibration/run.ts --backend mycel --live --limit 60 --out output/jev/mycel-jev
+pnpm exec tsx examples/20-jev-calibration/run.ts --live --limit 60 --out output/jev/mycel-jev
 
 # Reverse only choice options; unchanged binary/ordinal cases reuse the cache.
-pnpm exec tsx examples/20-jev-calibration/run.ts --backend mycel --live --limit 60 --reverse-options --out output/jev/mycel-jev
+pnpm exec tsx examples/20-jev-calibration/run.ts --live --limit 60 --reverse-options --out output/jev/mycel-jev
 
 # Rebuild the same summary without any model calls (credentials not required).
-pnpm exec tsx examples/20-jev-calibration/run.ts --replay --out output/jev/openrouter-smoke
+pnpm exec tsx examples/20-jev-calibration/run.ts --replay --out output/jev/mycel-jev
 
-# Direct TypeSafe, if desired.
-pnpm exec tsx examples/20-jev-calibration/run.ts --backend typesafe --live --out output/jev/typesafe-smoke
-
-# Generative baseline: provider/model names use the existing Umwelten runtime.
+# Generative baseline through Mycel chat (--provider mycel is required).
 pnpm exec tsx examples/20-jev-calibration/run.ts --backend llm --provider mycel \
   --model deepseek/deepseek-v4.1-flash --live --out output/jev/mycel-smoke
 
-# Full development pilot, only after smoke results and spending are reviewed.
-pnpm exec tsx examples/20-jev-calibration/run.ts --live --limit 60 --out output/jev/openrouter-pilot
+# Full baseline pilot, only after smoke results and spending are reviewed.
+pnpm exec tsx examples/20-jev-calibration/run.ts --backend llm --provider mycel \
+  --model deepseek/deepseek-v4.1-flash --live --limit 60 --out output/jev/mycel-baseline
 ```
 
 `--reverse-options` reverses choice option insertion order; it deliberately does
@@ -92,9 +84,9 @@ directory for a deliberate repeat. Native Jev uses one attempt per call; the
 LLM baseline retains the existing runtime/SDK retry behavior. Cancellation is
 forwarded, and each call has a 120-second abort deadline. An interrupted process
 may have spent money without saving its last response. Do not treat the cache as
-a billing ledger. Unknown costs remain unknown; OpenRouter's reported Jev cost
-is preserved, whereas direct TypeSafe without caller-supplied rates has no cost
-estimate. No output-token cap is added.
+a billing ledger. Unknown costs remain unknown; the upstream Jev cost reported
+through Mycel is preserved as `upstreamCostUsd`, never as the charge. No
+output-token cap is added.
 
 ## What this establishes (and does not)
 
