@@ -10,6 +10,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, contentText } from "@earendil-works/pi-ai";
 import {
@@ -26,8 +27,14 @@ import {
   type Storage,
 } from "@earendil-works/pi-durable";
 import {
+  CURRENT_SQLITE_SCHEMA_VERSION,
+  SqliteStorage,
+  type SqliteDatabase,
+  type SqliteExecutor,
+} from "@earendil-works/pi-durable/storage/sqlite";
+import {
   openNodeSqliteDatabase,
-  openNodeSqliteStorage,
+  type NodeSqliteDatabase,
 } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type {
   NormalizedMessage,
@@ -49,8 +56,26 @@ export interface PiDurableAdapterOptions {
   sqliteFiles?: string[];
 }
 
+/**
+ * Open a store on a read-only connection that creates no files. A WAL store needs `-wal` and `-shm` files even to be
+ * read, so a plain read-only open would create them (or fail in a read-only directory). With no `-wal` file no writer
+ * has the store open and every commit is in the main file, so it is opened `immutable`: no sidecars, no locks. With a
+ * `-wal` file a writer may be live, so the existing sidecars are used to see its commits.
+ */
+async function openReadOnlyDatabase(file: string): Promise<NodeSqliteDatabase> {
+  let path = file;
+  try {
+    await stat(`${file}-wal`);
+  } catch {
+    const uri = pathToFileURL(resolve(file));
+    uri.searchParams.set("immutable", "1");
+    path = uri.href;
+  }
+  return openNodeSqliteDatabase(path, { mode: "read-only" });
+}
+
 async function isPiDurableSqliteFile(file: string): Promise<boolean> {
-  const db = await openNodeSqliteDatabase(file, { mode: "read-only" });
+  const db = await openReadOnlyDatabase(file);
   try {
     const row = await db.get<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'durable_schema'",
@@ -61,6 +86,68 @@ async function isPiDurableSqliteFile(file: string): Promise<boolean> {
   } finally {
     await db.close().catch(() => undefined);
   }
+}
+
+/** A store whose schema version this pi-durable cannot read without migrating it. */
+class PiDurableSchemaVersionError extends Error {
+  constructor(file: string, version: number | undefined) {
+    super(
+      `Skipping pi-durable store ${file}: schema version ${version ?? "unknown"} differs from ` +
+        `supported version ${CURRENT_SQLITE_SCHEMA_VERSION}; it is not migrated because sessions only read it. ` +
+        `Open it once with the pi-durable host that owns it to migrate it.`,
+    );
+    this.name = "PiDurableSchemaVersionError";
+  }
+}
+
+/**
+ * The bookkeeping row `SqliteStorage.open` inserts on every open (`applySqliteMigrations`). Once the store is at the
+ * current schema version the row exists and the insert is a no-op, but a read-only connection still refuses it.
+ */
+const SCHEMA_ROW_INSERT = "INSERT OR IGNORE INTO durable_schema ";
+
+function skipSchemaRowInsert(executor: SqliteExecutor): SqliteExecutor {
+  return {
+    exec: (sql) => executor.exec(sql),
+    run: async (sql, ...params) => {
+      if (sql.startsWith(SCHEMA_ROW_INSERT)) return;
+      await executor.run(sql, ...params);
+    },
+    runCounted: (sql, ...params) => executor.runCounted(sql, ...params),
+    get: (sql, ...params) => executor.get(sql, ...params),
+    all: (sql, ...params) => executor.all(sql, ...params),
+  };
+}
+
+/**
+ * Open a pi-durable SQLite store without writing to it. `openNodeSqliteStorage` would open it read-write and migrate
+ * an older schema in place, and pi-durable 1.6.0 has no read-only `SqliteStorage` open: its migration step writes even
+ * at the current version. So the file is opened on a read-only connection, a store at another schema version is
+ * refused, and the one no-op bookkeeping insert is skipped. Any other write fails on the read-only connection.
+ */
+async function openPiDurableStorageReadOnly(file: string): Promise<Storage> {
+  const db = await openReadOnlyDatabase(file);
+  let version: number | undefined;
+  try {
+    const row = await db.get<{ version: number }>(
+      "SELECT version FROM durable_schema WHERE singleton = 1",
+    );
+    version = row?.version;
+  } catch (error) {
+    await db.close().catch(() => undefined);
+    throw error;
+  }
+  if (version !== CURRENT_SQLITE_SCHEMA_VERSION) {
+    await db.close().catch(() => undefined);
+    throw new PiDurableSchemaVersionError(file, version);
+  }
+  const readOnly: SqliteDatabase = {
+    ...skipSchemaRowInsert(db),
+    transaction: (callback) =>
+      db.transaction((transaction) => callback(skipSchemaRowInsert(transaction))),
+    close: () => db.close(),
+  };
+  return SqliteStorage.open(readOnly);
 }
 
 function encodeSessionId(sqliteFile: string, conversationId: number): string {
@@ -355,14 +442,15 @@ export class PiDurableSessionAdapter implements SessionAdapter {
     for (const file of files) {
       try {
         if (!(await isPiDurableSqliteFile(file))) continue;
-        const storage = await openNodeSqliteStorage(file);
+        const storage = await openPiDurableStorageReadOnly(file);
         const sessions = await readPiDurableStorageConversations(storage, file);
         for (const s of sessions) {
           const { messages: _omit, ...entry } = s;
           entries.push(entry);
         }
-      } catch {
-        // Not a readable pi-durable SQLite database; skip cleanly
+      } catch (error) {
+        if (error instanceof PiDurableSchemaVersionError) console.warn(error.message);
+        // Otherwise not a readable pi-durable SQLite database; skip cleanly
       }
     }
 
@@ -393,7 +481,7 @@ export class PiDurableSessionAdapter implements SessionAdapter {
     if (!decoded) return null;
     try {
       if (!(await isPiDurableSqliteFile(decoded.sqliteFile))) return null;
-      const storage = await openNodeSqliteStorage(decoded.sqliteFile);
+      const storage = await openPiDurableStorageReadOnly(decoded.sqliteFile);
       const sessions = await readPiDurableStorageConversations(
         storage,
         decoded.sqliteFile,
@@ -403,7 +491,8 @@ export class PiDurableSessionAdapter implements SessionAdapter {
           (s) => s.sourceData?.conversationId === decoded.conversationId,
         ) ?? null
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof PiDurableSchemaVersionError) console.warn(error.message);
       return null;
     }
   }
