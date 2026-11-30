@@ -17,3 +17,5 @@ Try "Which invoices count as Overdue A/R?", "Who owes us the most?" and "Why isn
 - `run.ts`: starts the agent behind the existing chat client `examples/mcp-skills-chat/chat-ui.ts`, or runs the smoke test.
 
 Walkthrough and findings: [the lab guide](../labs/04-adaptive-dev-result-ui.md).
+
+[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/ooNhZe16stg)) is a 8-slide deck in the style of [Lab 01's deck](../lab-01-pi-durable/presentation.html), covering the tool bridge, how the ontology picks a view, and the two-way [home lights](../home-lights-mcp/README.md) panel. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.

@@ -52,6 +52,8 @@ MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/lab-04-ontology-ui/ru
 
 ## 5. What We Learned
 
+**Deck:** [The Model Gets a Summary, the User Gets the Facts — Lab 04](https://artifacts.thefocus.ai/a/ooNhZe16stg) (unlisted link). The source is [`examples/lab-04-ontology-ui/presentation.html`](../lab-04-ontology-ui/presentation.html). Its last part covers the two-way [home lights](../home-lights-mcp/README.md) example.
+
 - **The model sees about 45 tokens; the user sees about 3,100.** Each `query_ontology` result is a 41–48 token summary for the model and a 2,500–3,100 token HTML view for the user. Live on Mycel, GLM-5.3-Flash picked the right query for all three questions and answered from the summary alone.
 - **The ontology can pick the view.** Three rules on the result's shape (single focus → graph, grouping relation → grouped, key + money → table) chose a sensible default every time. The model only picks the query.
 - **Plain tools can return views.** `DurableHabitat.open({ tools })` used to JSON-stringify a whole tool result into the model's context. Its bridge now splits `withUIResources(...)` results: the `ui://` view goes to `details.uiResources` and `ConversationUIResourcesDoc`, and the model gets only the rest. `query_ontology` is an ordinary `@umwelten/pi` `tool()`.

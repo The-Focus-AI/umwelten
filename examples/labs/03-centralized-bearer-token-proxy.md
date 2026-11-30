@@ -2,6 +2,7 @@
 
 - **Goal:** Build a centralized loopback credential-injecting proxy for external REST APIs and MCP servers so `DurableHabitat` or `pi` agents hold **zero upstream API keys or bearer tokens** — only a scoped proxy token identifying the caller.
 - **Modes:** Offline mock upstreams (default, no external keys required) and real upstream APIs via `.env` / Vault lookup (`--live`).
+- **Deck:** [Agents With Zero API Keys — Lab 03](https://artifacts.thefocus.ai/a/XJNcgvJ0dEo) (unlisted link), source [`examples/lab-03-bearer-proxy/presentation.html`](../lab-03-bearer-proxy/presentation.html). Findings and caveats are in the [prototype README](../lab-03-bearer-proxy/README.md#caveats).
 - **Repo Anchors:** [`packages/protocols/src/mcp-serve/server.ts`](../../packages/protocols/src/mcp-serve/server.ts), [`packages/protocols/src/mcp/client/remote.ts`](../../packages/protocols/src/mcp/client/remote.ts), [`packages/habitat/src/durable/durable-habitat.ts`](../../packages/habitat/src/durable/durable-habitat.ts).
 
 ---

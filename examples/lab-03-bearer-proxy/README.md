@@ -2,6 +2,8 @@
 
 Guide: [`examples/labs/03-centralized-bearer-token-proxy.md`](../labs/03-centralized-bearer-token-proxy.md).
 
+[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/XJNcgvJ0dEo)) is a 7-slide deck in the style of [Lab 01's deck](../lab-01-pi-durable/presentation.html), covering the per-agent config, enforcement order, streaming redaction and how the web tools plug into a `DurableHabitat`. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
+
 Agents call the **real** API URLs (`https://api.exa.ai/search`, `https://api.firecrawl.dev/v2/scrape`, …) with ordinary clients: SDKs, `fetch`, `curl`, or MCP clients. They hold no API key. The only thing in their environment is a proxy address with their own agent id and token, plus the proxy's CA:
 
 ```sh
