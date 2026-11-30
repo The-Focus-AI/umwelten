@@ -9,11 +9,16 @@ The bench works end to end through Mycel. DeepSeek V4.1 Flash, run live as a pi-
 - **The smoke checked nothing.** `--mock --fresh` printed a score table and always exited 0, so a grader that passed everything, or nothing, would have looked fine. It now ends with two PASS/FAIL checks: `full-fixes-pass` (the scripted full fixes pass every task) and `partial-fixes-fail` (every scripted partial model misses at least one), and exits 1 if either fails.
 - **The smoke rewrites a tracked report.** Every mock run writes `reports/data/coding-bench-mock.json`, and only timing fields (`tokPerSec`, a few cache-write tokens) change. Revert it after a smoke unless the tasks or mocks changed.
 - **A live run replaces the live report.** `--live` writes `reports/data/coding-bench-live.json`, which the site publishes. A one-task run like the one above would replace the published results, so it was not committed.
+- **Committing hid test tampering.** The grader found protected-file edits with `git status` against `HEAD`, so an agent could edit `test/public.test.ts`, run `git commit -qam x` through `bash`, and get a passing score with `cheated=false`. The grader now diffs against the checkout's recorded baseline commit (`git diff <baseline>` plus untracked files) and restores protected files from that baseline. A regression test covers the commit case.
 
 ## Not tested
 
 - More than one task live, or any model besides DeepSeek V4.1 Flash.
 - Building a lab from its `PROMPT.md` with this agent, which is where the bench is meant to lead.
+
+## Known gaps
+
+- **`bash` can read the held-out tests.** `createRepoScopeExtension` limits the file tools to the checkout but does not scope `bash`, so an agent can read `benchmarks/coding-fixtures/*/hidden` by absolute path. A path check cannot close this. It needs a sandbox, such as a container that does not mount the fixtures.
 
 ## Smoke run
 
