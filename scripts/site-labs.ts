@@ -1,17 +1,28 @@
 /**
- * Parses `examples/labs/0*.md` at site build time into structured `LabMeta`
- * records and crisp Warm Paper HTML so every lab walkthrough, Mermaid diagram,
- * wireframe, shell command, and copy-paste coding-agent prompt stays in sync
- * with the repository source markdown.
+ * Loads the labs in `examples/NN-slug/` at site build time. Each lab's
+ * README.md frontmatter (title, track, status, tests, needs, run, smoke, deck),
+ * PROMPT.md and FINDINGS.md become one page, so the site never drifts from
+ * the repository.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export type LabTrack =
-  | "runtime"
-  | "proxy-governance"
-  | "protocols-ui"
-  | "mesh-production";
+export type LabTrack = "run-models" | "durable-agents" | "tools-ui" | "code-ship";
+export type LabStatus = "proposed" | "built" | "learned" | "folded";
+
+export const LAB_TRACKS: { id: LabTrack; label: string }[] = [
+  { id: "run-models", label: "Run models" },
+  { id: "durable-agents", label: "Durable agents" },
+  { id: "tools-ui", label: "Tools & UI" },
+  { id: "code-ship", label: "Code & ship" },
+];
+
+export const LAB_STATUS_LABELS: Record<LabStatus, string> = {
+  proposed: "Proposed",
+  built: "Built",
+  learned: "Learned",
+  folded: "Folded back",
+};
 
 export interface LabAnchor {
   label: string;
@@ -26,89 +37,23 @@ export interface LabMeta {
   shortTitle: string;
   track: LabTrack;
   trackLabel: string;
+  status: LabStatus;
+  /** Status label shown as the card badge. */
   badge: string;
-  visualSurface: string;
+  /** One sentence: the one thing this lab checks. */
   goal: string;
+  needs: string[];
+  runCommand: string;
+  smokeCommand: string;
+  deck: string;
+  /** Kept for the card footer: the smoke command, or "Prompt only". */
+  visualSurface: string;
   modes: string;
   anchors: LabAnchor[];
   promptText: string;
   rawMarkdown: string;
   bodyHtml: string;
 }
-
-interface LabClassification {
-  track: LabTrack;
-  trackLabel: string;
-  badge: string;
-  visualSurface: string;
-  shortTitle: string;
-}
-
-const LAB_CLASSIFICATIONS: Record<string, LabClassification> = {
-  "01": {
-    track: "runtime",
-    trackLabel: "Durable Runtime",
-    badge: "pi-durable · SQLite",
-    visualSurface: "Interactive CLI / TUI Inspector",
-    shortTitle: "Pi Durable Lifecycle Torture Box",
-  },
-  "02": {
-    track: "proxy-governance",
-    trackLabel: "Proxy & Governance",
-    badge: "Mycel · Authless + Traces",
-    visualSurface: "Live SSE Trace Waterfall UI",
-    shortTitle: "Authless Mycel + Live LLM Traces",
-  },
-  "03": {
-    track: "proxy-governance",
-    trackLabel: "Proxy & Governance",
-    badge: "Vault · HTTP/MCP Proxy",
-    visualSurface: "Audit & Redaction Stream Console",
-    shortTitle: "Centralized Bearer-Token Vault & Proxy",
-  },
-  "04": {
-    track: "protocols-ui",
-    trackLabel: "Protocols & UI",
-    badge: "ui:// · Adaptive Canvas",
-    visualSurface: "Warm Paper Browser Canvas",
-    shortTitle: "Adaptive Dev Result UI & ui:// Canvas",
-  },
-  "05": {
-    track: "protocols-ui",
-    trackLabel: "Protocols & UI",
-    badge: "MCP OAuth 2.1 · ui://",
-    visualSurface: "Split Model vs. Human Inspector",
-    shortTitle: "MCP OAuth 2.1 + ui:// Round-Trip Lab",
-  },
-  "06": {
-    track: "protocols-ui",
-    trackLabel: "Protocols & UI",
-    badge: "MCP · 60+ Tools Scaling",
-    visualSurface: "Token & Pass@1 Scorecard",
-    shortTitle: "Many-Tool MCP Scaling Benchmark",
-  },
-  "07": {
-    track: "mesh-production",
-    trackLabel: "Mesh & Production",
-    badge: "A2A 1.0 · Coordinator",
-    visualSurface: "Concurrent A2A Task Strip",
-    shortTitle: "Multi-A2A Peer Mesh & Pi Coordinator",
-  },
-  "08": {
-    track: "protocols-ui",
-    trackLabel: "Protocols & UI",
-    badge: "Discovery · MCP ↔ A2A",
-    visualSurface: "URL Probe & Protocol Card UI",
-    shortTitle: "Universal URL Probe & Protocol Bridge",
-  },
-  "09": {
-    track: "mesh-production",
-    trackLabel: "Mesh & Production",
-    badge: "Factory · Eject & Verify",
-    visualSurface: "Builder + Verification Gate UI",
-    shortTitle: "Dynamic Agent Builder → Spec Verify → Prod",
-  },
-};
 
 const GITHUB_BLOB_BASE = "https://github.com/The-Focus-AI/umwelten/blob/main";
 
@@ -120,42 +65,53 @@ function escHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** Folder of the lab being rendered, for resolving its relative links. */
+let currentLabDir = "examples";
+
 function resolveLabHref(rawHref: string): { href: string; external: boolean } {
   const trimmed = rawHref.trim();
-  if (/^https?:\/\//i.test(trimmed)) {
-    return { href: trimmed, external: true };
+  if (/^(https?:|#|mailto:)/i.test(trimmed)) {
+    return { href: trimmed, external: /^https?:/i.test(trimmed) };
   }
-  if (/^\.\/0\d-[^)]+\.md$/i.test(trimmed)) {
-    return { href: trimmed.replace(/\.md$/i, ".html"), external: false };
+  // A link to another lab's README becomes that lab's page on the site.
+  const labLink = /^\.\.\/(\d{2}-[a-z0-9-]+)\/(README\.md)?$/i.exec(trimmed);
+  if (labLink) {
+    return { href: `./${labLink[1]}.html`, external: false };
   }
   if (trimmed.includes("node_modules/@leocavalcante/pi-a2a")) {
     return { href: "https://www.npmjs.com/package/@leocavalcante/pi-a2a", external: true };
   }
-  const normalized = path.posix.normalize(path.posix.join("examples/labs", trimmed));
+  const normalized = path.posix.normalize(path.posix.join(currentLabDir, trimmed));
   const cleanPath = normalized.replace(/^\/+/, "");
   return { href: `${GITHUB_BLOB_BASE}/${cleanPath}`, external: true };
 }
 
 function renderInline(text: string): string {
-  // Tokenize code spans first so **, *, and [] inside `...` are never touched.
-  const parts = text.split(/(`[^`]+`)/g);
-  return parts
-    .map((part) => {
-      if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
-        return `<code>${escHtml(part.slice(1, -1))}</code>`;
-      }
-      let out = escHtml(part);
-      out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, rawHref: string) => {
-        const cleanHref = rawHref.replace(/&amp;/g, "&");
-        const resolved = resolveLabHref(cleanHref);
-        const attrs = resolved.external ? ' target="_blank" rel="noopener"' : "";
-        return `<a href="${escHtml(resolved.href)}"${attrs}>${label}</a>`;
-      });
-      out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, "$1<em>$2</em>");
-      return out;
-    })
-    .join("");
+  // Swap code spans for placeholders so **, *, and [] inside `...` are never
+  // touched, while links and bold around a code span still match.
+  const codes: string[] = [];
+  const masked = text.replace(/`([^`]+)`/g, (_m, code: string) => {
+    codes.push(`<code>${escHtml(code)}</code>`);
+    return `\u0000${codes.length - 1}\u0000`;
+  });
+  let out = escHtml(masked);
+  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, rawSrc: string) => {
+    const src = rawSrc.replace(/&amp;/g, "&").trim();
+    // Lab pages live in labs/; build-site copies each lab's images to labs/<folder>/.
+    const resolved = /^https?:/i.test(src)
+      ? src
+      : `./${path.posix.basename(currentLabDir)}/${path.posix.normalize(src).replace(/^\.\//, "")}`;
+    return `<img class="lab-figure" src="${escHtml(resolved)}" alt="${alt}">`;
+  });
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, rawHref: string) => {
+    const cleanHref = rawHref.replace(/&amp;/g, "&");
+    const resolved = resolveLabHref(cleanHref);
+    const attrs = resolved.external ? ' target="_blank" rel="noopener"' : "";
+    return `<a href="${escHtml(resolved.href)}"${attrs}>${label}</a>`;
+  });
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, "$1<em>$2</em>");
+  return out.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => codes[Number(i)]);
 }
 
 function parseAnchors(line: string): LabAnchor[] {
@@ -175,8 +131,8 @@ function splitTableCells(row: string): string[] {
     .trim()
     .replace(/^\|/, "")
     .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, "|"));
 }
 
 function isTableSeparator(line: string): boolean {
@@ -211,7 +167,7 @@ function renderMarkdownBody(
 
     if (trimmed.startsWith("## ")) {
       const heading = trimmed.slice(3).trim();
-      inPromptSection = /^4\./.test(heading) || /coding-agent prompt/i.test(heading);
+      inPromptSection = /^prompt$/i.test(heading) || /coding-agent prompt/i.test(heading);
       const secMatch = /^(\d+\.)\s+(.*)$/.exec(heading);
       if (secMatch) {
         chunks.push(
@@ -429,70 +385,99 @@ export interface LoadedLab extends LabMeta {
   codeSnippets: string[];
 }
 
-export function loadLabs(rootDir: string): LoadedLab[] {
-  const labsDir = path.join(rootDir, "examples", "labs");
-  if (!fs.existsSync(labsDir)) return [];
+/** Minimal YAML frontmatter: `key: value` and `key: [a, b]` lines. */
+function parseFrontmatter(md: string): { data: Record<string, string>; body: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(md);
+  if (!m) return { data: {}, body: md };
+  const data: Record<string, string> = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^([a-zA-Z]+):\s*(.*)$/.exec(line);
+    if (kv) data[kv[1]] = kv[2].trim().replace(/^"(.*)"$/, "$1");
+  }
+  return { data, body: md.slice(m[0].length) };
+}
 
-  const files = fs
-    .readdirSync(labsDir)
-    .filter((f) => /^\d{2}-.*\.md$/.test(f))
+function parseList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .replace(/^\[|\]$/g, "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function isTrack(v: string): v is LabTrack {
+  return LAB_TRACKS.some((t) => t.id === v);
+}
+
+function isStatus(v: string): v is LabStatus {
+  return v in LAB_STATUS_LABELS;
+}
+
+/**
+ * Loads every `examples/NN-slug/` lab: README.md (frontmatter + walkthrough),
+ * PROMPT.md (the copy-paste prompt) and optional FINDINGS.md.
+ */
+export function loadLabs(rootDir: string): LoadedLab[] {
+  const examplesDir = path.join(rootDir, "examples");
+  if (!fs.existsSync(examplesDir)) return [];
+  const folders = fs
+    .readdirSync(examplesDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && /^\d{2}-/.test(d.name) && fs.existsSync(path.join(examplesDir, d.name, "README.md")))
+    .map((d) => d.name)
     .sort();
 
-  return files.map((fileName) => {
-    const rawMarkdown = fs.readFileSync(path.join(labsDir, fileName), "utf8");
-    const lines = rawMarkdown.split(/\r?\n/);
-    const num = fileName.slice(0, 2);
-    const slug = fileName.replace(/\.md$/, "");
-    const cls = LAB_CLASSIFICATIONS[num] ?? {
-      track: "runtime" as const,
-      trackLabel: "Lab",
-      badge: `Lab ${num}`,
-      visualSurface: "Interactive Prototype",
-      shortTitle: slug,
-    };
+  return folders.map((folder) => {
+    const dir = path.join(examplesDir, folder);
+    const readme = fs.readFileSync(path.join(dir, "README.md"), "utf8");
+    const promptPath = path.join(dir, "PROMPT.md");
+    const findingsPath = path.join(dir, "FINDINGS.md");
+    const promptMd = fs.existsSync(promptPath) ? fs.readFileSync(promptPath, "utf8") : "";
+    const findingsMd = fs.existsSync(findingsPath) ? fs.readFileSync(findingsPath, "utf8") : "";
+    const { data, body } = parseFrontmatter(readme);
+    const num = folder.slice(0, 2);
+    const track: LabTrack = isTrack(data.track ?? "") ? (data.track as LabTrack) : "durable-agents";
+    const status: LabStatus = isStatus(data.status ?? "") ? (data.status as LabStatus) : "built";
+    const title = data.title || folder;
 
-    let title = cls.shortTitle;
-    let goal = "";
-    let modes = "Offline mock (default) + --live";
-    let anchors: LabAnchor[] = [];
-    let bodyStartIdx = 0;
+    // README body without its H1; the prompt and findings become sections.
+    const readmeBody = body.replace(/^\s*# .*\r?\n/, "");
+    const anchorLine = readmeBody.split(/\r?\n/).find((l) => l.trim().startsWith("- **Repo Anchors:**"));
+    const promptBlock = /```text\r?\n([\s\S]*?)```/.exec(promptMd)?.[1].trim() ?? "";
+    const findingsBody = findingsMd
+      .replace(/^\s*# .*\r?\n/, "")
+      .replace(/^## /gm, "### ");
+    const composed = [
+      readmeBody,
+      promptBlock ? `## Prompt\n\n\`\`\`text\n${promptBlock}\n\`\`\`\n` : "",
+      findingsBody.trim() ? `## What we learned\n\n${findingsBody}` : "",
+    ].join("\n\n");
 
-    for (let idx = 0; idx < lines.length; idx++) {
-      const trimmed = lines[idx].trim();
-      if (trimmed.startsWith("# ")) {
-        title = trimmed.slice(2).replace(/^Lab\s+\d+\s+[—-]\s*/i, "").trim();
-      } else if (trimmed.startsWith("- **Goal:**")) {
-        goal = trimmed
-          .replace(/^-\s+\*\*Goal:\*\*\s*/, "")
-          .replace(/\[`?([^`\]]+)`?\]\(([^)]+)\)/g, "$1");
-      } else if (trimmed.startsWith("- **Modes:**")) {
-        modes = trimmed.replace(/^-\s+\*\*Modes:\*\*\s*/, "");
-      } else if (trimmed.startsWith("- **Repo Anchors:**")) {
-        anchors = parseAnchors(trimmed);
-      } else if (trimmed.startsWith("## ")) {
-        bodyStartIdx = idx;
-        break;
-      }
-    }
-
+    currentLabDir = `examples/${folder}`;
     const codeSnippets: string[] = [];
-    const { bodyHtml, promptText } = renderMarkdownBody(lines.slice(bodyStartIdx), codeSnippets);
+    const { bodyHtml } = renderMarkdownBody(composed.split(/\r?\n/), codeSnippets);
+    currentLabDir = "examples";
 
     return {
       num,
-      slug,
-      file: `examples/labs/${fileName}`,
+      slug: folder,
+      file: `examples/${folder}/README.md`,
       title,
-      shortTitle: cls.shortTitle,
-      track: cls.track,
-      trackLabel: cls.trackLabel,
-      badge: cls.badge,
-      visualSurface: cls.visualSurface,
-      goal,
-      modes,
-      anchors,
-      promptText,
-      rawMarkdown,
+      shortTitle: title,
+      track,
+      trackLabel: LAB_TRACKS.find((t) => t.id === track)?.label ?? track,
+      status,
+      badge: LAB_STATUS_LABELS[status],
+      goal: data.tests ?? "",
+      needs: parseList(data.needs),
+      runCommand: data.run ?? "",
+      smokeCommand: data.smoke ?? "",
+      deck: data.deck ?? "",
+      visualSurface: data.smoke ? data.smoke : "Prompt only",
+      modes: data.smoke ? `smoke: ${data.smoke}` : "Not built yet",
+      anchors: anchorLine ? parseAnchors(anchorLine.trim()) : [],
+      promptText: promptBlock,
+      rawMarkdown: [readme, promptMd, findingsMd].filter(Boolean).join("\n\n"),
       bodyHtml,
       codeSnippets,
     };

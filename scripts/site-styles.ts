@@ -2415,4 +2415,13 @@ table.labs-table tr.tier-local td:first-child { border-left: 3px solid var(--loc
 @media (max-width: 680px) {
   .hw-spec-list { grid-template-columns: 1fr; }
 }
+
+/* Lab status chips and figures */
+.lab-status { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 6px; border: 1px solid var(--rule, rgba(26,26,26,0.2)); }
+.lab-status-proposed { color: rgba(26,26,26,0.55); border-style: dashed; }
+.lab-status-built { color: var(--signal); border-color: var(--signal); }
+.lab-status-learned { color: var(--green); border-color: var(--green); }
+.lab-status-folded { color: #fff; background: var(--green); border-color: var(--green); }
+.lab-track-group { margin-top: 1.5rem; }
+.lab-figure { max-width: 100%; height: auto; display: block; margin: 1rem 0; border: 1px solid rgba(26,26,26,0.2); background: #fff; }
 `;
