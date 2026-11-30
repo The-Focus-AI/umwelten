@@ -1,4 +1,15 @@
-# Home lights: a two-way MCP App
+---
+title: Two-way MCP App
+track: tools-ui
+status: folded
+tests: A ui:// view calls app-only tools on its MCP server through the host without a model turn, while the model changes the same state from chat.
+needs: [tool-calling]
+run: pnpm tsx examples/14-two-way-mcp-app/server.ts --port 7710
+smoke: pnpm run demo:mcp-skills
+deck: https://artifacts.thefocus.ai/a/ooNhZe16stg
+---
+
+# Two-way MCP App
 
 A small MCP server whose `ui://home-lights/panel` view is a light panel you can use from the chat in either direction:
 
@@ -25,14 +36,14 @@ The call goes through the agent rather than from the browser straight to the MCP
 ## Run it with the chat example
 
 ```sh
-pnpm tsx examples/home-lights-mcp/server.ts --port 7710
-pnpm tsx examples/mcp-skills-chat/agent.ts --port 7702 \
+pnpm tsx examples/14-two-way-mcp-app/server.ts --port 7710
+pnpm tsx examples/_chat/agent.ts --port 7702 \
   --model mycel:z-ai/glm-5.3-flash --connect home=http://127.0.0.1:7710/mcp
-pnpm tsx examples/mcp-skills-chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
+pnpm tsx examples/_chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
 ```
 
 Then open http://localhost:7700 and say "Show me the lights in the house". `mycel:` models need `MYCEL_URL` and `MYCEL_API_KEY`; any `provider:model` that `@umwelten/pi` resolves works.
 
 State lives in memory; restart the server to reset the lights.
 
-The last part of the [Lab 04 deck](https://artifacts.thefocus.ai/a/ooNhZe16stg) ([source](../lab-04-ontology-ui/presentation.html)) walks through this example.
+The last part of the [Lab 04 deck](https://artifacts.thefocus.ai/a/ooNhZe16stg) ([source](../13-ui-views-from-tools/presentation.html)) walks through this example.

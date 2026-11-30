@@ -2,18 +2,18 @@
  * Lab 04: an ontology agent whose answers come back as a summary for the model
  * and a `ui://` view for the user, behind the existing chat client.
  *
- *   pnpm exec tsx examples/lab-04-ontology-ui/run.ts                 # agent :7704 + chat UI :7740, offline demo model
- *   pnpm exec tsx examples/lab-04-ontology-ui/run.ts --smoke         # offline, asserts every step, exits 0/1
- *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/lab-04-ontology-ui/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
+ *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts                 # agent :7704 + chat UI :7740, offline demo model
+ *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke         # offline, asserts every step, exits 0/1
+ *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/13-ui-views-from-tools/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
  *
- * The chat client is `examples/mcp-skills-chat/chat-ui.ts`, unchanged: it serves
+ * The chat client is `examples/_chat/chat-ui.ts`, unchanged: it serves
  * a page and forwards `/api/*` to whichever agent it is pointed at.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { startChatUi } from "../mcp-skills-chat/chat-ui.js";
+import { startChatUi } from "../_chat/chat-ui.js";
 import { startAgent, type RunningAgent, type TranscriptMessage } from "./agent.js";
 import { classifyInvoices } from "./ontology.js";
 import { VIEW_SCRIPT } from "./views.js";

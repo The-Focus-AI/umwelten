@@ -7,4 +7,4 @@ Host-agnostic `DurableHabitat` and multi-Habitat `HabitatHost` built on `@earend
 - `ui://` MCP-UI resource publication (`createUiResourcesExtension`)
 - A2A 1.0 JSON-RPC + Agent Card serving (`@leocavalcante/pi-a2a/durable`)
 
-See [`examples/durable-habitat/host.ts`](../../examples/durable-habitat/host.ts).
+See [`examples/10-habitats-over-a2a/host.ts`](../../examples/10-habitats-over-a2a/host.ts).

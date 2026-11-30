@@ -217,7 +217,7 @@ function main() {
       title: "March 2026 48-Model × 4-Dimension Showdown (Archived Baseline)",
       sourceReport: "docs-archive/walkthroughs/model-showdown-results.md",
       runDate: "2026-03",
-      reproduceCommand: "pnpm tsx examples/model-showdown/generate-report.ts",
+      reproduceCommand: "pnpm tsx examples/_model-showdown/generate-report.ts",
       modelCount: showdown.length,
       totalCostUsd: 4.63,
       rows: showdown,

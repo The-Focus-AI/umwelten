@@ -12,7 +12,7 @@
  *   and `POST /api/apps/tools/call`, which runs an MCP App view's `tools/call`
  *   on the server that rendered the view.
  *
- *   pnpm tsx examples/mcp-skills-chat/agent.ts --port 7702 --bash --connect examples=http://127.0.0.1:7701/mcp
+ *   pnpm tsx examples/_chat/agent.ts --port 7702 --bash --connect examples=http://127.0.0.1:7701/mcp
  *
  * Without `--model provider:id` it runs a deterministic demo model (no keys).
  * `--model mycel:<id>` routes through the Mycel Exchange (MYCEL_URL, MYCEL_API_KEY).

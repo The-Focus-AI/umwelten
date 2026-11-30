@@ -1,5 +1,5 @@
 /**
- * The Acme FinOps ontology (the same "Overdue A/R" rule `examples/client-env`
+ * The Acme FinOps ontology (the same "Overdue A/R" rule `examples/_client-env`
  * mounts as GLOSSARY.md), a small example QuickBooks dataset, and the queries
  * the agent can run against it.
  *

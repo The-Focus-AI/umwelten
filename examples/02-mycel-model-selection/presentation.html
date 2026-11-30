@@ -559,7 +559,7 @@
   <main class="deck-viewport" id="deck">
 
     <!-- SLIDE: COVER -->
-    <section class="slide dark active" data-title="Cover: Pi Agent on Mycel" data-notes="Lab 02 is the LLM half of the agent: everything model-related comes from Mycel. The agent reads Mycel's catalog, picks the cheapest model that can do its task, runs a multi-turn tool conversation through @umwelten/pi, and measures how much of its prompt is read from cache on each request. Every number in this deck comes from a run of examples/lab-02-mycel-traces/run.ts.">
+    <section class="slide dark active" data-title="Cover: Pi Agent on Mycel" data-notes="Lab 02 is the LLM half of the agent: everything model-related comes from Mycel. The agent reads Mycel's catalog, picks the cheapest model that can do its task, runs a multi-turn tool conversation through @umwelten/pi, and measures how much of its prompt is read from cache on each request. Every number in this deck comes from a run of examples/02-mycel-model-selection/run.ts.">
       <div class="topbar">
         <span class="slide-kicker">Umwelten Labs · Lab 02 Walkthrough</span>
         <span class="slide-num">01 / 08</span>
@@ -592,7 +592,7 @@
         </div>
       </div>
       <div class="slide-footer">
-        <span>examples/lab-02-mycel-traces</span>
+        <span>examples/02-mycel-model-selection</span>
         <span>Press G for Grid · N for Notes · Arrow Keys to Navigate</span>
       </div>
     </section>
@@ -653,7 +653,7 @@
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-02-mycel-traces/run.ts · mock-mycel.ts</span>
+        <span>Ref: examples/02-mycel-model-selection/run.ts · mock-mycel.ts</span>
         <span>02 / 08</span>
       </div>
     </section>
@@ -695,7 +695,7 @@ default              0.15    0.5      chat,streaming,tool-calling  $0.00098     
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-02-mycel-traces/catalog.ts · packages/mycel/src/buyer/models.ts</span>
+        <span>Ref: examples/02-mycel-model-selection/catalog.ts · packages/mycel/src/buyer/models.ts</span>
         <span>03 / 08</span>
       </div>
     </section>
@@ -856,13 +856,13 @@ anthropic/...   0 · 0 · 0       0 · 5157 · 5157</pre>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: examples/lab-02-mycel-traces/run.ts · agentTools()</span>
+        <span>Ref: examples/02-mycel-model-selection/run.ts · agentTools()</span>
         <span>07 / 08</span>
       </div>
     </section>
 
     <!-- SLIDE: WHAT WE'VE LEARNED -->
-    <section class="slide dark" data-title="What We've Learned" data-notes="The full findings are section 5 of the Lab 02 guide in the repo: examples/labs/02-mycel-model-selection-and-caching.md.">
+    <section class="slide dark" data-title="What We've Learned" data-notes="The full findings are examples/02-mycel-model-selection/FINDINGS.md and examples/03-mycel-prompt-caching/FINDINGS.md.">
       <div class="topbar">
         <span class="slide-kicker accent-red">Findings</span>
         <span class="slide-num">08 / 08</span>
@@ -890,10 +890,10 @@ anthropic/...   0 · 0 · 0       0 · 5157 · 5157</pre>
             </ul>
           </div>
         </div>
-        <p class="copy">Read the findings: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/labs/02-mycel-model-selection-and-caching.md#5-what-we-learned" style="color: var(--paper);">examples/labs/02-mycel-model-selection-and-caching.md § 5 What We Learned</a></p>
+        <p class="copy">Read the findings: <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/02-mycel-model-selection/FINDINGS.md" style="color: var(--paper);">examples/02-mycel-model-selection/FINDINGS.md</a></p>
       </div>
       <div class="slide-footer">
-        <span>Umwelten Labs · examples/labs/02-mycel-model-selection-and-caching.md</span>
+        <span>Umwelten Labs · examples/02-mycel-model-selection</span>
         <span>08 / 08</span>
       </div>
     </section>

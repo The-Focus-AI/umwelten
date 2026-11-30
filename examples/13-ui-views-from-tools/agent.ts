@@ -10,11 +10,11 @@
  *
  * It has no web page. It speaks two interfaces:
  * - The host API (`/api/state`, `/api/chat`, `/api/chat/new`) that the existing
- *   chat client `examples/mcp-skills-chat/chat-ui.ts` forwards to, which renders
+ *   chat client `examples/_chat/chat-ui.ts` forwards to, which renders
  *   `ui://` tool results in a sandboxed iframe.
  * - A2A 1.0 (`/.well-known/agent-card.json`, `/a2a`) for other agents.
  *
- *   pnpm exec tsx examples/lab-04-ontology-ui/agent.ts --port 7704 [--model mycel:<id>] [--work-dir dir]
+ *   pnpm exec tsx examples/13-ui-views-from-tools/agent.ts --port 7704 [--model mycel:<id>] [--work-dir dir]
  */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";

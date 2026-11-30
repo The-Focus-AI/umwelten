@@ -2,4 +2,4 @@
 
 Multi-model benchmarking (`EvalSuite`), head-to-head Elo tournaments (`PairwiseRanker`), calibrated probability judgments (`Jev` / Brier / ECE), and multi-suite scorecards (`combine` + `Reporter`) running directly over `@earendil-works/pi-ai` (`models.stream()`).
 
-See [`examples/evals/`](../../examples/evals/), [`examples/jev/`](../../examples/jev/), and [`examples/model-showdown/`](../../examples/model-showdown/).
+See [`examples/19-coding-bench/`](../../examples/19-coding-bench/), [`examples/_model-watch/`](../../examples/_model-watch/), [`examples/20-jev-calibration/`](../../examples/20-jev-calibration/), and [`examples/_model-showdown/`](../../examples/_model-showdown/).

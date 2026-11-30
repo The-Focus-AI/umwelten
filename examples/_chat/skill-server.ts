@@ -8,7 +8,7 @@
  * Point `--skills` at any skills directory, e.g. The-Focus-AI/standards'
  * `skills/`, to serve those instead:
  *
- *   pnpm tsx examples/mcp-skills-chat/skill-server.ts --port 7701 --skills ./examples/mcp-skills-chat/skills
+ *   pnpm tsx examples/_chat/skill-server.ts --port 7701 --skills ./examples/_chat/skills
  */
 
 import { watch } from "node:fs";
