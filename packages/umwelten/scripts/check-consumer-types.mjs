@@ -31,6 +31,17 @@ const CONSUMER = `\
 import { createMcpServer, NeonStore } from "umwelten/mcp-serve";
 import type { McpServeConfig, McpServeStore, UpstreamOAuthProvider } from "umwelten/mcp-serve";
 import { loadSkills, RemoteMcpClient } from "umwelten";
+import {
+  buildHabitatUIResource,
+  ConversationUIResourcesDoc,
+  DurableHabitat,
+  extractUIResources,
+  parseModelSpecString,
+  tool,
+  withUIResources,
+  type HabitatUIResource,
+} from "umwelten";
+import { z } from "zod";
 
 const upstream: UpstreamOAuthProvider = {
   name: "github",
@@ -52,6 +63,19 @@ const client = new RemoteMcpClient({ serverUrl: "https://example.com/mcp", label
 await client.connect();
 const names: string[] = client.getToolNames();
 
+// The Lab 04 pattern: a tool returns a ui:// view alongside its summary.
+const view: HabitatUIResource = buildHabitatUIResource({ uri: "ui://lab/view", html: "<p>hi</p>" });
+const showView = tool({
+  description: "Show a view",
+  inputSchema: z.object({}),
+  execute: () => withUIResources({ summary: "one view" }, [view]),
+});
+const spec = parseModelSpecString("mycel:z-ai/glm-5.3-flash");
+const habitat: DurableHabitat = await DurableHabitat.open({ id: "lab", tools: { show_view: showView } });
+const surface = habitat.createA2ASurface({ endpointUrl: "http://127.0.0.1:1/a2a", uiResources: true });
+const views = await habitat.getUIResources();
+const viewUris: string[] = extractUIResources(withUIResources({}, [view])).map((r) => r.uri);
+
 // Each line below must fail to typecheck; under \`any\` they would not.
 // @ts-expect-error McpServeConfig.name is a string
 const badConfig: McpServeConfig = { ...config, name: 42 };
@@ -67,8 +91,12 @@ await loadSkills(42);
 new RemoteMcpClient({ serverUrl: 1 });
 // @ts-expect-error getToolNames returns string[]
 const badNames: number[] = client.getToolNames();
+// @ts-expect-error buildHabitatUIResource needs a uri
+buildHabitatUIResource({ html: "<p>hi</p>" });
+// @ts-expect-error parseModelSpecString returns a ModelSpec, whose provider is a string
+const badProvider: number = spec.provider;
 
-export { badConfig, badStore, badUpstream, badNames, names };
+export { badConfig, badStore, badUpstream, badNames, badProvider, names, surface, views, viewUris, ConversationUIResourcesDoc };
 `;
 
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
