@@ -5,7 +5,7 @@
  * ordinary clients (`fetch`, `RemoteMcpClient`, the web tools, a
  * `DurableHabitat`) and prints one JSON array of results on stdout.
  *
- *   node --import tsx examples/lab-03-bearer-proxy/agent.ts '<AgentOp[] as JSON>'
+ *   node --import tsx examples/05-zero-key-agents/agent.ts '<AgentOp[] as JSON>'
  */
 
 import { mkdtemp, rm } from "node:fs/promises";

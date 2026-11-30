@@ -1,14 +1,14 @@
 /**
  * Exa, Firecrawl and Parallel as per-agent API entries for the MITM proxy.
  * Each pins the real host, the auth header style the provider documents, the
- * env var conventionally holding its key, and the endpoints an agent needs.
+ * env var conventionally holding its key. Any path on the host works.
  *
- *   exa        api.exa.ai        x-api-key: <key>               POST /search, /contents
- *   firecrawl  api.firecrawl.dev  Authorization: Bearer <key>    POST /v2/search, /v2/scrape
- *   parallel   api.parallel.ai    x-api-key: <key>               POST /v1/search, /v1/extract
+ *   exa        api.exa.ai         x-api-key: <key>
+ *   firecrawl  api.firecrawl.dev  Authorization: Bearer <key>
+ *   parallel   api.parallel.ai    x-api-key: <key>
  */
 
-import type { AgentApi, ApiRule, SecretSource, UpstreamAuth } from "./proxy.js";
+import type { AgentApi, SecretSource, UpstreamAuth } from "./proxy.js";
 
 export type WebService = "exa" | "firecrawl" | "parallel";
 
@@ -18,7 +18,6 @@ export interface WebServiceSpec {
   host: string;
   envVar: string;
   auth: UpstreamAuth;
-  allow: ApiRule[];
 }
 
 export const WEB_SERVICES: Record<WebService, WebServiceSpec> = {
@@ -26,19 +25,16 @@ export const WEB_SERVICES: Record<WebService, WebServiceSpec> = {
     host: "api.exa.ai",
     envVar: "EXA_API_KEY",
     auth: { style: "header", header: "x-api-key" },
-    allow: [{ methods: ["POST"], paths: ["/search", "/contents"] }],
   },
   firecrawl: {
     host: "api.firecrawl.dev",
     envVar: "FIRECRAWL_API_KEY",
     auth: { style: "bearer" },
-    allow: [{ methods: ["POST"], paths: ["/v2/search", "/v2/scrape"] }],
   },
   parallel: {
     host: "api.parallel.ai",
     envVar: "PARALLEL_API_KEY",
     auth: { style: "header", header: "x-api-key" },
-    allow: [{ methods: ["POST"], paths: ["/v1/search", "/v1/extract"] }],
   },
 };
 
@@ -52,7 +48,7 @@ export function webApis(keys: Partial<Record<WebService, SecretSource>>): Record
     const key = keys[name];
     if (!key) continue;
     const spec = WEB_SERVICES[name];
-    out[spec.host] = { key, auth: spec.auth, allow: spec.allow };
+    out[spec.host] = { key, auth: spec.auth };
   }
   return out;
 }

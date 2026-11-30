@@ -1,8 +1,17 @@
-# Lab 03 — Centralized Bearer-Token Vault as an HTTPS MITM proxy
+---
+title: Agents hold no API keys
+track: run-models
+status: learned
+tests: Agents call real API URLs with no keys while a per-agent HTTPS proxy injects each agent's own key and redacts any key that comes back.
+needs: [tool-calling]
+run: pnpm exec tsx examples/05-zero-key-agents/run.ts --port 7453
+smoke: pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke
+deck: https://artifacts.thefocus.ai/a/XJNcgvJ0dEo
+---
 
-Guide: [`examples/labs/03-centralized-bearer-token-proxy.md`](../labs/03-centralized-bearer-token-proxy.md).
+# Agents hold no API keys
 
-[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/XJNcgvJ0dEo)) is a 7-slide deck in the style of [Lab 01's deck](../lab-01-pi-durable/presentation.html), covering the per-agent config, enforcement order, streaming redaction and how the web tools plug into a `DurableHabitat`. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
+[`presentation.html`](./presentation.html) ([published copy](https://artifacts.thefocus.ai/a/XJNcgvJ0dEo)) is a 7-slide deck in the style of [Lab 01's deck](../06-durable-crash-resume/presentation.html), covering the per-agent config, enforcement order, streaming redaction and how the web tools plug into a `DurableHabitat`. Open it in a browser and use the arrow keys, `N` for speaker notes, `G` for the slide grid.
 
 Agents call the **real** API URLs (`https://api.exa.ai/search`, `https://api.firecrawl.dev/v2/scrape`, …) with ordinary clients: SDKs, `fetch`, `curl`, or MCP clients. They hold no API key. The only thing in their environment is a proxy address with their own agent id and token, plus the proxy's CA:
 
@@ -26,9 +35,9 @@ For each request inside the tunnel, it:
 ## Run
 
 ```zsh
-pnpm exec tsx examples/lab-03-bearer-proxy/run.ts --smoke          # offline mocks, PASS table, exit 0/1
-pnpm exec tsx examples/lab-03-bearer-proxy/run.ts --port 7453      # interactive; prints agent env + curl lines, live audit
-pnpm exec tsx examples/lab-03-bearer-proxy/run.ts --smoke --live   # web APIs hit the real services (keys from proxy env)
+pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke          # offline mocks, PASS table, exit 0/1
+pnpm exec tsx examples/05-zero-key-agents/run.ts --port 7453      # interactive; prints agent env + curl lines, live audit
+pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke --live   # web APIs hit the real services (keys from proxy env)
 ```
 
 Each smoke check runs a separate agent process (`agent.ts`) whose environment is only `agentProxyEnv()` plus `PATH`/`HOME`. In offline mode, `upstreamOrigins` points the real hostnames at loopback mocks. The agent still sees `https://api.exa.ai` and a valid certificate. In `--port` mode, `SIGHUP` rotates the REST key in-process.
@@ -41,14 +50,13 @@ const proxy = await startMitmProxy({
     researcher: {
       token: "ag_researcher_9f",                       // proxy password for this agent
       apis: {
-        ...webApis({                                   // Exa/Firecrawl/Parallel with the right auth + rules
+        ...webApis({                                   // Exa/Firecrawl/Parallel with the right auth style
           exa: { env: "EXA_API_KEY_RESEARCHER" },      // this agent's own Exa key
           firecrawl: { env: "FIRECRAWL_API_KEY" },
         }),
         "api.github.com": {
           key: { env: "GITHUB_RO_TOKEN" },
           auth: { style: "bearer" },
-          allow: [{ methods: ["GET"], paths: ["/repos/**"] }],
         },
       },
     },
@@ -73,11 +81,10 @@ interface AgentConfig     { token: string; apis: Record<string /*host*/, AgentAp
 interface AgentApi {
   key: { value: string } | { env: string };      // env is read from the PROXY's environment
   auth: { style: "bearer" } | { style: "header"; header: string; prefix?: string };
-  allow: { methods: HttpMethod[]; paths?: string[] /* globs: * one segment, ** any depth */ }[];
 }
 
 // services.ts
-WEB_SERVICES                          // exa | firecrawl | parallel -> host, auth, envVar, allow
+WEB_SERVICES                          // exa | firecrawl | parallel -> host, auth, envVar
 webApis({ exa?, firecrawl?, parallel? }: SecretSource per service) -> Record<host, AgentApi>
 servicesWithEnvKeys(env?)
 
@@ -88,29 +95,25 @@ webSearch(opts, { query, numResults? }) -> { provider, query, results: { title, 
 webFetch(opts, { url, objective? })     -> { provider, url, title, content }
 ```
 
-| Service | Host | Auth injected | Allowed by `webApis` | Conventional env |
-|---|---|---|---|---|
-| exa | `api.exa.ai` | `x-api-key` | `POST /search`, `/contents` | `EXA_API_KEY` |
-| firecrawl | `api.firecrawl.dev` | `Authorization: Bearer` | `POST /v2/search`, `/v2/scrape` | `FIRECRAWL_API_KEY` |
-| parallel | `api.parallel.ai` | `x-api-key` | `POST /v1/search`, `/v1/extract` | `PARALLEL_API_KEY` |
+| Service | Host | Auth injected | Conventional env |
+|---|---|---|---|
+| exa | `api.exa.ai` | `x-api-key` | `EXA_API_KEY` |
+| firecrawl | `api.firecrawl.dev` | `Authorization: Bearer` | `FIRECRAWL_API_KEY` |
+| parallel | `api.parallel.ai` | `x-api-key` | `PARALLEL_API_KEY` |
 
 Each audit record is one JSON line with these fields: `timestamp, agentId, method, upstream (host), path, status, latencyMs, redactions, decision, reason?, keySource?, keyFingerprint? (sha256 prefix), traceId?, habitatId?`.
 
-## Enforcement order
+## What the proxy does
 
-1. **At `CONNECT`:**
-   - Missing or wrong `agentId:token` → **407**.
-   - A port other than 443, or a host not in the agent's `apis` → **403**.
-   - Plain-HTTP proxy requests → **403**.
-2. **Inside the tunnel, checked on the raw path before any normalization:**
-   - Dot segments (`..`, `.`, also percent-encoded), `%2f`, `%5c`, backslashes, NUL, or an absolute-form URL → **400**.
-3. **Rule checks:** a method or path not allowed by the host's rules → **403**. The upstream is never contacted.
-4. **Request headers:**
-   - Removed: `authorization`, `x-api-key`, `cookie`, and hop-by-hop headers.
-   - Passed through: everything else, including all `mcp-*` headers.
-   - Forced: `accept-encoding: identity`, so the redactor sees plaintext.
-   - Then the agent's key is injected.
-5. **Response:** streamed back with `set-cookie` and `www-authenticate` dropped and the remaining headers redacted. The body goes through the streaming redactor, which redacts every key loaded for any agent, including keys rotated out since.
+The proxy blocks nothing. The only thing it checks is who the agent is, so it knows whose keys to inject.
+
+1. **Authentication:** missing or wrong `agentId:token` → **407**. That is the only refusal.
+2. **Host with a key for this agent** (`CONNECT host:443`): the proxy terminates TLS, then for every request, whatever the method or path:
+   - Removes `authorization`, `x-api-key`, `cookie` and hop-by-hop headers, and passes everything else, including all `mcp-*` headers.
+   - Forces `accept-encoding: identity`, so the redactor sees plaintext.
+   - Injects the agent's key.
+   - Streams the response back with `set-cookie` and `www-authenticate` dropped and the rest redacted. The body goes through the streaming redactor, which masks every key loaded for any agent, including keys rotated out since.
+3. **Anything else** (other hosts, other ports, plain HTTP): passed through untouched as a plain tunnel or forward, with the agent's own headers. The audit records it as `passthrough`.
 
 ## Caveats
 
