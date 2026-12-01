@@ -45,6 +45,8 @@ export interface ModelEntry {
   /** Guarantees carried by *every* Offer for this Model, so a buyer can rely on them. */
   guarantees: string[];
   context_length?: number;
+  /** Most tokens one response can hold, on every Offer for this Model. */
+  max_completion_tokens?: number;
 }
 
 /** Micro-dollars per million tokens → dollars per million tokens. */
@@ -90,6 +92,9 @@ export function summarizeOffers(
 
       const contexts = group
         .map((o) => o.contextTokens)
+        .filter((c): c is number => c !== undefined);
+      const outputs = group
+        .map((o) => o.maxOutputTokens)
         .filter((c): c is number => c !== undefined);
 
       const operations = Object.keys(OPERATION_UNITS) as (keyof typeof OPERATION_UNITS)[];
@@ -148,6 +153,7 @@ export function summarizeOffers(
         guarantees: [...guarantees].sort(),
         // The smallest, so a buyer who fits within it fits on every Offer.
         context_length: contexts.length ? Math.min(...contexts) : undefined,
+        max_completion_tokens: outputs.length ? Math.min(...outputs) : undefined,
       };
     })
     .sort((a, b) => a.id.localeCompare(b.id));

@@ -130,12 +130,14 @@ describe("summarizeOffers", () => {
     expect(entries[0].guarantees).toEqual(["no-training"]);
   });
 
-  it("reports the smallest context, so a buyer who fits fits everywhere", () => {
+  it("reports the smallest context and output limit, so a buyer who fits fits everywhere", () => {
     const entries = summarizeOffers([
-      offer({ supplierId: "a", contextTokens: 131072 }),
-      offer({ supplierId: "b", contextTokens: 8192 }),
+      offer({ supplierId: "a", contextTokens: 131072, maxOutputTokens: 32768 }),
+      offer({ supplierId: "b", contextTokens: 8192, maxOutputTokens: 65536 }),
+      offer({ supplierId: "c", contextTokens: undefined }),
     ]);
     expect(entries[0].context_length).toBe(8192);
+    expect(entries[0].max_completion_tokens).toBe(32768);
   });
 
   it("omits disabled Offers", () => {
