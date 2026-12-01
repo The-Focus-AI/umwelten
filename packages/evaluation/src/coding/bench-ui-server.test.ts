@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CodingSessionEvent, CodingSessionRecord } from "@umwelten/evaluation";
-import { saveSingleRecordToCodingReport } from "../../../../examples/19-coding-bench/report-store.js";
-import { loadCodingFixtures } from "../../../../examples/19-coding-bench/tasks.js";
+import { saveSingleRecordToCodingReport } from "../../../../examples/_coding-bench/report-store.js";
+import { loadCodingFixtures } from "../../../../examples/19-coding-grader/tasks.js";
 import {
   createBenchUiServer,
   type BenchUiServerHandle,

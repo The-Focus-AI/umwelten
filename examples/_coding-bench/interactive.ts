@@ -37,9 +37,9 @@ import {
 import {
   createMockTargetMap,
   MOCK_CODING_MODELS,
-} from "./mock-solutions.js";
+} from "../19-coding-grader/mock-solutions.js";
 import { saveSingleRecordToCodingReport } from "./report-store.js";
-import { loadCodingFixtures } from "./tasks.js";
+import { loadCodingFixtures } from "../19-coding-grader/tasks.js";
 
 const EFFORT_OPTIONS: Array<ThinkingEffort | "default"> = [
   "default",

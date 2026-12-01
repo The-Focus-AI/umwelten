@@ -15,7 +15,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { GenerationTask, type HookApi } from "@earendil-works/pi-durable";
 import type { Context as ChordContext } from "@earendil-works/chord/context";
-import { loadCodingFixtures } from "../../../../examples/19-coding-bench/tasks.js";
+import { loadCodingFixtures } from "../../../../examples/19-coding-grader/tasks.js";
 import { createProviderPayloadExtension } from "./extensions.js";
 import { runCodingTaskSession } from "./runner.js";
 import { InteractiveCodingSession } from "./session.js";

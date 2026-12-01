@@ -8,7 +8,7 @@ import {
   type ThinkingEffort,
 } from "@umwelten/pi";
 import { inferModelWeights, isLocalProviderName } from "../_shared/model-matrix.js";
-import { loadCodingFixtures } from "./tasks.js";
+import { loadCodingFixtures } from "../19-coding-grader/tasks.js";
 
 export interface SavedCodingTaskResult {
   taskId: string;
