@@ -21,6 +21,7 @@ import {
   ToolResultEntry,
   Harness,
   MemoryStorage,
+  type AgentChange,
   type Conversation,
   type ConversationId,
   type EntryId,
@@ -316,6 +317,8 @@ export class DurableHabitat {
 
   /**
    * Fork a conversation at a specific committed `EntryId` (zero-copy SQLite fork).
+   * `tools` filters the fork's enabled tools (pi-durable `AgentChange.tools`):
+   * `[]` gives a fork whose model is offered no tools at all.
    */
   async fork(
     atEntryId: EntryId,
@@ -323,6 +326,7 @@ export class DurableHabitat {
       from?: Conversation;
       instructions?: string;
       model?: ModelRef;
+      tools?: AgentChange["tools"];
       ctx?: Context;
     },
   ): Promise<Conversation> {
@@ -339,6 +343,7 @@ export class DurableHabitat {
           ...(options?.instructions ?? this.defaultInstructions
             ? { instructions: options?.instructions ?? this.defaultInstructions }
             : {}),
+          ...(options?.tools ? { tools: options.tools } : {}),
         },
       },
       ctx,

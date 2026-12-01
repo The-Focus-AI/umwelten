@@ -40,6 +40,41 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     return models;
   }
 
+  it("forks with tools: [] so the fork's model is offered no tools while the parent keeps them", async () => {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    const offered: string[][] = [];
+    const record: Parameters<typeof faux.setResponses>[0][number] = (context) => {
+      faux.appendResponses([record]);
+      const tools = new Set<string>();
+      for (const m of context.messages) {
+        if (m.role !== "system") continue;
+        for (const t of m.toolsAdded ?? []) tools.add(t.name);
+        for (const t of m.toolsRemoved ?? []) tools.delete(t.name);
+      }
+      offered.push([...tools]);
+      return fauxAssistantMessage("ok");
+    };
+    faux.setResponses([record]);
+    const habitat = await DurableHabitat.open({
+      id: "tool-less-fork",
+      workDir: join(rootDir, "tool-less-fork"),
+      env: "local",
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+    });
+    try {
+      const first = await habitat.ask("Hello.");
+      const lens = await habitat.fork(first.answerEntryId!, { tools: [] });
+      await habitat.ask("What happened?", { conversation: lens });
+      await habitat.ask("And next?");
+      expect(offered[0]).toContain("write");
+      expect(offered[1]).toEqual([]);
+      expect(offered[2]).toContain("write");
+    } finally {
+      await habitat.close();
+    }
+  });
+
   it("persists turns to SQLite, recovers across reopen, and forks without mutating parent history", async () => {
     const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
     faux.setResponses([
