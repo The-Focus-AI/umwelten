@@ -57,7 +57,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [15 · MCP OAuth sign-in once, refresh after](./15-mcp-oauth-refresh/) | RemoteMcpClient signs in to an mcp-serve OAuth 2.1 server once, and after its access token expires keeps calling tools by refreshing, without a second sign-in. | Proposed |
 | [16 · Many MCP tools behind tool_search](./16-mcp-tool-search/) | With 60 bridged MCP tools deferred behind tool_search, each turn's prompt carries far fewer tokens than with all 60 offered, and the model still calls the right tools. | Proposed |
 | [17 · An A2A habitat as an MCP tool](./17-a2a-to-mcp-bridge/) | Through a thin A2A→MCP bridge, an MCP client calls an A2A habitat as one tool and gets its answer plus its ui:// view as an embedded resource, without holding the A2A token. | Proposed |
-| [18 · An agent operates its own ui:// app](./18-agent-operable-ui/) | Push, pull (app-registered tools) or click: which way lets an agent read and operate a ui:// app in the fewest calls, with destructive actions still gated on a person. | Proposed |
+| [18 · An agent operates its own ui:// app](./18-agent-operable-ui/) | For state that lives only inside a ui:// app, pull (calling tools the app registered) finishes a form task in fewer calls than clicking, while push alone can't finish it. | Proposed |
 
 ### Code & ship
 
