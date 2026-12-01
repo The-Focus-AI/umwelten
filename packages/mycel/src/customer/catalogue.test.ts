@@ -174,6 +174,14 @@ describe("admin catalogue", () => {
     route({
       "/chat/completions": chatPass,
       "/decisions": decisionsPass,
+      // OpenRouter's shape: the limits sit at the top and under top_provider.
+      "/models": () =>
+        Response.json({
+          data: [
+            { id: "other", context_length: 8192 },
+            { id: "mixed", context_length: 1_048_576, top_provider: { max_completion_tokens: 131_072 } },
+          ],
+        }),
     });
     const checked = await request("/check", checkBody("mixed"));
     expect(checked.status).toBe(200);
@@ -184,6 +192,8 @@ describe("admin catalogue", () => {
       "https://trusted.example/v1/audio/transcriptions",
       "https://trusted.example/v1/images/generations",
       "https://trusted.example/v1/videos/generations",
+      // Free: reads the model's token limits once the probes have passed.
+      "https://trusted.example/v1/models",
     ]);
     const [chatUrl, chatInit] = upstream.mock.calls[0];
     expect(chatUrl).toBe("https://trusted.example/v1/chat/completions");
@@ -220,6 +230,8 @@ describe("admin catalogue", () => {
       wholesalePromptPerMillion: 0,
       retailPromptPerMillion: 100_000,
       retailCompletionPerMillion: 400_000,
+      contextTokens: 1_048_576,
+      maxOutputTokens: 131_072,
     });
     expect(recorded?.operationPricing?.embeddings).toBeUndefined();
     expect(recorded?.operationPricing?.decisions).toMatchObject({
@@ -244,6 +256,7 @@ describe("admin catalogue", () => {
     const shrunk = await store.getOffer("vendor", "mixed");
     expect(shrunk?.capabilities).toEqual(["chat"]);
     expect(shrunk?.verifiedAt).toEqual(verifiedAt);
+    expect(shrunk).toMatchObject({ contextTokens: 1_048_576, maxOutputTokens: 131_072 });
     const again = await request("/save", {
       supplierId: "vendor",
       model: "mixed",
@@ -359,7 +372,7 @@ describe("admin catalogue", () => {
     });
     const checked = await request("/check", checkBody());
     expect(checked.status).toBe(200);
-    expect(upstream).toHaveBeenCalledTimes(6);
+    expect(upstream).toHaveBeenCalledTimes(7); // six probes, then /models
     const transcription = upstream.mock.calls.find(([url]) =>
       String(url).endsWith("/audio/transcriptions"),
     );
@@ -557,7 +570,7 @@ describe("admin catalogue", () => {
     });
     const response = await request("/check", checkBody("scoped"));
     expect(response.status).toBe(200);
-    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(upstream).toHaveBeenCalledTimes(3); // two probes, then /models
     expect((await store.getOffer("vendor", "scoped"))?.capabilities).toEqual(["chat"]);
     const body = await response.json();
     expect(body.findings.find((finding: { operation: string }) => finding.operation === "embeddings")).toMatchObject({
@@ -573,7 +586,7 @@ describe("admin catalogue", () => {
     });
     const response = await request("/check", checkBody("images"));
     expect(response.status).toBe(200);
-    expect(upstream).toHaveBeenCalledTimes(6);
+    expect(upstream).toHaveBeenCalledTimes(7); // six probes, then /models
     expect((await store.getOffer("vendor", "images"))?.capabilities).toEqual(["chat"]);
     const body = await response.json();
     expect(

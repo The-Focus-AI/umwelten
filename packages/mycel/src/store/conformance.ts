@@ -170,6 +170,11 @@ export function runExchangeStoreConformance(
         const found = await store.getOffer("office-spark", "speech/model");
         expect(found).toMatchObject({ adminManaged: true, enabled: false, capabilities: ["transcription"],
           verifiedAt, wholesalePromptPerMillion: 17, operationPricing: pricing.operationPricing });
+        expect(found?.contextTokens).toBeUndefined();
+        await store.saveAdminOffer("office-spark", { ...admin, capabilities: [...admin.capabilities],
+          contextTokens: 1_048_576, maxOutputTokens: 131_072 }, pricing, false, verifiedAt);
+        expect(await store.getOffer("office-spark", "speech/model"))
+          .toMatchObject({ contextTokens: 1_048_576, maxOutputTokens: 131_072 });
         expect((await store.listOffers()).map((o) => o.model)).toEqual(["speech/model"]);
         await store.setOfferEnabled("office-spark", "speech/model", true);
         await store.replaceOffers("office-spark", []);

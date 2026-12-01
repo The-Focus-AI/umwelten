@@ -105,6 +105,7 @@ export class NeonStore implements ExchangeStore {
       .sql`ALTER TABLE exchange_offer ADD COLUMN IF NOT EXISTS quantization TEXT`;
     await this.sql`ALTER TABLE exchange_offer ADD COLUMN IF NOT EXISTS admin_managed BOOLEAN NOT NULL DEFAULT false`;
     await this.sql`ALTER TABLE exchange_offer ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ`;
+    await this.sql`ALTER TABLE exchange_offer ADD COLUMN IF NOT EXISTS max_output_tokens INTEGER`;
 
     // Pricing is a separate table on purpose: it is operator-owned and must
     // outlive the Offer it applies to, so that a re-probe — or a Model that
@@ -816,14 +817,14 @@ export class NeonStore implements ExchangeStore {
       ...published.map((offer) => this.sql`
         INSERT INTO exchange_offer
           (supplier_id, model, capabilities, serving_mode, headroom, headroom_meta,
-           context_tokens, quantization, enabled)
+           context_tokens, max_output_tokens, quantization, enabled)
         VALUES (
           ${supplierId}, ${offer.model},
           ${JSON.stringify(offer.capabilities)}::jsonb,
           ${offer.servingMode},
           ${JSON.stringify(offer.headroom ?? [])}::jsonb,
           ${offer.headroomMeta ? JSON.stringify(offer.headroomMeta) : null}::jsonb,
-          ${offer.contextTokens ?? null},
+          ${offer.contextTokens ?? null}, ${offer.maxOutputTokens ?? null},
           ${offer.quantization ?? null}, true
         )
         ON CONFLICT (supplier_id, model) DO NOTHING
@@ -837,14 +838,17 @@ export class NeonStore implements ExchangeStore {
       this.sql`SELECT id FROM exchange_supplier WHERE id = ${supplierId} FOR UPDATE`,
       this.sql`
         INSERT INTO exchange_offer
-          (supplier_id, model, capabilities, serving_mode, enabled, admin_managed, verified_at, published_at)
+          (supplier_id, model, capabilities, serving_mode, enabled, admin_managed, verified_at, published_at,
+           context_tokens, max_output_tokens)
         VALUES (${supplierId}, ${offer.model}, ${JSON.stringify(offer.capabilities)}::jsonb,
-          ${offer.servingMode}, ${enabled}, true, ${verifiedAt.toISOString()}, ${verifiedAt.toISOString()})
+          ${offer.servingMode}, ${enabled}, true, ${verifiedAt.toISOString()}, ${verifiedAt.toISOString()},
+          ${offer.contextTokens ?? null}, ${offer.maxOutputTokens ?? null})
         ON CONFLICT (supplier_id, model) DO UPDATE SET
           capabilities = EXCLUDED.capabilities, serving_mode = EXCLUDED.serving_mode,
           enabled = EXCLUDED.enabled, admin_managed = true,
           verified_at = EXCLUDED.verified_at, published_at = EXCLUDED.published_at,
-          headroom = '[]'::jsonb, headroom_meta = NULL, context_tokens = NULL, quantization = NULL
+          headroom = '[]'::jsonb, headroom_meta = NULL, quantization = NULL,
+          context_tokens = EXCLUDED.context_tokens, max_output_tokens = EXCLUDED.max_output_tokens
       `,
       this.sql`
         INSERT INTO exchange_offer_pricing
@@ -1070,6 +1074,10 @@ function toOffer(row: Row): Offer {
     headroomMeta: (row.headroom_meta as HeadroomMeta | null) ?? undefined,
     contextTokens:
       row.context_tokens === null ? undefined : Number(row.context_tokens),
+    maxOutputTokens:
+      row.max_output_tokens === null || row.max_output_tokens === undefined
+        ? undefined
+        : Number(row.max_output_tokens),
     quantization:
       row.quantization === null ? undefined : String(row.quantization),
     wholesalePromptPerMillion: money(

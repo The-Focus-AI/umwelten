@@ -231,6 +231,8 @@ export interface Offer {
   headroomMeta?: HeadroomMeta;
   /** Context length this Offer actually accepts, when the Supplier probed it. */
   contextTokens?: number;
+  /** Most tokens one response can hold, when the Supplier's catalogue says. */
+  maxOutputTokens?: number;
   /**
    * The quantization behind this Offer. Only a managed Offer can say — an
    * adapted one is reselling a configuration its Supplier does not control
@@ -267,6 +269,7 @@ export interface PublishedOffer {
   headroom?: HeadroomSample[];
   headroomMeta?: HeadroomMeta;
   contextTokens?: number;
+  maxOutputTokens?: number;
   quantization?: string;
 }
 

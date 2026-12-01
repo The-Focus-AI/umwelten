@@ -6,6 +6,7 @@ import {
   type Offer,
   type OfferPricing,
   type OperationName,
+  type PublishedOffer,
   type Supplier,
 } from "../types.js";
 import type { ExchangeStore } from "../store/types.js";
@@ -423,6 +424,63 @@ export function createCatalogue(
     if (!found) throw new CatalogueError(404, "supplier_not_found");
     return found;
   }
+  /** The vendor's own `/models` entries, unvalidated. Throws when unreachable. */
+  async function upstreamModels(
+    s: Supplier,
+  ): Promise<Array<Record<string, unknown> | null | undefined>> {
+    const credential = s.upstreamCredentialEnv
+      ? readCredential(s.upstreamCredentialEnv)
+      : undefined;
+    const response = await (options.fetch ?? fetch)(
+      `${s.baseUrl.replace(/\/$/, "")}/models`,
+      {
+        headers: credential ? { authorization: `Bearer ${credential}` } : {},
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok || !response.body) throw new Error();
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 10_000_000) throw new Error();
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    const payload = JSON.parse(Buffer.concat(chunks).toString());
+    if (!Array.isArray(payload?.data)) throw new Error();
+    return payload.data;
+  }
+  /**
+   * A model's token limits as its vendor publishes them: OpenRouter's
+   * `context_length` and `top_provider.max_completion_tokens`, Groq's
+   * `context_window` and `max_completion_tokens`. Empty when the vendor
+   * lists neither or its catalogue is unreachable; the probe already passed.
+   */
+  async function upstreamLimits(
+    s: Supplier,
+    model: string,
+  ): Promise<Pick<PublishedOffer, "contextTokens" | "maxOutputTokens">> {
+    const entry = (await upstreamModels(s).catch(() => [])).find(
+      (item) => item?.id === model,
+    );
+    const tokens = (...values: unknown[]) =>
+      values.find((v): v is number => Number.isInteger(v) && (v as number) > 0);
+    const top = (entry?.top_provider ?? {}) as Record<string, unknown>;
+    const contextTokens = tokens(entry?.context_length, entry?.context_window, top.context_length);
+    const maxOutputTokens = tokens(top.max_completion_tokens, entry?.max_completion_tokens);
+    return {
+      ...(contextTokens ? { contextTokens } : {}),
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    };
+  }
   const api = {
     async models(id: unknown) {
       const s = await supplier(id);
@@ -430,36 +488,8 @@ export function createCatalogue(
         throw new CatalogueError(409, "agent_catalogue_not_supported");
       if (!ready(s)) throw new CatalogueError(409, "credential_not_configured");
       try {
-        const credential = s.upstreamCredentialEnv
-          ? readCredential(s.upstreamCredentialEnv)
-          : undefined;
-        const response = await (options.fetch ?? fetch)(
-          `${s.baseUrl.replace(/\/$/, "")}/models`,
-          {
-            headers: credential ? { authorization: `Bearer ${credential}` } : {},
-            redirect: "error",
-            signal: AbortSignal.timeout(15_000),
-          },
-        );
-        if (!response.ok || !response.body) throw new Error();
-        const reader = response.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let size = 0;
-        try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            size += value.length;
-            if (size > 10_000_000) throw new Error();
-            chunks.push(value);
-          }
-        } finally {
-          await reader.cancel();
-        }
-        const payload = JSON.parse(Buffer.concat(chunks).toString());
-        if (!Array.isArray(payload?.data)) throw new Error();
         const models = new Map<string, { id: string; name: string }>();
-        for (const item of payload.data) {
+        for (const item of await upstreamModels(s)) {
           if (!item || typeof item.id !== "string" || !item.id.trim() || item.id.length > 200)
             continue;
           models.set(item.id, {
@@ -597,6 +627,7 @@ export function createCatalogue(
           model,
           capabilities: settlement.capabilities,
           servingMode: "adapted",
+          ...(await upstreamLimits(s, model)),
         },
         pricingForRecord(existing, settlement.capabilities),
         enabledForRecord(existing, settlement.capabilities),
@@ -659,7 +690,13 @@ export function createCatalogue(
       );
       await store.saveAdminOffer(
         s.id,
-        { model, capabilities: operations, servingMode: "adapted" },
+        {
+          model,
+          capabilities: operations,
+          servingMode: "adapted",
+          contextTokens: offer.contextTokens,
+          maxOutputTokens: offer.maxOutputTokens,
+        },
         { ...pricing, operationPricing } as OfferPricing,
         body.enabled,
         offer.verifiedAt,
