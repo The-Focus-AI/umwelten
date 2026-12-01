@@ -16,6 +16,7 @@ import { Command } from "commander";
 import { NeonStore } from "./store/neon-store.js";
 import { MemoryStore } from "./store/memory-store.js";
 import { Operator } from "./operator.js";
+import { fetchVendorModels, vendorLimits, type VendorModelEntry } from "./vendor-models.js";
 import { DEFAULT_PORT, createExchangeServer } from "./server.js";
 import { Balances, applicationOwner, clientOwner } from "./metering/balances.js";
 import type { ExchangeStore } from "./store/types.js";
@@ -503,16 +504,27 @@ withDatabase(offers.command("sync <supplierId>"))
         throw new MycelCliError(`"${opts.context}" is not a number of tokens.`);
       }
 
+      // A vendor publishes its own token limits; read them on each republish,
+      // keeping the last ones seen if its catalogue is briefly unreachable.
+      // An operator's --context still wins on a managed Offer.
+      let vendorEntries: VendorModelEntry[] = [];
       const publish = async () => {
+        if (supplier.kind === "vendor") {
+          vendorEntries = await fetchVendorModels(supplier).catch(() => vendorEntries);
+        }
         await operator.publishOffersFor(
           supplierId,
-          models.map((model) => ({
-            model,
-            capabilities,
-            servingMode,
-            contextTokens,
-            quantization: opts.quantization,
-          })),
+          models.map((model) => {
+            const limits = vendorLimits(vendorEntries, model);
+            return {
+              model,
+              capabilities,
+              servingMode,
+              contextTokens: contextTokens ?? limits.contextTokens,
+              maxOutputTokens: limits.maxOutputTokens,
+              quantization: opts.quantization,
+            };
+          }),
         );
       };
 

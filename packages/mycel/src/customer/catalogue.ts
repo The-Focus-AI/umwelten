@@ -6,12 +6,12 @@ import {
   type Offer,
   type OfferPricing,
   type OperationName,
-  type PublishedOffer,
   type Supplier,
 } from "../types.js";
 import type { ExchangeStore } from "../store/types.js";
 import { supplierRequestUrl, type SupplierPath } from "../buyer/transport.js";
 import { decisionsUsage } from "../buyer/decisions.js";
+import { fetchVendorModels, vendorLimits } from "../vendor-models.js";
 
 // These bindings are code-owned. An admin cannot pair an arbitrary URL with
 // a server environment variable, or read a credential through the API.
@@ -424,63 +424,10 @@ export function createCatalogue(
     if (!found) throw new CatalogueError(404, "supplier_not_found");
     return found;
   }
-  /** The vendor's own `/models` entries, unvalidated. Throws when unreachable. */
-  async function upstreamModels(
-    s: Supplier,
-  ): Promise<Array<Record<string, unknown> | null | undefined>> {
-    const credential = s.upstreamCredentialEnv
-      ? readCredential(s.upstreamCredentialEnv)
-      : undefined;
-    const response = await (options.fetch ?? fetch)(
-      `${s.baseUrl.replace(/\/$/, "")}/models`,
-      {
-        headers: credential ? { authorization: `Bearer ${credential}` } : {},
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      },
-    );
-    if (!response.ok || !response.body) throw new Error();
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.length;
-        if (size > 10_000_000) throw new Error();
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
-    }
-    const payload = JSON.parse(Buffer.concat(chunks).toString());
-    if (!Array.isArray(payload?.data)) throw new Error();
-    return payload.data;
-  }
-  /**
-   * A model's token limits as its vendor publishes them: OpenRouter's
-   * `context_length` and `top_provider.max_completion_tokens`, Groq's
-   * `context_window` and `max_completion_tokens`. Empty when the vendor
-   * lists neither or its catalogue is unreachable; the probe already passed.
-   */
-  async function upstreamLimits(
-    s: Supplier,
-    model: string,
-  ): Promise<Pick<PublishedOffer, "contextTokens" | "maxOutputTokens">> {
-    const entry = (await upstreamModels(s).catch(() => [])).find(
-      (item) => item?.id === model,
-    );
-    const tokens = (...values: unknown[]) =>
-      values.find((v): v is number => Number.isInteger(v) && (v as number) > 0);
-    const top = (entry?.top_provider ?? {}) as Record<string, unknown>;
-    const contextTokens = tokens(entry?.context_length, entry?.context_window, top.context_length);
-    const maxOutputTokens = tokens(top.max_completion_tokens, entry?.max_completion_tokens);
-    return {
-      ...(contextTokens ? { contextTokens } : {}),
-      ...(maxOutputTokens ? { maxOutputTokens } : {}),
-    };
-  }
+  const vendorOptions = { fetch: options.fetch, readCredential };
+  /** The vendor's limits for a model that just passed its probes; empty if unreachable. */
+  const upstreamLimits = async (s: Supplier, model: string) =>
+    vendorLimits(await fetchVendorModels(s, vendorOptions).catch(() => []), model);
   const api = {
     async models(id: unknown) {
       const s = await supplier(id);
@@ -489,7 +436,7 @@ export function createCatalogue(
       if (!ready(s)) throw new CatalogueError(409, "credential_not_configured");
       try {
         const models = new Map<string, { id: string; name: string }>();
-        for (const item of await upstreamModels(s)) {
+        for (const item of await fetchVendorModels(s, vendorOptions)) {
           if (!item || typeof item.id !== "string" || !item.id.trim() || item.id.length > 200)
             continue;
           models.set(item.id, {
