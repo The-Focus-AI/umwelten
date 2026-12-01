@@ -3,7 +3,7 @@ kind: spec
 id: explorations-and-reflection
 title: Cross-Harness Explorations, Session Search, Beats, and Knowledge Promotion
 layer: orchestration
-version: 4
+version: 5
 ---
 
 ## Intent
@@ -26,8 +26,8 @@ Ingest persisted conversations across Pi (`~/.pi` JSONL v3 trees), Pi Durable (`
 
 ## Verification
 
-1. **Sessions & Pi Extension Suite**: Run `pnpm exec vitest run packages/sessions/ packages/pi/src/extension.test.ts` and `pnpm tsx examples/12-pi-session-search/demo.ts`.
+1. **Sessions & Pi Extension Suite**: Run `pnpm exec vitest run packages/sessions/ packages/pi/src/extension.test.ts` and `pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --smoke` (root and fork as two Explorations from a read-only store).
 
 ## Open Callouts
 
-- **[ripgrep-session-search]** covers Claude Code only: `searchSessions` scans `*.jsonl` under `~/.claude/projects`, so `@umwelten/pi`'s `umwelten_session_search` (whose description promises pi, pi-durable and Cursor) cannot find pi-durable SQLite conversations or pi JSONL sessions (Lab 12).
+- **[ripgrep-session-search]** covers Claude Code only: `searchSessions` scans `*.jsonl` under `~/.claude/projects`, so `@umwelten/pi`'s `umwelten_session_search` (whose description promises pi, pi-durable and Cursor) cannot find pi-durable SQLite conversations or pi JSONL sessions (Lab 12 used to show this; search and promotion now wait for their own labs).

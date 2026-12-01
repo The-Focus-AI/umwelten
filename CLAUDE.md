@@ -47,7 +47,7 @@ pnpm lint                                             # ESLint across packages a
 pnpm -r build                                         # Build packages/mycel/dist and packages/umwelten/dist
 
 # Labs (examples/NN-slug/; each README's frontmatter has its smoke command)
-pnpm tsx examples/12-pi-session-search/demo.ts                # @umwelten/pi + PiDurableSessionAdapter Explorations
+pnpm tsx examples/12-durable-store-as-explorations/run.ts      # pi-durable store -> Explorations, read-only
 pnpm tsx examples/10-habitats-over-a2a/host.ts             # HabitatHost + A2A 1.0 JSON-RPC over SQLite
 pnpm tsx examples/20-jev-calibration/run.ts                          # Calibrated judgment dry-run (--live for API calls)
 pnpm tsx examples/04-mycel-exchange/run.ts                    # Full Exchange + Supplier metering E2E

@@ -45,7 +45,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [09 · Mounted repos stay read-only](./09-repo-guards/) | createRepoScopeExtension lets a Habitat read a Mounted directory but blocks writes to it, leaving its checksum unchanged. | Learned |
 | [10 · Serve habitats over A2A](./10-habitats-over-a2a/) | One HabitatHost lazily opens per-habitat SQLite files on request and serves each one as an A2A 1.0 agent. | Built |
 | [11 · Pi coordinates several A2A agents](./11-a2a-coordinator/) | The pi CLI discovers, authenticates to and drives two remote A2A habitats through pi-a2a. | Built |
-| [12 · Session search inside pi](./12-pi-session-search/) | @umwelten/pi finds a pi-durable conversation alongside other harnesses' sessions and promotes a rule into FACTS.md. | Built |
+| [12 · A pi-durable store as Explorations](./12-durable-store-as-explorations/) | Projecting a directory turns a pi-durable habitat.sqlite into one Exploration per conversation, forks included, without writing to the store. | Learned |
 
 ### Tools & UI
 
