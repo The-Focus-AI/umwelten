@@ -140,12 +140,10 @@ examples/dialogue-web/transcripts/
 !/.agents/resume
 !/.agents/skills/
 /.agents/skills/*
-!/.agents/skills/spec-extract/
-!/.agents/skills/spec-extract/**
-!/.agents/skills/spec-refactor/
-!/.agents/skills/spec-refactor/**
-!/.agents/skills/verify-deploy/
-!/.agents/skills/verify-deploy/**
+!/.agents/skills/spec-distill/
+!/.agents/skills/spec-distill/**
+!/.agents/skills/spec-verify/
+!/.agents/skills/spec-verify/**
 
 # Local runtime habitats & stale docs build caches (never commit secrets or sessions)
 examples/twitter-habitat/

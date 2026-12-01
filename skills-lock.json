@@ -607,6 +607,20 @@
       "skillPath": "pstack/skills/show-me-your-work/SKILL.md",
       "computedHash": ""
     },
+    "spec-distill": {
+      "source": "The-Focus-AI/session-spec-verify",
+      "ref": "5aa3a69b5287f174ce18e1b0e2149ae6984d99af",
+      "sourceType": "github",
+      "skillPath": "skills/spec-distill/SKILL.md",
+      "computedHash": "a1f3e7efcc9e2ddbc75e06258011b1fd78016ec6d470a375ecbbef3ac85034dd"
+    },
+    "spec-verify": {
+      "source": "The-Focus-AI/session-spec-verify",
+      "ref": "5aa3a69b5287f174ce18e1b0e2149ae6984d99af",
+      "sourceType": "github",
+      "skillPath": "skills/spec-verify/SKILL.md",
+      "computedHash": "6e87a6363940f69780df8cf6cebfa5f95732f2b926d1d06b1ea6dbdfdd23cf73"
+    },
     "standardize-project": {
       "source": "The-Focus-AI/standards",
       "sourceType": "github",

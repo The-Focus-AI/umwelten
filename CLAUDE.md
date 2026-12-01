@@ -57,7 +57,7 @@ pnpm run demo:focus-skills                            # Focus skills server (app
 
 ## Specifications (`session-spec-verify`)
 
-Active specs live in [`docs/INDEX.md`](./docs/INDEX.md), [`docs/standards/`](./docs/standards/), [`docs/specs/`](./docs/specs/), [`docs/decisions.jsonl`](./docs/decisions.jsonl), and [`docs/runs/`](./docs/runs/) using the skills in `.agents/skills/{spec-extract,spec-refactor,verify-deploy}/`. Whenever behavior or architecture changes, update the matching spec pack and `docs/decisions.jsonl`, then run `pnpm run specs:check`.
+Active specs live in [`docs/INDEX.md`](./docs/INDEX.md), [`docs/standards/`](./docs/standards/), [`docs/specs/`](./docs/specs/), [`docs/decisions.jsonl`](./docs/decisions.jsonl), and [`docs/runs/`](./docs/runs/) using the skills in `.agents/skills/{spec-distill,spec-verify}/` (installed from The-Focus-AI/session-spec-verify with the skills CLI and pinned in `skills-lock.json`). Whenever behavior or architecture changes, update the matching spec pack and `docs/decisions.jsonl`, then run `pnpm run specs:check`.
 
 ## Publishing Artifacts
 

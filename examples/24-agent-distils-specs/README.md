@@ -12,7 +12,7 @@ smoke:
 
 Not built yet. [`PROMPT.md`](./PROMPT.md) is the prompt to build it from.
 
-Split out of [Lab 21](../21-eject-standalone-agent/). The labs are meant to be built and learned from by our own coding agent, not Amp (D-23). This lab asks whether that agent can do the `spec-extract` step: read a fixed prototype session transcript plus its diff, and write `docs/specs/<layer>/<pack>.md` and `docs/decisions.jsonl` in a scratch repo.
+Split out of [Lab 21](../21-eject-standalone-agent/). The labs are meant to be built and learned from by our own coding agent, not Amp (D-23). This lab asks whether that agent can do the `spec-distill` step: read a fixed prototype session transcript plus its diff, and write `docs/specs/<layer>/<pack>.md` and `docs/decisions.jsonl` in a scratch repo.
 
 The checks the build should end with:
 
