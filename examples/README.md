@@ -65,7 +65,9 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | --- | --- | --- |
 | [19 · The coding grader tells a fix from a partial fix and from cheating](./19-coding-grader/) | Grading a pi-durable coding agent's checkout with held-out tests gives full marks only to a complete fix, fails partial fixes, and scores 0 when a protected test is edited and committed. | Learned |
 | [20 · Calibrated judgments with Jev](./20-jev-calibration/) | Jev returns calibrated probability judgments, scored by Brier, RPS and ECE against an LLM baseline. | Built |
-| [21 · Prototype to spec to standalone repo](./21-prototype-to-production/) | An agent prototyped in a sandbox can be distilled into specs, ejected as a standalone repo, and pass verify-deploy. | Proposed |
+| [21 · Eject a habitat agent as a standalone repo](./21-eject-standalone-agent/) | An agent configured in this monorepo ejects into a directory outside it that installs, typechecks and serves A2A on its own. | Proposed |
+| [24 · Our coding agent distils specs from a session](./24-agent-distils-specs/) | umwelten's own coding agent turns a prototype session and its diff into spec packs that pass check-specs and contain the behaviors it established. | Proposed |
+| [25 · verify-deploy catches planted bugs](./25-verify-deploy-catches-planted-bugs/) | Run by our coding agent against a service with planted violations, verify-deploy fails exactly those rules and passes the rest. | Proposed |
 
 ## Support folders
 
