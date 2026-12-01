@@ -19,7 +19,7 @@
     "probe-catalogue": "tsx src/testing/probe-catalogue-model.ts"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.1",
+    "@neondatabase/serverless": "^1.2.2",
     "@umwelten/substrate": "workspace:*",
     "esbuild": "^0.28.2",
     "commander": "^15.1.0",
