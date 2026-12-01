@@ -3,7 +3,7 @@ kind: spec
 id: durable-habitats
 title: Host-Agnostic Durable Habitats and Multi-Agent Host
 layer: orchestration
-version: 4
+version: 5
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -31,7 +31,8 @@ Run each Habitat's conversations, forks, tasks, schedules, and UI state inside a
 ## Implementation Notes
 
 - **`pi-durable` `Tx` & task commit contract**: Inside `TaskRuntime.commit((tx) => ..., ctx)`, mutate documents via `await tx.doc(DocToken, ...)` and return the next `TaskState` (`sleeping` | `running` | `terminal`) from the callback; never call `Harness` read methods inside a `commit()` callback or it will deadlock on the single-writer line.
-- **Single writer**: only one process may hold a `habitat.sqlite` open; a recovering process opens it only after the previous holder has exited.
+- **Single writer**: only one process may hold a `habitat.sqlite` open; a recovering process opens it only after the previous holder has exited. Reaching mid-turn on a loaded machine can take well over a minute, so Lab 06 waits 120 s (`LAB06_MIDTURN_TIMEOUT_MS`).
+- **Plain-HTTP proxy forwards**: Node's `http.request` throws synchronously on a non-`http:` URL, so a forward proxy must reject an `https://` URL sent as plain HTTP (400) before calling it, or one request kills the proxy for every agent.
 - **`inspect()` lists unfinished tasks only**: a finished tool call is absent from it, not reported as terminal. Resuming on a different model needs `configure({ model })` before `resume()`, because the conversation stores the model it started with.
 - **Probes see text only**: `TurnAnnotationProbe.evaluate` gets the last user and assistant text; auditing tool calls needs a `ToolTask` `afterTool` hook. `ConversationAnnotationsDoc` is `fork: "initial"`, so a fork starts with no annotations.
 - **Repo guard wiring**: `DurableHabitat.open` installs `createRepoScopeExtension` only when `env` is set. A blocked call commits an ordinary error tool result carrying a diagnostic with code `blocked`; it checks only a tool's `path` argument.

@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 1
+version: 2
 ---
 
 ## Intent
@@ -37,3 +37,6 @@ Show how to run models and build agents on umwelten with labs that each test one
 
 - Labs 01, 15–17 and 21 are `proposed` (prompt only), and Lab 18 has design findings but no code.
 - Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`).
+- Labs 01, 04, 07, 12, 13 and 16–21 still test more than one thing and Lab 15 overlaps others; the splits and trims are pending (D-34).
+- Lab 20 is still Jev calibration; it is to become a System One decision-model comparison, and a separate extraction lab is not built yet (D-33).
+- Lab 11 has one recorded live pass through Mycel; its stability is not shown.
