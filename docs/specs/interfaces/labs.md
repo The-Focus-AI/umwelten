@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 3
+version: 4
 ---
 
 ## Intent
@@ -25,6 +25,8 @@ Show how to run models and build agents on umwelten with labs that each test one
 - **Frontmatter parsing**: the site reads flat `key: value` lines; values may be wrapped in double quotes, and `needs` is a `[a, b]` list.
 - **Support folders** start with `_` (`_chat`, `_coding-bench`, `_model-watch`, `_model-showdown`, `_client-env`, `_shared`) and are not labs. `_model-watch` reads `20-jev-calibration/fixtures.ts`.
 - **Mock mode is offline**: `examples/_shared/mock-runtime.ts` rejects any non-loopback `fetch`; a model a lab uses in mock mode must be passed to `setupExampleRuntime` or `resolvePiModel` resolves it on the real provider.
+- **Numbering**: a claim split out of a lab becomes a new lab numbered after the last; narrowed labs keep their number with a folder name stating the one claim (D-37). Support code that serves several labs or the site goes in a `_` folder (`_coding-bench` holds the bench CLI over Lab 19's grader).
+- **Break it**: each built lab's README names a code change that makes its smoke exit 1, and that was checked (D-38).
 - **Live mode**: labs that call Mycel take `--live --model mycel:<id>` and need `MYCEL_URL=https://mycel.thefocus.ai`, because `@umwelten/pi` defaults it to `http://localhost:7438`.
 
 ## Verification
