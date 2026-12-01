@@ -3,7 +3,7 @@ kind: spec
 id: protocols-and-extensions
 title: A2A, MCP Client/Server, MCP Skills, CLI Bundle, and Installable Pi Extensions
 layer: interfaces
-version: 4
+version: 5
 uses:
   - standards/portable-agent-skills@1
   - standards/per-speaker-agent-identity@1
@@ -44,6 +44,7 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 - **Focus skills server** (`apps/focus-skills`): The-Focus-AI/standards `skills/` at a pinned commit, served by `createMcpServeMount` behind a GitHub OAuth App upstream; deployable as one Vercel Node function (Build Output API). It still registers clients by DCR (deprecated in 2026-07-28 but kept ≥12 months and the spec's fallback); CIMD is a later addition, not a launch requirement.
 - **Conformance**: `@modelcontextprotocol/conformance` 0.1.16 has 2025-era scenarios only; the applicable ones (`server-initialize`, `ping`, `tools-list`, `resources-list`, `dns-rebinding-protection`) pass against the example skill server, which validates localhost Host/Origin.
 
+- **pi-a2a 0.5.1 authenticates the agent card**: with `bearerToken` or `authenticate` set, `GET /.well-known/agent-card.json` also gets 401 without credentials, so a client needs the token before it can read the card's `securitySchemes`.
 - **pi-a2a URL artifacts** are accepted only on the agent's own origin, which is why views are served under `<endpointUrl>/ui/…` rather than from a separate host.
 - **Two-way view round trip**: view → host page (`postMessage`) → agent (`POST /api/apps/tools/call`) → `RemoteMcpClient.callToolForApp` → MCP server, answered under the same JSON-RPC id; credentials and visibility checks stay server-side. The host tags each view iframe with the server it came from, re-sends the latest `ui/notifications/tool-result` after `ui/notifications/initialized` so a re-rendered view isn't stale, and acknowledges older MCP-UI `{ type, messageId }` messages with `ui-message-received` / `ui-message-response`.
 - **ext-apps version**: `@modelcontextprotocol/ext-apps` 2.x matches the SDK 2.x client; `@mcp-ui/client` `AppFrame` depends on ext-apps 1.x and does not accept a 2.x `AppBridge`.
@@ -52,7 +53,7 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 
 1. **Protocols, Pi Extension & Published Binary Check**: Run `pnpm exec vitest run packages/protocols/ packages/pi/ packages/cli/` followed by `pnpm -r build && node packages/umwelten/dist/cli/entry.js --help`.
 2. **MCP Skills Host & Harness Suite**: Run `pnpm exec vitest run packages/protocols/src/mcp packages/habitat/src/durable/mcp-skills.test.ts`, then `pnpm run demo:mcp-skills` (chat host ↔ skill server end to end), `pnpm run demo:focus-skills` (GitHub sign-in against a fake upstream, 15 skills, a load, usage rows) and, with the skill server running on `7701`, `pnpm run demo:mcp-skills:conformance`.
-3. **Views and two-way apps**: `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` (model gets a summary, A2A gets view artifacts) and `pnpm run demo:mcp-skills` (the board view's app-only call runs through the host, not the model or transcript); `pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts` exits 0 with 9 PASS lines (app-only visibility, view calls without a model turn, model round trip, `ui://` vs text split).
+3. **Views and two-way apps**: `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` (model gets a summary, the user a view), `pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke` (A2A view artifacts behind a bearer token; a view server that skips authentication fails it) and `pnpm run demo:mcp-skills` (the board view's app-only call runs through the host, not the model or transcript); `pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts` exits 0 with 9 PASS lines (app-only visibility, view calls without a model turn, model round trip, `ui://` vs text split).
 
 ## Open Callouts
 
