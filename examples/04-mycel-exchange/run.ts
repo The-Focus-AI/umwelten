@@ -22,7 +22,7 @@ import { Operator } from "@umwelten/mycel/operator.js";
 import { Balances, applicationOwner, endUserOwner } from "@umwelten/mycel/metering/balances.js";
 import { createIdentityVerifier } from "@umwelten/mycel/auth/identity.js";
 import { createExchangeServer } from "@umwelten/mycel/server.js";
-import { MOCK_PROMPT_TOKENS, startMockUpstream } from "@umwelten/mycel/testing/mock-upstream.js";
+import { MOCK_COMPLETION_TOKENS, MOCK_PROMPT_TOKENS, startMockUpstream } from "@umwelten/mycel/testing/mock-upstream.js";
 
 const log = (...parts: unknown[]) => console.log(parts.join(" "));
 const MODEL = "gemma-4-26b";
@@ -161,6 +161,13 @@ async function main() {
     `served by ${record.supplierId} for ${record.applicationId}/${record.subject}`);
   check("own-count", record.promptTokens !== MOCK_PROMPT_TOKENS && record.promptTokens > 0,
     `supplier reported ${MOCK_PROMPT_TOKENS} prompt tokens; the Exchange billed its own count, ${record.promptTokens}`);
+  // The Exchange estimates ~4 characters per token from the text it relayed,
+  // so its count can't be below that for what the buyer received; the
+  // supplier's own claim (9) is lower, which is what a bug billing it shows.
+  const floorFromText = Math.ceil(response.content.length / 4);
+  check("own-completion-count",
+    record.completionTokens !== MOCK_COMPLETION_TOKENS && record.completionTokens >= floorFromText,
+    `supplier reported ${MOCK_COMPLETION_TOKENS} completion tokens; the Exchange billed ${record.completionTokens} for ${response.content.length} characters received (at least ${floorFromText})`);
   check("exact-charge", record.charge === expected,
     `${record.promptTokens} × $${retail.prompt}/M + ${record.completionTokens} × $${retail.completion}/M → expected ${expected}, charged ${record.charge}`);
   check("integer-amounts", [record.charge, record.cost, balanceAfter].every(Number.isInteger),
