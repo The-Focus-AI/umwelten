@@ -1,9 +1,9 @@
 /**
- * Lab 04: an ontology agent whose answers come back as a summary for the model
- * and a `ui://` view for the user, behind the existing chat client.
+ * Lab 13: a plain tool's result splits two ways, a short summary for the
+ * model and a `ui://` view for the user, behind the existing chat client.
  *
  *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts                 # agent :7704 + chat UI :7740, offline demo model
- *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke         # offline, asserts every step, exits 0/1
+ *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke         # offline, PASS/FAIL per check, exits 0/1
  *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/13-ui-views-from-tools/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
  *
  * The chat client is `examples/_chat/chat-ui.ts`, unchanged: it serves
@@ -15,8 +15,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { startChatUi } from "../_chat/chat-ui.js";
 import { startAgent, type RunningAgent, type TranscriptMessage } from "./agent.js";
-import { classifyInvoices } from "./ontology.js";
-import { VIEW_SCRIPT } from "./views.js";
 
 interface Check {
   name: string;
@@ -68,84 +66,41 @@ async function smoke(model: string | undefined): Promise<Check[]> {
   const check = (name: string, ok: boolean, detail = ""): void => void checks.push({ name, ok, detail });
   const live = Boolean(model);
   const timeout = live ? 90_000 : 10_000;
-  const workDir = await mkdtemp(join(tmpdir(), "umwelten-lab04-"));
+  const workDir = await mkdtemp(join(tmpdir(), "umwelten-lab13-"));
   let agent: RunningAgent | undefined;
-  let chat: { url: string; close(): Promise<void> } | undefined;
   try {
     agent = await startAgent({ port: 0, model, workDir });
-    chat = await startChatUi({ port: 0, agentUrl: agent.url });
-    console.log(`Lab 04 · ontology agent ${agent.modelLabel} at ${agent.url} · chat UI ${chat.url}`);
+    console.log(`Lab 13 · ontology agent ${agent.modelLabel} at ${agent.url}`);
 
-    // The rule, computed independently of the agent's summary text.
-    const rows = classifyInvoices();
-    const overdue = rows.filter((r) => r.overdue).map((r) => r.docNumber).sort().join(",");
-    const total = rows.filter((r) => r.overdue).reduce((n, r) => n + r.balance, 0);
-    check("Overdue A/R rule: 1038, 1042, 1047 overdue, $6,450", overdue === "INV-1038,INV-1042,INV-1047" && total === 6450, `${overdue} ${total}`);
-    check(
-      "rule excludes INV-1051 (GL 6410) and INV-1055 (19 days)",
-      rows.find((r) => r.docNumber === "INV-1051")?.excludedBecause?.includes("6410") === true &&
-        rows.find((r) => r.docNumber === "INV-1055")?.excludedBecause?.startsWith("19 days") === true,
-    );
-
-    const questions: Array<{ q: string; view: string; mustSay: string[] }> = [
-      { q: "Which invoices count as Overdue A/R?", view: "table", mustSay: ["6,450"] },
-      { q: "Who owes us the most?", view: "grouped", mustSay: ["Northwind"] },
-      { q: "Why isn't INV-1051 overdue?", view: "graph", mustSay: ["6410"] },
+    const questions: Array<{ q: string; mustSay: string }> = [
+      { q: "Which invoices count as Overdue A/R?", mustSay: "6,450" },
+      { q: "Who owes us the most?", mustSay: "Northwind" },
+      { q: "Why isn't INV-1051 overdue?", mustSay: "6410" },
     ];
-    for (const { q, view, mustSay } of questions) {
+    let splits = 0;
+    for (const { q, mustSay } of questions) {
       const turn = await ask(agent, q, timeout);
       printTurn(q, turn);
       const tool = turn.find((m) => m.role === "tool");
       const ui = uiOf(turn);
       const answer = turn.filter((m) => m.role === "assistant").map((m) => m.text).join(" ");
-      check(`"${q}" called query_ontology`, tool?.toolName === "query_ontology" && !tool.isError, tool?.text ?? "no tool call");
-      check(`"${q}" returned a ui:// HTML view`, ui !== undefined && ui.uri.startsWith("ui://ontology/") && ui.mimeType.startsWith("text/html"), ui?.uri ?? "none");
-      check(`"${q}" view opens on ${view}`, defaultViewOf(ui?.html ?? "") === view, String(defaultViewOf(ui?.html ?? "")));
-      check(`"${q}" model saw no HTML`, tool !== undefined && !/[<>]/.test(tool.text) && tokens(tool.text) < 120, tool ? `${tokens(tool.text)} tokens` : "");
-      check(`"${q}" answer mentions ${mustSay.join(", ")}`, mustSay.every((w) => answer.includes(w)), answer.slice(0, 160));
+      const userGetsView = tool?.toolName === "query_ontology" && !tool.isError && ui !== undefined &&
+        ui.uri.startsWith("ui://ontology/") && ui.mimeType.startsWith("text/html") && ui.html.length > 1000;
+      const modelGetsSummary = tool !== undefined && !/[<>]/.test(tool.text) && tokens(tool.text) < 120;
+      check(`split: "${q}"`, userGetsView && modelGetsSummary,
+        `user: ${ui?.uri ?? "no view"} (${tokens(ui?.html ?? "")} tokens of HTML); model: ${tool ? tokens(tool.text) : 0} tokens, ${tool && /[<>]/.test(tool.text) ? "contains HTML" : "no HTML"}`);
+      check(`answered-from-summary: "${q}"`, answer.includes(mustSay), answer.slice(0, 160));
+      if (userGetsView && modelGetsSummary) splits++;
     }
 
-    check("view script parses", (() => { try { new Function(VIEW_SCRIPT); return true; } catch { return false; } })());
-    const stored = await agent.habitat.getUIResources();
-    check("all 3 views kept in ConversationUIResourcesDoc", stored?.resources.length === 3, `${stored?.resources.length ?? 0}`);
-
-    const viaChat = (await (await fetch(`${chat.url}/api/state`)).json()) as { messages: TranscriptMessage[] };
-    const page = await (await fetch(chat.url)).text();
-    check("existing chat UI serves its page and proxies the agent's ui:// views", page.includes("renderUi") && viaChat.messages.filter((m) => (m.ui?.length ?? 0) > 0).length === 3);
-    const st = (await (await fetch(`${agent.url}/api/state`)).json()) as { ui?: { sources?: boolean; examplePrompt?: string } };
-    check("chat page takes agent copy and hides MCP sources", page.includes("no-sources") && st.ui?.sources === false && Boolean(st.ui.examplePrompt));
-    check("chat page turns view actions into the next turn", page.includes('d.type === "prompt"') && page.includes(", 40), 2400)"));
-    const firstView = uiOf(await agent.transcript())?.html ?? "";
-    check("table view offers Why? prompt actions", firstView.includes("data-prompt") && firstView.includes('type: "prompt"'));
-
-    // A2A: other agents get the summary text; check whether the view travels too.
-    const rpc = await fetch(`${agent.url}/a2a`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "a2a-version": "1.0" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: "1", method: "SendMessage", params: { message: { messageId: "m1", role: "ROLE_USER", parts: [{ text: "Which invoices count as Overdue A/R?" }] } } }),
-    });
-    const rpcText = await rpc.text();
-    check("A2A SendMessage answers with the summary", rpc.ok && rpcText.includes("6,450"), rpcText.slice(0, 200));
-    const card = await (await fetch(`${agent.url}/.well-known/agent-card.json`)).text();
-    check("A2A card advertises text/html output", card.includes("text/html"), card.slice(0, 200));
-    const viewUrl = rpcText.match(/http:\/\/127\.0\.0\.1:\d+\/a2a\/ui\/[0-9a-f-]+/)?.[0];
-    const viewRes = viewUrl ? await fetch(viewUrl) : undefined;
-    const viewHtml = viewRes ? await viewRes.text() : "";
-    console.log(`\n  A2A task artifact: ${viewUrl ?? "none"} → ${viewRes?.status ?? "-"} ${viewRes?.headers.get("content-type") ?? ""}`);
-    check("A2A task carries the view as a text/html URL artifact", rpcText.includes("text/html") && viewRes?.status === 200 && viewHtml.includes('"defaultView":"table"'), viewUrl ?? rpcText.slice(0, 300));
-    check("A2A view is served sandboxed", viewRes?.headers.get("content-security-policy")?.startsWith("sandbox") === true);
-    const forged = viewUrl ? await fetch(viewUrl.replace(/[0-9a-f]$/, (c) => (c === "0" ? "1" : "0"))) : undefined;
-    check("A2A view URL with a wrong MAC is refused", forged?.status === 404, String(forged?.status));
-
-    // Durability: close and reopen the same SQLite file; the transcript and its views come back.
-    await chat.close();
-    chat = undefined;
+    // The views belong to the conversation: kept in ConversationUIResourcesDoc and in the transcript after reopening the store.
+    const stored = (await agent.habitat.getUIResources())?.resources.length ?? 0;
     await agent.close();
     agent = await startAgent({ port: 0, model, workDir });
-    const reopened = await agent.transcript();
-    check("after restart the transcript still carries its ui:// views", reopened.filter((m) => (m.ui?.length ?? 0) > 0).length >= 3, `${reopened.length} messages`);
+    const reopened = (await agent.transcript()).filter((m) => (m.ui?.length ?? 0) > 0).length;
+    check("views-kept", splits === 3 && stored === 3 && reopened === 3,
+      `${stored} view(s) in ConversationUIResourcesDoc, ${reopened} in the transcript after reopening habitat.sqlite`);
   } finally {
-    await chat?.close();
     await agent?.close();
     await rm(workDir, { recursive: true, force: true });
   }

@@ -51,7 +51,8 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 
 | Lab | Tests | Status |
 | --- | --- | --- |
-| [13 · A plain tool returns a ui:// view](./13-ui-views-from-tools/) | A tool result splits two ways: a short summary for the model and a ui:// view of the facts for the user, chosen by the ontology's display hints. | Folded back |
+| [13 · A plain tool returns a ui:// view](./13-ui-views-from-tools/) | A plain tool that returns withUIResources gives the model a short summary and the user a ui:// view, and the view stays with the conversation. | Folded back |
+| [23 · A2A tasks carry ui:// views](./23-a2a-view-artifacts/) | An A2A task carries its turn's ui:// views as text/html URL artifacts on the agent's origin, behind its bearer token, sandboxed, with an unguessable URL. | Learned |
 | [14 · Two-way MCP App](./14-two-way-mcp-app/) | A ui:// view calls app-only tools on its MCP server through the host without a model turn, while the model changes the same state from chat. | Folded back |
 | [15 · MCP OAuth and the ui:// round trip](./15-mcp-oauth-ui-roundtrip/) | An OAuth 2.1 MCP server and RemoteMcpClient keep ui:// views and _meta out of the model's text while preserving them for the user. | Proposed |
 | [16 · Many MCP tools: direct, search or codemode](./16-many-tool-scaling/) | With 60+ MCP tools connected, direct schemas, lazy tool-search and codemode trade prompt tokens against selection accuracy and turns. | Proposed |
