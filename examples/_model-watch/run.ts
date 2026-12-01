@@ -11,10 +11,10 @@
  *   and writes `reports/data/model-watch-mock.json`.
  *
  * Live (`--live`):
- *   Probes all configured cloud API keys (`GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`,
- *   `OPENAI_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MYCEL_API_KEY`)
- *   plus local `llama-swap` / `ollama` daemons on your machine and writes
- *   `reports/data/model-watch-live.json`.
+ *   Probes the Mycel catalog (`MYCEL_API_KEY`) plus local `llama-swap` / `ollama`
+ *   daemons on your machine and writes
+ *   `reports/data/model-watch-live.json`. Direct vendor providers such as
+ *   `anthropic:` are refused, for models and the judge alike (D-28).
  *
  * Usage:
  *   pnpm run site:bench                 # deterministic mock across all 20 fast + local models
@@ -54,11 +54,13 @@ import {
   FAST_MODEL_ROSTER,
 } from "../_shared/fast-models.js";
 import {
+  assertMycelOrLocal,
   discoverLocalOllamaModels,
   inferModelWeights,
   isLocalProviderName,
   loadModelMatrix,
   selectMatrixModels,
+  useMycelDefaults,
   type MatrixModelEntry,
 } from "../_shared/model-matrix.js";
 import { setupExampleRuntime } from "../_shared/mock-runtime.js";
@@ -275,22 +277,6 @@ async function resolveTargetModels(isLive: boolean): Promise<{
     deduped.push(e);
   }
 
-  const envProviderMap: Record<string, string[]> = {
-    google: ["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"],
-    anthropic: ["ANTHROPIC_API_KEY"],
-    openai: ["OPENAI_API_KEY"],
-    xai: ["XAI_API_KEY"],
-    cerebras: ["CEREBRAS_API_KEY"],
-    groq: ["GROQ_API_KEY"],
-    openrouter: ["OPENROUTER_API_KEY"],
-    minimax: ["MINIMAX_API_KEY"],
-  };
-  const hasProviderCredentials = (provider: string): boolean => {
-    const keys = envProviderMap[provider] ?? [];
-    return keys.some((k) => Boolean(process.env[k]));
-  };
-  const defaultJudgeSpec = parseModelSpecString(manifest.defaultJudge);
-
   if (!isLive) {
     const judgeModel = values.judge
       ? parseModelSpecString(values.judge)
@@ -302,31 +288,22 @@ async function resolveTargetModels(isLive: boolean): Promise<{
     };
   }
 
+  useMycelDefaults("umwelten-model-watch");
+  const explicitJudge = values.judge ? parseModelSpecString(values.judge) : undefined;
+  if (explicitJudge) assertMycelOrLocal(explicitJudge);
+
   if (explicitModels) {
-    const judgeModel = values.judge
-      ? parseModelSpecString(values.judge)
-      : hasProviderCredentials(defaultJudgeSpec.provider)
-        ? defaultJudgeSpec
-        : deduped[0];
-    return { active: deduped, unavailable, judgeModel };
+    deduped.forEach(assertMycelOrLocal);
+    return { active: deduped, unavailable, judgeModel: explicitJudge ?? deduped[0] };
   }
 
-  // Live discovery across configured cloud keys + local endpoints / Mycel
-  const candidates: MatrixModelEntry[] = [];
-
-  for (const entry of deduped) {
-    if (entry.tier === "local" || isLocalProviderName(entry.provider)) {
-      candidates.push(entry);
-      continue;
-    }
-    if (hasProviderCredentials(entry.provider)) {
-      candidates.push(entry);
-    }
-  }
+  // Cloud models come only from the Mycel catalog (D-28); matrix entries for
+  // direct vendor providers are dropped.
+  const candidates: MatrixModelEntry[] = deduped.filter(
+    (entry) => entry.tier === "local" || isLocalProviderName(entry.provider),
+  );
 
   if (process.env.MYCEL_API_KEY) {
-    process.env.MYCEL_URL ??= "https://mycel.thefocus.ai";
-    process.env.MYCEL_END_USER ??= "umwelten-model-watch";
     const cat = await listMycelModels(process.env.MYCEL_API_KEY, process.env.MYCEL_URL);
     for (const m of cat) {
       if (m.name === "default" || m.name.startsWith("typesafe/jev")) continue;
@@ -391,18 +368,15 @@ async function resolveTargetModels(isLive: boolean): Promise<{
 
   if (active.length === 0) {
     throw new Error(
-      "No live or local models reachable. Start Ollama/local lab servers or set API keys, or omit --live to run in mock mode.",
+      "No Mycel or local models reachable. Set MYCEL_API_KEY or start Ollama/local lab servers, or omit --live to run in mock mode.",
     );
   }
 
-  const preferredJudge = values.judge
-    ? parseModelSpecString(values.judge)
-    : hasProviderCredentials(defaultJudgeSpec.provider)
-      ? defaultJudgeSpec
-      : active.find((m) => formatModelSpecString(m).startsWith(manifest.defaultJudge)) ??
-        active.find((m) => m.name.includes("gemini-4-hydrogen")) ??
-        active.find((m) => m.name.includes("deepseek-v4.1-flash")) ??
-        active[0];
+  const preferredJudge =
+    explicitJudge ??
+    active.find((m) => m.name.includes("gemini-4-hydrogen")) ??
+    active.find((m) => m.name.includes("deepseek-v4.1-flash")) ??
+    active[0];
 
   return { active, unavailable, judgeModel: preferredJudge };
 }

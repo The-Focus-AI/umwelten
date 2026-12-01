@@ -22,7 +22,7 @@ pnpm run bench:interactive                                                     #
 pnpm run bench:ui                                                              # web workbench
 ```
 
-`mycel:` models need `MYCEL_URL` and `MYCEL_API_KEY`. Results go to `reports/data/coding-bench-*.json`, which the site's home page reads.
+Live runs take `mycel:` models (`MYCEL_API_KEY`; `MYCEL_URL` defaults to https://mycel.thefocus.ai) and local servers only. A direct vendor provider such as `anthropic:` is refused, because nothing uses vendor keys directly (D-28). Results go to `reports/data/coding-bench-*.json`, which the site's home page reads.
 
 ## Walkthrough
 

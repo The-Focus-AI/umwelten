@@ -27,7 +27,7 @@ Evaluate and compare models directly over `@earendil-works/pi-ai` across determi
 ## Verification
 
 1. **Evaluation, Ranking & Judgment Suite**: Run `pnpm exec vitest run packages/evaluation/` and `pnpm tsx examples/20-jev-calibration/run.ts`.
-2. **Coding bench wiring**: `pnpm run bench:code -- --mock --fresh` exits 0.
+2. **Coding bench wiring**: `pnpm run bench:code -- --mock --fresh` exits 0. `--live` with a direct vendor model (`--models anthropic:<id>`, or `--judge` for `pnpm run site:bench`) exits 1 before any request, naming D-28.
 
 ## Implementation Notes
 
@@ -37,5 +37,4 @@ Evaluate and compare models directly over `@earendil-works/pi-ai` across determi
 
 - D-22 retires the reasoning, knowledge, instruction-format and executed-coding "cleverness" suites, keeping multi-step tool chaining and fence-free raw JSON as fitness checks. `examples/_model-watch/run.ts` still runs all five suites, and the site's Model Explorer and committed `reports/data/model-watch-*.json` are built around their five score columns.
 - The coding bench (`examples/19-coding-bench`) still scores mock solutions; the live bench that runs a model as a pi-durable coding agent over repos pinned at fixed commits, including on the user's own machines through Mycel, is not built.
-- `examples/19-coding-bench/run.ts` and `examples/_model-watch/run.ts` still call OpenAI, Anthropic, Google and OpenRouter with vendor keys in `--live` mode, against D-28.
 - The coding bench's `bash` tool is not path-scoped, so an agent can read hidden tests by absolute path; closing that needs a sandbox.
