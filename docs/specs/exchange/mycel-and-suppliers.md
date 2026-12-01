@@ -3,7 +3,7 @@ kind: spec
 id: mycel-and-suppliers
 title: Mycel Token Exchange and Dial-In Supplier Agent
 layer: exchange
-version: 3
+version: 4
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -28,6 +28,8 @@ Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inferen
 
 - **Container bundle isolation**: `@umwelten/mycel` builds into a standalone `dist/mycel.js` ESM bundle with a `createRequire` banner so `ws` runs cleanly in a minimal Node container without `node_modules`.
 
+- **Catalogue chat probe**: sends `reasoning: { effort: "low", exclude: true }` with `max_tokens` 1024; models that cannot turn reasoning off (Gemini 4 Hydrogen) spend a small budget thinking and return no content.
+- **Decisions probability sums**: an answer's probabilities may miss 1 by up to `values.length * 5e-4`, because suppliers such as Clef round each value to 4 decimals; a refused answer reports the failed check and the start of the upstream body (D-32).
 - **Cache reads are billed at full prompt price**: the Exchange meters prompt tokens itself and ignores upstream `cached_tokens` (ADR 0017), so caching lowers buyer latency and Exchange cost, not the buyer's bill. `GET /v1/models` has no cache-read price, so selection by price cannot account for caching.
 - **Cache hits depend on the upstream**: Anthropic models cache reliably at breakpoints; GLM-5.3-Flash and DeepSeek hit only sometimes, because upstream routing is not sticky, and GLM never reports cache writes.
 
