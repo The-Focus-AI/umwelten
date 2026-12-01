@@ -38,4 +38,5 @@ Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inferen
 1. **Exchange, Store Conformance & Supplier Suite**: Run `pnpm exec vitest run packages/mycel/ packages/supplier/` and `node packages/mycel/dist/mycel.js --help` after `pnpm -r build`.
 2. **Client-Local LLM Proxy & Tracing Drill**: Run `pnpm run demo:client-env -- --smoke`.
 3. **Model selection from the catalog**: `pnpm exec tsx examples/02-mycel-model-selection/run.ts --smoke` exits 0 (capability filter, per-request price ranking, bearer and `X-Mycel-End-User` on every request).
+4. **Parameter pass-through**: `pnpm exec tsx examples/22-mycel-pass-through/run.ts --smoke` exits 0 (an unadvertised parameter reaches the supplier unchanged; only an explicit `X-Exchange-Require-Capability` gates).
 

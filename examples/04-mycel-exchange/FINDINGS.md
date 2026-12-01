@@ -8,7 +8,7 @@ Metering holds. The mock supplier reports 137 prompt tokens, and the Exchange ig
 
 - **The lab checked nothing.** `run.ts` printed the record and always exited 0, so a wrong charge would have looked like success. It now has eight PASS/FAIL checks and exits 1 on any failure. Changing the Exchange's rounding to round the sum makes `exact-charge` fail (7 against 8), so the check catches pricing bugs.
 - **Its smoke ran the other script.** The frontmatter's `smoke:` pointed at `pass-through.ts`, which tests parameter pass-through, not metering. It now runs `run.ts --smoke`.
-- **The lab tested two things.** `pass-through.ts` (the supplier decides parameter support) is a separate question and should be its own lab.
+- **The lab tested two things.** `pass-through.ts` (the supplier decides parameter support) was a separate question; it moved to [Lab 22](../22-mycel-pass-through/).
 - **The README described a retired concept** ("Interaction → Mycel"). It now describes the checks.
 
 ## Gotchas
