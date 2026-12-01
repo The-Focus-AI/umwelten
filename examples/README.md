@@ -31,7 +31,8 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [01 · Serve a local model through Mycel](./01-local-model-on-mycel/) | A model running on your own machine dials into Mycel as a supplier and answers a pi tool-calling turn through the same endpoint as hosted models. | Proposed |
 | [02 · Mycel model selection](./02-mycel-model-selection/) | An agent can pick the cheapest Mycel model that has the capabilities its task needs from `GET /v1/models`, and that model answers through pi. | Learned |
 | [03 · Mycel prompt caching](./03-mycel-prompt-caching/) | A pi agent on Mycel sends `cache_control` breakpoints, so later turns read its long system prompt from the upstream cache. | Folded back |
-| [04 · Mycel Exchange end to end](./04-mycel-exchange/) | A buyer's turn through a local Mycel Exchange is metered in exact micro-dollars, and request parameters pass through to the supplier untouched. | Built |
+| [04 · Mycel Exchange end to end](./04-mycel-exchange/) | A buyer's turn through a local Mycel Exchange is billed from the Exchange's own token count, at the catalogue's retail price, in whole micro-dollars, to the right End User or Application balance. | Learned |
+| [22 · Mycel forwards parameters; the supplier decides support](./22-mycel-pass-through/) | A request parameter the catalogue doesn't advertise still reaches the supplier unchanged, and whether it works is the supplier's answer, not the Exchange's. | Learned |
 | [05 · Agents hold no API keys](./05-zero-key-agents/) | Agents call real API URLs with no keys while a per-agent HTTPS proxy injects each agent's own key and redacts any key that comes back. | Learned |
 
 ### Durable agents

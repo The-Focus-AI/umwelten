@@ -1,5 +1,16 @@
 #!/usr/bin/env node
-/** A real local Exchange, a deliberately under-described Offer, and a switchable simulated supplier. */
+/**
+ * Lab 22: the supplier, not the catalogue, decides whether a request
+ * parameter is supported.
+ *
+ * A real local Exchange, a deliberately under-described Offer (`chat` only),
+ * and a switchable simulated supplier. Four checks, one PASS/FAIL line each;
+ * exits 1 on any failure.
+ *
+ *   pnpm exec tsx examples/22-mycel-pass-through/run.ts --smoke
+ *   pnpm exec tsx examples/22-mycel-pass-through/run.ts --step   # present it: Enter before each act
+ *   pnpm exec tsx examples/22-mycel-pass-through/run.ts --json
+ */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -15,6 +26,7 @@ import {
 
 const { values } = parseArgs({
   options: {
+    smoke: { type: "boolean", default: false },
     step: { type: "boolean", default: false },
     json: { type: "boolean", default: false },
   },
@@ -144,10 +156,11 @@ async function main() {
       (
         await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(5000) })
       ).json();
-    const before = await catalog();
+    const catalogBefore = (await catalog()) as {
+      data: { id: string; capabilities: string[] }[];
+    };
     assert.deepEqual(
-      before.data.find((entry: { id: string }) => entry.id === model)
-        .capabilities,
+      catalogBefore.data.find((entry) => entry.id === model)?.capabilities,
       ["chat"],
     );
     const send = (headers: Record<string, string> = {}) =>
@@ -170,139 +183,150 @@ async function main() {
       `Catalog: ${model} → [chat] (no structured-output flag)\nEnvelope: ${fingerprint(body)} — JSON schema + an unknown provider extension`,
     );
     const observations: {
-      act: string;
-      status: number;
-      upstreamCalls: number;
-      decisionBy: string;
+      check: string;
+      passed: boolean;
+      detail: string;
     }[] = [];
+    const check = async (name: string, run: () => Promise<string>) => {
+      try {
+        const detail = await run();
+        observations.push({ check: name, passed: true, detail });
+        log(`  PASS  ${name}: ${detail}`);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        observations.push({ check: name, passed: false, detail });
+        log(`  FAIL  ${name}: ${detail}`);
+      }
+    };
 
     await act("1. Upstream accepts — catalog stays silent");
-    const accepted = await send();
-    assert.equal(
-      accepted.status,
-      200,
-      "A missing catalog feature must not block forwarding",
-    );
-    const answer = await accepted.json();
-    assert.deepEqual(
-      JSON.parse(answer.choices[0].message.content),
-      expectedAnswer,
-    );
-    assert.equal(received.length, 1);
-    assert.deepEqual(
-      received[0],
-      body,
-      "Every request field must reach the supplier unchanged",
-    );
-    const records = await store.listRequests();
-    assert.equal(records.length, 1);
-    assert.equal(records[0].outcome, "completed");
-    const debits = (
-      await store.listLedgerEntries("client", "demo-client")
-    ).filter((entry) => entry.requestId === records[0].id);
-    assert.equal(
-      debits.length,
-      1,
-      "Exactly one debit for the successful request",
-    );
-    assert.equal(debits[0].microDollars, -records[0].charge);
-    log(
-      `HTTP 200 → ${JSON.stringify(expectedAnswer)}\nUpstream received envelope ${fingerprint(received[0])}; one request, one local ledger debit.`,
-    );
-    observations.push({
-      act: "accept",
-      status: accepted.status,
-      upstreamCalls: 1,
-      decisionBy: "upstream",
+    await check("upstream-accepts", async () => {
+      const accepted = await send();
+      assert.equal(
+        accepted.status,
+        200,
+        "A missing catalog feature must not block forwarding",
+      );
+      const answer = (await accepted.json()) as {
+        choices: { message: { content: string } }[];
+      };
+      assert.deepEqual(
+        JSON.parse(answer.choices[0].message.content),
+        expectedAnswer,
+      );
+      assert.equal(received.length, 1);
+      assert.deepEqual(
+        received[0],
+        body,
+        "Every request field must reach the supplier unchanged",
+      );
+      const records = await store.listRequests();
+      assert.equal(records.length, 1);
+      assert.equal(records[0].outcome, "completed");
+      const debits = (
+        await store.listLedgerEntries("client", "demo-client")
+      ).filter((entry) => entry.requestId === records[0].id);
+      assert.equal(
+        debits.length,
+        1,
+        "Exactly one debit for the successful request",
+      );
+      assert.equal(debits[0].microDollars, -records[0].charge);
+      return `HTTP 200 ${JSON.stringify(expectedAnswer)}; supplier got envelope ${fingerprint(received[0])} unchanged; one debit`;
     });
 
     await act("2. Flip only the upstream — same envelope, same catalog");
-    acceptsSchema = false;
-    const rejected = await send();
-    assert.equal(
-      rejected.status,
-      400,
-      "Preserve the upstream rejection status, not a Mycel capability 503",
-    );
-    const failure = await rejected.json();
-    assert.equal(failure.error, "upstream_error");
-    assert.equal(failure.upstreamStatus, 400);
-    assert.deepEqual(JSON.parse(failure.body), supplierError);
-    assert.equal(received.length, 2);
-    assert.deepEqual(received[1], body);
-    log(
-      `HTTP 400 → upstream_error / unsupported_parameter\nUpstream received the SAME envelope ${fingerprint(received[1])}. Mycel did not predict support.`,
-    );
-    observations.push({
-      act: "reject",
-      status: rejected.status,
-      upstreamCalls: 1,
-      decisionBy: "upstream",
+    await check("upstream-rejects", async () => {
+      acceptsSchema = false;
+      const rejected = await send();
+      assert.equal(
+        rejected.status,
+        400,
+        "Preserve the upstream rejection status, not a Mycel capability 503",
+      );
+      const failure = (await rejected.json()) as {
+        error: string;
+        upstreamStatus: number;
+        body: string;
+      };
+      assert.equal(failure.error, "upstream_error");
+      assert.equal(failure.upstreamStatus, 400);
+      assert.deepEqual(JSON.parse(failure.body), supplierError);
+      assert.equal(received.length, 2);
+      assert.deepEqual(received[1], body);
+      return `HTTP 400 upstream_error/unsupported_parameter; supplier got the same envelope ${fingerprint(received[1])}`;
     });
 
     await act(
       "3. Explicit routing constraint — this time the caller asks for a gate",
     );
-    acceptsSchema = true;
-    const constrained = await send({
-      "x-exchange-require-capability": "structured-output",
-    });
-    assert.equal(constrained.status, 503);
-    const blocked = await constrained.json();
-    assert.equal(blocked.error, "no_eligible_offer");
-    assert(
-      blocked.considered.some(
-        (offer: { reason: string }) => offer.reason === "missing-capability",
-      ),
-    );
-    assert.equal(
-      received.length,
-      2,
-      "Explicit constraint must reject before forwarding",
-    );
-    log(
-      "HTTP 503 → no_eligible_offer\nZero new upstream calls. An explicit routing requirement is not a payload parameter.",
-    );
-    observations.push({
-      act: "explicit-constraint",
-      status: constrained.status,
-      upstreamCalls: 0,
-      decisionBy: "caller policy",
+    await check("explicit-constraint-enforced", async () => {
+      acceptsSchema = true;
+      const before = received.length;
+      const constrained = await send({
+        "x-exchange-require-capability": "structured-output",
+      });
+      assert.equal(constrained.status, 503);
+      const blocked = (await constrained.json()) as {
+        error: string;
+        considered: { reason: string }[];
+      };
+      assert.equal(blocked.error, "no_eligible_offer");
+      assert(
+        blocked.considered.some(
+          (offer) => offer.reason === "missing-capability",
+        ),
+      );
+      assert.equal(
+        received.length,
+        before,
+        "Explicit constraint must reject before forwarding",
+      );
+      return "HTTP 503 no_eligible_offer; 0 new supplier calls";
     });
 
     await act("4. No valid credential — pass-through is not an auth bypass");
-    const unauthorized = await send({
-      authorization: "Bearer invalid-demo-credential",
-    });
-    assert.equal(unauthorized.status, 401);
-    assert.equal((await unauthorized.json()).error, "unauthorized");
-    assert.equal(received.length, 2);
-    assert.deepEqual(
-      await catalog(),
-      before,
-      "Do not edit capability flags to manufacture a pass",
-    );
-    log(
-      "HTTP 401 → unauthorized\nZero new upstream calls. Catalog unchanged across all four acts.",
-    );
-    observations.push({
-      act: "unauthorized",
-      status: unauthorized.status,
-      upstreamCalls: 0,
-      decisionBy: "authentication",
-    });
-    const result = {
-      passed: true,
-      simulatedSupplier: true,
-      catalogUnchanged: true,
-      envelope: fingerprint(body),
-      observations,
-    };
-    if (values.json) console.log(JSON.stringify(result, null, 2));
-    else
-      log(
-        "\nPASS — the upstream decides parameter support; Mycel enforces access and explicit policy.",
+    await check("no-auth-bypass", async () => {
+      const before = received.length;
+      const unauthorized = await send({
+        authorization: "Bearer invalid-demo-credential",
+      });
+      assert.equal(unauthorized.status, 401);
+      assert.equal(
+        ((await unauthorized.json()) as { error: string }).error,
+        "unauthorized",
       );
+      assert.equal(received.length, before);
+      assert.deepEqual(
+        await catalog(),
+        catalogBefore,
+        "Do not edit capability flags to manufacture a pass",
+      );
+      return "HTTP 401; 0 new supplier calls; catalog unchanged across all four acts";
+    });
+
+    const failed = observations.filter((o) => !o.passed).length;
+    if (values.json) {
+      console.log(
+        JSON.stringify(
+          {
+            passed: failed === 0,
+            simulatedSupplier: true,
+            envelope: fingerprint(body),
+            observations,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      log(
+        failed === 0
+          ? `\n  ${observations.length}/${observations.length} passed`
+          : `\n  ${failed} of ${observations.length} failed`,
+      );
+    }
+    if (failed > 0) process.exitCode = 1;
   } finally {
     terminal?.close();
     await exchange?.close();
