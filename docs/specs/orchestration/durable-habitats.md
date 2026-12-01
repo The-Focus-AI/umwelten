@@ -3,7 +3,7 @@ kind: spec
 id: durable-habitats
 title: Host-Agnostic Durable Habitats and Multi-Agent Host
 layer: orchestration
-version: 5
+version: 6
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -35,13 +35,14 @@ Run each Habitat's conversations, forks, tasks, schedules, and UI state inside a
 - **Plain-HTTP proxy forwards**: Node's `http.request` throws synchronously on a non-`http:` URL, so a forward proxy must reject an `https://` URL sent as plain HTTP (400) before calling it, or one request kills the proxy for every agent.
 - **`inspect()` lists unfinished tasks only**: a finished tool call is absent from it, not reported as terminal. Resuming on a different model needs `configure({ model })` before `resume()`, because the conversation stores the model it started with.
 - **Probes see text only**: `TurnAnnotationProbe.evaluate` gets the last user and assistant text; auditing tool calls needs a `ToolTask` `afterTool` hook. `ConversationAnnotationsDoc` is `fork: "initial"`, so a fork starts with no annotations.
+- **Tool-less forks**: `fork(at, { tools: [] })` passes pi-durable `AgentChange.tools` (registrations, not the names `AgentState.tools` stores). The fork's requests keep the parent's `toolsAdded` system messages and add one `toolsRemoved`, so the offered set is the replay of both.
 - **Repo guard wiring**: `DurableHabitat.open` installs `createRepoScopeExtension` only when `env` is set. A blocked call commits an ordinary error tool result carrying a diagnostic with code `blocked`; it checks only a tool's `path` argument.
 - **`fauxProvider` tool rounds in tests**: `@earendil-works/pi-ai`'s `fauxAssistantMessage(blocks)` defaults `stopReason` to `"stop"`; pass `{ stopReason: "toolUse" }` whenever scripting tool-call turns for `pi-durable`.
 
 ## Verification
 
 1. **Durable Habitat, Repo Scope & Provisioning Suite**: Run `pnpm exec vitest run packages/habitat/` and `pnpm tsx examples/10-habitats-over-a2a/host.ts`.
-2. **Lifecycle labs**: `pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke`, `07-durable-forks`, `08-durable-cron-eviction` and `09-repo-guards` (same flag) each exit 0; `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` checks the view split.
+2. **Lifecycle labs**: `pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke`, `07-durable-forks`, `08-durable-cron-eviction` and `09-repo-guards` and `27-side-questions-on-a-fork` (same flag) each exit 0; `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` checks the view split.
 3. **Per-agent egress proxy**: `pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke` exits 0 with zero key hits in agent output and the audit log.
 4. **Client Environment Perimeter & Trace Suite**: Run `pnpm run demo:client-env -- --smoke` and verify correlated `llm.completion` + `http.egress` + `policy.denied` audit spans with zero secret leakage.
 
