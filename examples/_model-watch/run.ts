@@ -64,7 +64,7 @@ import {
   type MatrixModelEntry,
 } from "../_shared/model-matrix.js";
 import { setupExampleRuntime } from "../_shared/mock-runtime.js";
-import { PILOT_CASES } from "../20-jev-calibration/fixtures.js";
+import { PILOT_CASES } from "./jev-fixtures.js";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.join(ROOT, "reports", "data");
@@ -1297,7 +1297,7 @@ async function main() {
         {
           executedAt: new Date().toISOString(),
           caseCount: cases.length,
-          reproduceCommand: "pnpm tsx examples/20-jev-calibration/run.ts --backend mycel --live --limit 9",
+          reproduceCommand: "pnpm exec tsx examples/20-system-one-decisions/run.ts --live --models typesafe/jev-1.13",
           nativeJev: { backend: jevBackend.identity, summary: summarizePilot(jevRun.records) },
           llmBaseline: { backend: llmBackend.identity, summary: summarizePilot(llmRun.records) },
         },
