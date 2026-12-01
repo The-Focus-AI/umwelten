@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 9
+version: 10
 ---
 
 ## Intent
@@ -39,9 +39,9 @@ Show how to run models and build agents on umwelten with labs that each test one
 
 ## Open Callouts
 
-- Labs 01, 15–18, 21, 24 and 25 are `proposed` (prompt only).
+- Labs 01, 15, 16, 18, 21, 24 and 25 are `proposed` (prompt only).
 - Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`).
-- Lab 01 still tests more than one thing; its split is pending (D-34). Lab 07 is trimmed to forks only. Labs 15–18, 21, 24 and 25 have one claim each but are not built.
+- Lab 01 still tests more than one thing; its split is pending (D-34). Lab 07 is trimmed to forks only. Labs 15, 16, 18, 21, 24 and 25 have one claim each but are not built.
 - Lab 28 (Beats tab in the chat example) is built on Lab 27's mechanism (D-45); live lens answers run long (a "short list" gave 8 bullets), and restart persistence of lens state is untested. Lab 29 (System One verdicts on beats) is not written yet.
 - The extraction lab (D-33) is Lab 26. Its models ran live through Mycel; Firecrawl, Exa and Parallel have run only against fakes, because no vendor keys exist for the egress proxy and the proxy is not deployed.
 - Lab 11 has one recorded live pass through Mycel; its stability is not shown.
