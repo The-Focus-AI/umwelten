@@ -180,7 +180,7 @@ export const HabitatCronTask = defineTask<
       const firedAt = runtime.now();
       await runtime.commit(async (tx) => {
         if (conv) {
-          await conv.submit(tx, {
+          await conv.admit(tx, {
             type: "input",
             content: task.input.prompt,
             whenBusy: "followUp",
@@ -376,7 +376,7 @@ export function createTurnFanoutExtension(
             messageCount: compaction.messages.length,
             instructions: compaction.instructions,
           });
-          return summary ? { summary } : undefined;
+          return summary ? { kind: "summary" as const, summary } : undefined;
         },
       }),
     );

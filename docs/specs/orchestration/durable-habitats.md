@@ -3,7 +3,7 @@ kind: spec
 id: durable-habitats
 title: Host-Agnostic Durable Habitats and Multi-Agent Host
 layer: orchestration
-version: 6
+version: 7
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -35,6 +35,8 @@ Run each Habitat's conversations, forks, tasks, schedules, and UI state inside a
 - **Plain-HTTP proxy forwards**: Node's `http.request` throws synchronously on a non-`http:` URL, so a forward proxy must reject an `https://` URL sent as plain HTTP (400) before calling it, or one request kills the proxy for every agent.
 - **`inspect()` lists unfinished tasks only**: a finished tool call is absent from it, not reported as terminal. Resuming on a different model needs `configure({ model })` before `resume()`, because the conversation stores the model it started with.
 - **Probes see text only**: `TurnAnnotationProbe.evaluate` gets the last user and assistant text; auditing tool calls needs a `ToolTask` `afterTool` hook. `ConversationAnnotationsDoc` is `fork: "initial"`, so a fork starts with no annotations.
+- **pi 1.7 tagged results**: from pi-durable 1.6.1, the transaction form of `Conversation.submit(tx, draft)` is `admit(tx, draft)`, `beforeCompact` returns `{ kind: "summary", summary }` or `{ kind: "decline" }`, `onYield` returns `{ kind: "continue", continue }`, `SignalState` is `{ kind: "value" | "expired" }`, and tool parks are `{ kind: "sleep" | "wait", ... }`; `beforeTool` gates still return `{ sleep }`. The SQLite schema (2) and stored task versions are unchanged from 1.6, so existing `habitat.sqlite` files open as they are.
+- **pi-a2a 0.5.1 is patched**: it calls `conversation.submit(tx, …)`, which pi-durable 1.6.1 renamed, so every A2A message hangs. `patches/@leocavalcante__pi-a2a@0.5.1.patch` (in `pnpm-workspace.yaml` `patchedDependencies`) renames the call to `admit`; drop it when pi-a2a ships a release for pi-durable ≥ 1.6.1. pnpm 11 skips a newly added patch until `node_modules/.pnpm-workspace-state-v1.json` is removed or the lockfile changes.
 - **Tool-less forks**: `fork(at, { tools: [] })` passes pi-durable `AgentChange.tools` (registrations, not the names `AgentState.tools` stores). The fork's requests keep the parent's `toolsAdded` system messages and add one `toolsRemoved`, so the offered set is the replay of both.
 - **Repo guard wiring**: `DurableHabitat.open` installs `createRepoScopeExtension` only when `env` is set. A blocked call commits an ordinary error tool result carrying a diagnostic with code `blocked`; it checks only a tool's `path` argument.
 - **`fauxProvider` tool rounds in tests**: `@earendil-works/pi-ai`'s `fauxAssistantMessage(blocks)` defaults `stopReason` to `"stop"`; pass `{ stopReason: "toolUse" }` whenever scripting tool-call turns for `pi-durable`.

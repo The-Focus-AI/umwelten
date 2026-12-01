@@ -8,3 +8,5 @@ allowBuilds:
   esbuild: true
   protobufjs: true
   sharp: true
+patchedDependencies:
+  '@leocavalcante/pi-a2a@0.5.1': patches/@leocavalcante__pi-a2a@0.5.1.patch

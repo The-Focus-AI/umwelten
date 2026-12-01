@@ -27,6 +27,7 @@ RUN apt-get update \
 WORKDIR /habitat
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.json ./
+COPY patches ./patches/
 COPY packages/cli/package.json ./packages/cli/
 COPY packages/evaluation/package.json ./packages/evaluation/
 COPY packages/habitat/package.json ./packages/habitat/
