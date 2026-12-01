@@ -3,7 +3,7 @@ kind: spec
 id: evaluation-and-ranking
 title: Multi-Model Evaluation Suites, Pairwise Elo Ranking, Calibrated Judgments, and Scorecards
 layer: orchestration
-version: 5
+version: 6
 uses:
   - standards/uncapped-benchmark-generation@1
 ---
@@ -16,6 +16,7 @@ Evaluate and compare models directly over `@earendil-works/pi-ai` across determi
 
 - **[watchdog-abort-propagation]** (*NEVER*): Aborting an evaluation task's `AbortSignal` **NEVER** leaves the underlying `pi-ai` provider stream running in the background; cancellation propagates through `EvalSuite` and `runPiTurn` to the active HTTP request.
 - **[coding-grader-catches-committed-tampering]** (*NEVER*): The coding bench grader **NEVER** scores a run with edited protected tests, whether the agent left the edit uncommitted or committed it; protected files are restored from the checkout's baseline commit before grading and the run is marked as cheating with score 0.
+- **[live-runs-mycel-or-local]** (*NEVER*): A `--live` coding bench or model-watch run **NEVER** sends a request to a model vendor with a vendor key; cloud models come from the Mycel catalog, local servers are allowed, and naming a vendor provider as a model or judge exits before any request (D-28, D-35).
 
 ## Acceptance Criteria
 
