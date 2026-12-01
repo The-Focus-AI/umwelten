@@ -23,6 +23,7 @@ import {
   listMycelModels,
   loadPiModelsJsonInto,
   parseModelSpecString,
+  registerMycelProviderOn,
   registerPiProvider,
   resolvePiModel,
   resolveThinkingStreamOptions,
@@ -168,6 +169,49 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
     const mycel = createMycelAI({ apiKey: "sk-1", endUser: "u-1", baseUrl });
     const emb = await mycel.embed("m-1", "hi");
     expect(emb.embedding).toEqual([0.5, 0.25]);
+  });
+
+  it("sizes Mycel models from the catalogue and sends max_tokens only when the caller sets it", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    server = createServer((req, res) => {
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: "z-ai/glm-5.3-flash",
+                pricing: { prompt: 0.1, completion: 0.5 },
+                context_length: 1_048_576,
+                max_completion_tokens: 131_072,
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      let raw = "";
+      req.on("data", (c) => (raw += String(c)));
+      req.on("end", () => {
+        bodies.push(JSON.parse(raw) as Record<string, unknown>);
+        res.writeHead(500).end();
+      });
+    });
+    await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+    const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+    const models = createModels();
+    await registerMycelProviderOn(models, { apiKey: "sk-1", baseUrl, extraModelIds: ["seed-only"] });
+
+    const glm = models.getModel("mycel", "z-ai/glm-5.3-flash")!;
+    expect([glm.contextWindow, glm.maxTokens, glm.cost.output]).toEqual([1_048_576, 131_072, 0.5]);
+    const seed = models.getModel("mycel", "seed-only")!;
+    expect([seed.contextWindow, seed.maxTokens]).toEqual([131072, 131072]);
+
+    const context = { messages: [{ role: "user" as const, content: "hi", timestamp: 0 }] };
+    await models.completeSimple(glm, context, { maxRetries: 0 });
+    await models.completeSimple(glm, context, { maxRetries: 0, maxTokens: 500 });
+    expect(bodies.map((b) => b.max_tokens)).toEqual([undefined, 500]);
   });
 
   it("parses and formats provider:model[@effort] specs including Ollama tags", () => {
