@@ -40,7 +40,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | Lab | Tests | Status |
 | --- | --- | --- |
 | [06 · Crash mid-turn, resume cleanly](./06-durable-crash-resume/) | After SIGKILL mid-turn, reopening habitat.sqlite keeps every committed entry and resume() finishes the turn without re-running a finished tool call. | Learned |
-| [07 · Forks copy nothing](./07-durable-forks/) | Forking a DurableHabitat conversation at an entry creates one conversations row with a parent, copies no entries, and leaves the parent unchanged, while per-turn annotation probes start empty on the fork. | Learned |
+| [07 · Forks copy nothing](./07-durable-forks/) | Forking a DurableHabitat conversation at an entry creates one conversations row with a parent, copies no entries, and leaves the parent's entries unchanged. | Learned |
 | [08 · Cron survives eviction](./08-durable-cron-eviction/) | A sleeping durable HabitatCronTask keeps its wake().at deadline across HabitatHost idle eviction, and a transparent reload fires it on time and re-arms it. | Learned |
 | [09 · Mounted repos stay read-only](./09-repo-guards/) | createRepoScopeExtension lets a Habitat read a Mounted directory but blocks writes to it, leaving its checksum unchanged. | Learned |
 | [10 · Serve habitats over A2A](./10-habitats-over-a2a/) | One HabitatHost lazily opens per-habitat SQLite files on request and serves each one as an A2A 1.0 agent. | Built |

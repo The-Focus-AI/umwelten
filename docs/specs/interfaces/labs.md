@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 5
+version: 6
 ---
 
 ## Intent
@@ -39,6 +39,6 @@ Show how to run models and build agents on umwelten with labs that each test one
 
 - Labs 01, 15–18, 21, 24 and 25 are `proposed` (prompt only).
 - Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`).
-- Labs 01 and 07 still test more than one thing; the splits and trims are pending (D-34). Labs 15–18, 21, 24 and 25 have one claim each but are not built.
+- Lab 01 still tests more than one thing; its split is pending (D-34). Lab 07 is trimmed to forks only. Labs 15–18, 21, 24 and 25 have one claim each but are not built.
 - The extraction lab (D-33) is not written yet.
 - Lab 11 has one recorded live pass through Mycel; its stability is not shown.

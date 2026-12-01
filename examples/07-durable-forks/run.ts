@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Lab 07 — Durable forks and turn annotation probes.
+ * Lab 07 — Forks copy nothing.
  *
- * Forks a SQLite-backed `DurableHabitat` conversation at an entry, runs a
- * divergent turn on the fork, and checks that nothing was copied: the parent's
- * entries are unchanged and the fork is one `conversations` row with a parent.
- * Two `TurnAnnotationProbe`s record a value per turn in `ConversationAnnotationsDoc`,
- * which is `fork: "initial"`, so a fork starts with no annotations.
+ * Runs two turns on a SQLite-backed `DurableHabitat` root, forks at the first
+ * answer, and runs a different turn on the fork. Checks that the fork sees
+ * exactly the parent's entries up to the fork point, that the parent's
+ * entries are unchanged record for record, and, reading `habitat.sqlite`,
+ * that the fork is one `conversations` row with a parent that stores only its
+ * own new entries.
  *
  *   pnpm exec tsx examples/07-durable-forks/run.ts            # narrated run, offline faux model
  *   pnpm exec tsx examples/07-durable-forks/run.ts --smoke    # PASS/FAIL lines, exit 0 when all pass
@@ -14,9 +15,8 @@
  */
 
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -28,22 +28,12 @@ import {
   type FauxResponseFactory,
   type MutableModels,
 } from "@earendil-works/pi-ai";
-import {
-  defineExtension,
-  hook,
-  ToolTask,
-  type Conversation,
-  type Cursor,
-  type EntryRecord,
-  type Extension,
-  type ModelRef,
-} from "@earendil-works/pi-durable";
-import { DurableHabitat, type AnnotationRecord, type TurnAnnotationProbe } from "@umwelten/habitat";
+import { type Conversation, type Cursor, type EntryRecord, type ModelRef } from "@earendil-works/pi-durable";
+import { DurableHabitat } from "@umwelten/habitat";
 import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const CTX = BACKGROUND_CONTEXT;
 const FAUX_REF: ModelRef = { provider: "faux", modelId: "fork-lab" };
-const PROBE_IDS = ["summary-tag", "tool-audit"] as const;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -93,64 +83,16 @@ function fauxModels(owned: string): MutableModels {
   return models;
 }
 
-// ── Probes ──────────────────────────────────────────────────────────────
-
-/**
- * Probes only see the last user and assistant text, so `tool-audit` reads tool
- * calls that this `afterTool` hook queues during the turn.
- */
-function createToolAuditHook(audit: string[], root: string): Extension {
-  return defineExtension({
-    name: "lab.tool-audit",
-    hooks: [
-      hook(ToolTask, {
-        afterTool(call, result) {
-          const raw = call.arguments.path;
-          const path = typeof raw === "string" ? relative(root, resolve(raw)) : "-";
-          audit.push(`${call.name}:${path}:${result.isError ? "ERR" : "OK"}`);
-          return undefined;
-        },
-      }),
-    ],
-  });
-}
-
-function createProbes(audit: string[]): TurnAnnotationProbe[] {
-  return [
-    {
-      id: "summary-tag",
-      evaluate: ({ lastUserText, lastAssistantText }) => {
-        const words = lastAssistantText.split(/\s+/).filter(Boolean);
-        return `user=${lastUserText.length}ch asst=${words.length}w head="${words.slice(0, 4).join(" ")}"`;
-      },
-    },
-    {
-      id: "tool-audit",
-      evaluate: () => {
-        const calls = audit.splice(0, audit.length);
-        return calls.length > 0 ? calls.join(", ") : "no tools";
-      },
-    },
-  ];
-}
-
-async function annotations(habitat: DurableHabitat, conv: Conversation): Promise<AnnotationRecord[]> {
-  const all: AnnotationRecord[] = [];
-  for (const id of PROBE_IDS) all.push(...((await habitat.getAnnotations(id, conv.id))?.items ?? []));
-  return all;
-}
-
 // ── Drill ───────────────────────────────────────────────────────────────
 
 type Result = [name: string, ok: boolean, detail: string];
 
-async function forkDrill(root: string, models: MutableModels, ref: ModelRef, live: boolean, verbose: boolean): Promise<Result[]> {
+async function forkDrill(root: string, models: MutableModels, ref: ModelRef, verbose: boolean): Promise<Result[]> {
   const log = (s: string) => verbose && console.log(s);
   const owned = join(root, "owned-app");
   const workDir = join(root, "habitat");
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
-  const audit: string[] = [];
 
   const habitat = await DurableHabitat.open({
     id: "fork-lab",
@@ -160,8 +102,6 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, liv
     models,
     model: ref,
     instructions: `You are a coding agent. Your repository is ${owned}. Always pass absolute paths to tools.`,
-    fanout: { annotations: createProbes(audit) },
-    extensions: [createToolAuditHook(audit, root)],
   });
   let forkId: number;
   let rootId: number;
@@ -170,44 +110,36 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, liv
     const main = await habitat.root();
     rootId = main.id;
     const ask = async (conv: Conversation, label: string, prompt: string) => {
-      const key = (a: AnnotationRecord) => `${a.probeId}@${a.answerEntryId}@${a.createdAt}`;
-      const before = new Set((await annotations(habitat, conv)).map(key));
       const res = await habitat.ask(prompt, { conversation: conv });
-      const added = (await annotations(habitat, conv)).filter((a) => !before.has(key(a)));
       log(`\n[${label}] ${prompt}\n  assistant #${res.answerEntryId ?? "?"}: ${oneLine(res.text) || "(no text)"}`);
-      for (const a of added) log(`  ✎ ${a.probeId} @#${a.answerEntryId}: ${a.value}`);
-      return { ...res, added };
+      return res;
     };
+    const ids = (entries: EntryRecord[]) => entries.map((e) => Number(e.id));
 
-    // 1. Two turns on root; each turn gets one annotation per probe.
+    // 1. Two turns on root, then fork at the first answer, so the parent has entries after the fork point.
     const t1 = await ask(main, "root", "Hello, who are you? Answer in one sentence.");
-    const t2 = await ask(main, "root", `Use the write tool to write notes.txt in ${owned} with one line about this lab.`);
-    const perTurn = [t1, t2].every((t) => PROBE_IDS.every((p) => t.added.filter((a) => a.probeId === p && a.answerEntryId === t.answerEntryId).length === 1));
-    check("probes", perTurn, `each root turn recorded one annotation per probe [${PROBE_IDS.join(", ")}]`);
-    const toolLine = t2.added.find((a) => a.probeId === "tool-audit")?.value ?? "";
-    check("tool-audit", toolLine.includes("write:owned-app/notes.txt:OK") || (live && toolLine.length > 0), `turn 2 tool-audit = "${toolLine}"`);
-
-    // 2. Fork at the first answer and diverge.
+    await ask(main, "root", `Use the write tool to write notes.txt in ${owned} with one line about this lab.`);
     if (t1.answerEntryId === undefined) throw new Error("no first answer to fork from");
+    const forkAt = Number(t1.answerEntryId);
     const parentBefore = await allEntries(main);
     const branch = await habitat.fork(t1.answerEntryId, { from: main });
     forkId = branch.id;
-    const inheritedAnn = await annotations(habitat, branch);
-    check("fork-docs-empty", inheritedAnn.length === 0, `fork ${branch.id} starts with ${inheritedAnn.length} annotations (fork: "initial")`);
-    const inherited = (await allEntries(branch)).length;
+
+    const inherited = await allEntries(branch);
+    const upToFork = ids(parentBefore).filter((id) => id <= forkAt);
+    check("inherits-to-fork-point", JSON.stringify(ids(inherited)) === JSON.stringify(upToFork),
+      `fork ${branch.id} sees entries [${ids(inherited).join(", ")}]; parent up to #${forkAt}: [${upToFork.join(", ")}]; ${ids(parentBefore).length - upToFork.length} later parent entries left out`);
+
+    // 2. A different turn on the fork; the parent's records stay identical.
     const b = await ask(branch, `fork-${branch.id}`, `Different plan: use the write tool to write plan-b.txt in ${owned} with one line.`);
-    const branchEntries = await allEntries(branch);
-    branchNew = branchEntries.length - inherited;
+    branchNew = (await allEntries(branch)).length - inherited.length;
     const parentAfter = await allEntries(main);
     const leaked = parentAfter.some((e) => e.id === b.answerEntryId);
     check(
       "parent-unchanged",
-      parentAfter.length === parentBefore.length && !leaked && branchNew > 0,
-      `parent entries ${parentBefore.length} -> ${parentAfter.length}; fork sees ${inherited} inherited + ${branchNew} new`,
+      JSON.stringify(parentAfter) === JSON.stringify(parentBefore) && !leaked && branchNew > 0,
+      `parent's ${parentBefore.length} entry records identical before and after; fork added ${branchNew} of its own`,
     );
-    const forkAnn = await annotations(habitat, branch);
-    check("fork-probes", forkAnn.length === PROBE_IDS.length && forkAnn.every((a) => a.answerEntryId === b.answerEntryId), `fork has ${forkAnn.length} annotations, all for its own turn #${b.answerEntryId ?? "?"}`);
-    if (!live) check("fork-side-effect", existsSync(join(owned, "plan-b.txt")), "plan-b.txt written by the fork turn");
   } finally {
     await habitat.close();
   }
@@ -251,7 +183,7 @@ async function main(): Promise<void> {
       ref = { provider: target.piModel.provider, modelId: target.piModel.id };
     }
     console.log(`Lab 07 root: ${root}\nModel: ${ref.provider}:${ref.modelId}${live ? " (live)" : " (offline faux)"}`);
-    const results = await forkDrill(root, models, ref, live, !smoke);
+    const results = await forkDrill(root, models, ref, !smoke);
     console.log("");
     for (const [name, pass, detail] of results) console.log(`${pass ? "PASS" : "FAIL"} ${name}: ${detail}`);
     ok = results.length > 0 && results.every(([, pass]) => pass);
