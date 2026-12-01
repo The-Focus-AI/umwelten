@@ -73,6 +73,46 @@
   .signin-btn { display: inline-block; margin-top: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; padding: 6px 14px; border-radius: 8px; }
   .signin-btn:hover { filter: brightness(1.08); }
 
+  /* sidebar tabs: "Connected sources" and, when the agent serves state.beats, "Beats" */
+  .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .tabs button { border: 0; border-radius: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 4px 10px; white-space: nowrap; }
+  .tabs button + button { border-left: 1px solid var(--line); }
+  .tabs button[aria-selected="true"] { background: #f1f0ec; color: var(--text); }
+  .tabs .count { color: var(--faint); font-weight: 500; margin-left: 2px; }
+  .pane-actions { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+  [hidden] { display: none !important; }
+
+  /* Beats tab: ask lens questions about a finished beat on a tool-less fork */
+  .beats-label { font-size: 11px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
+  .beats-label:first-child { margin-top: 0; }
+  .blist { display: flex; flex-direction: column; gap: 2px; }
+  .bi { text-align: left; border: 0; background: none; border-radius: 8px; padding: 5px 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: 13px; }
+  .bi:hover { background: #f1f0ec; }
+  .bi[aria-selected="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--accent); }
+  .bi .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bi .m { color: var(--faint); font-size: 12px; }
+  .bi .m.run { color: var(--warn); }
+  .lenses { display: flex; flex-wrap: wrap; gap: 6px; }
+  .lens { font-size: 12px; border-radius: 999px; padding: 2px 10px; }
+  .lens:not(:disabled):hover { border-color: var(--accent); color: var(--accent); }
+  .qa { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .qa .item-qa { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; }
+  .qa .q { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .qa .q b { color: var(--text); font-weight: 600; }
+  .qa .a { font-size: 13px; }
+  .qa .a > :first-child { margin-top: 0; } .qa .a > :last-child { margin-bottom: 0; }
+  .qa .a p { margin: 0 0 6px; } .qa .a ul, .qa .a ol { margin: 0 0 6px; padding-left: 18px; }
+  .qa .a code { background: #f4f3ef; padding: 1px 4px; border-radius: 4px; }
+  .qa .answering { color: var(--faint); font-size: 12.5px; }
+  .beat-note { color: var(--muted); font-size: 12.5px; background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 11px; margin-top: 8px; }
+  .beat-note.run { color: var(--warn); border-color: #f1d9a6; background: var(--warn-soft); border-style: solid; }
+  #beatAsk { display: flex; gap: 6px; margin-top: 12px; }
+  #beatAsk input { padding: 6px 9px; font-size: 13px; }
+  #beatAsk button { padding: 4px 10px; font-size: 13px; }
+  .fork-foot { color: var(--faint); margin-top: 8px; }
+  .beat-group { display: flex; flex-direction: column; gap: 14px; border-radius: 14px; margin: -6px -10px; padding: 6px 10px; }
+  .beat-group.sel { background: #efeee9; box-shadow: inset 3px 0 0 var(--accent); }
+
   /* conversation */
   main { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
   #stream { overflow-y: auto; padding: 28px 20px; }
@@ -157,7 +197,7 @@
     .ask .files { overflow-wrap: anywhere; }
     .ui-card .ui-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .composer { padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
-    input { font-size: 16px; } /* keeps iOS Safari from zooming on focus */
+    input, #beatAsk input { font-size: 16px; } /* keeps iOS Safari from zooming on focus */
     dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
     dialog pre { max-height: calc(100dvh - 52px); }
   }
@@ -186,7 +226,22 @@
 <div class="layout">
   <div class="scrim" id="scrim"></div>
   <aside id="sidebar">
-    <div class="side-head"><h2>Connected sources</h2><span><button class="link" id="toggleAdd">+ Add server</button> <button class="link side-close" id="closeDrawer" aria-label="Close">✕</button></span></div>
+    <div class="side-head">
+      <h2 id="sideTitle">Connected sources</h2>
+      <div class="tabs" id="sideTabs" role="tablist" hidden>
+        <button type="button" role="tab" id="tabSources" aria-controls="paneSources" aria-selected="true">Connected sources</button>
+        <button type="button" role="tab" id="tabBeats" aria-controls="paneBeats" aria-selected="false">Beats<span class="count" id="beatsCount"></span></button>
+      </div>
+      <button class="link side-close" id="closeDrawer" aria-label="Close">✕</button>
+    </div>
+    <div id="paneBeats" role="tabpanel" aria-labelledby="tabBeats" hidden>
+      <div id="beatsBody"></div>
+      <form id="beatAsk"><input id="beatQ" autocomplete="off" placeholder="Ask your own question…" /><button class="primary" id="beatSend">Ask</button></form>
+      <div class="error" id="beatErr"></div>
+      <div class="fork-foot mono" id="beatFork"></div>
+    </div>
+    <div id="paneSources" role="tabpanel">
+    <div class="pane-actions"><button class="link" id="toggleAdd">+ Add server</button></div>
     <form id="addForm">
       <input id="url" placeholder="MCP or A2A URL, e.g. http://127.0.0.1:7701/mcp" required />
       <div class="row"><input id="label" placeholder="label (optional)" /><button class="primary">Connect</button></div>
@@ -194,6 +249,7 @@
     </form>
     <div id="sources"></div>
     <div class="legend"><span><i class="status"></i>available</span><span><i class="status approved"></i>approved</span><span><i class="status active"></i>in use</span></div>
+    </div>
   </aside>
   <main>
     <div id="stream"><div class="col" id="messages"></div></div>
@@ -427,14 +483,19 @@ function renderStream(st) {
   const args = new Map();
   for (const m of st.messages) if (m.role === "assistant") for (const c of m.calls || []) args.set(c.id, c.arguments);
   const out = [];
+  // Each beat (a user message and everything up to the next one) is one group, so the Beats tab can highlight it.
+  let group = null, beat = 0;
+  const closeGroup = () => { if (group) out.push(`<div class="beat-group${highlighted() === beat ? " sel" : ""}" data-beat="${beat}">${group.join("")}</div>`); group = null; };
+  const push = (html) => (group ?? out).push(html);
   for (const m of st.messages) {
-    if (m.role === "user") out.push(`<div class="user">${esc(m.text)}</div>`);
-    else if (m.role === "assistant") { if (m.text) out.push(`<div class="assistant">${md(m.text)}</div>`); }
+    if (m.role === "user") { closeGroup(); beat++; group = [`<div class="user">${esc(m.text)}</div>`]; }
+    else if (m.role === "assistant") { if (m.text) push(`<div class="assistant">${md(m.text)}</div>`); }
     else {
-      out.push(`<details class="event ${m.isError ? "err" : ""}"><summary>${esc(eventLabel(m, args.get(m.callId)))}</summary><pre class="mono">${esc(m.text)}</pre></details>`);
-      (m.ui || []).forEach((r, i) => out.push(renderUi(m, r, i)));
+      push(`<details class="event ${m.isError ? "err" : ""}"><summary>${esc(eventLabel(m, args.get(m.callId)))}</summary><pre class="mono">${esc(m.text)}</pre></details>`);
+      (m.ui || []).forEach((r, i) => push(renderUi(m, r, i)));
     }
   }
+  closeGroup();
   for (const p of st.pending) out.push(renderAsk(p));
   if (st.busy && !st.pending.length) out.push(`<div class="thinking">Working…</div>`);
   if (st.error) out.push(`<div class="error">${esc(st.error)}</div>`);
@@ -452,15 +513,108 @@ function renderUsing(st) {
     : "";
 }
 
+// Beats tab (agents that serve `state.beats`): lens questions about a finished beat,
+// answered on one tool-less fork per beat. The main chat never sees them.
+let sideTab = "sources";
+let selBeat;            // index of the selected beat
+let selAuto = true;     // follow the latest beat until the operator picks one
+let lastState;
+const highlighted = () => (sideTab === "beats" ? selBeat : undefined);
+
+function applyTab() {
+  const beats = sideTab === "beats";
+  $("tabSources").setAttribute("aria-selected", String(!beats));
+  $("tabBeats").setAttribute("aria-selected", String(beats));
+  $("paneSources").hidden = beats;
+  $("paneBeats").hidden = !beats;
+  document.querySelectorAll(".beat-group").forEach((g) => g.classList.toggle("sel", Number(g.dataset.beat) === highlighted()));
+}
+
+function lensLabel(id) {
+  return (lastState?.ui?.beats?.lenses ?? []).find((l) => l.id === id)?.label ?? id;
+}
+
+function renderBeats(st) {
+  const has = Array.isArray(st.beats);
+  $("sideTabs").hidden = !has;
+  $("sideTitle").hidden = has;
+  if (!has) { if (sideTab === "beats") sideTab = "sources"; applyTab(); return; }
+  const beats = st.beats;
+  $("beatsCount").textContent = beats.length ? ` ${beats.length}` : "";
+  if (selAuto || !beats.some((b) => b.index === selBeat)) selBeat = beats.at(-1)?.index;
+  const cur = beats.find((b) => b.index === selBeat);
+  const lenses = st.ui?.beats?.lenses ?? [];
+  const parts = [];
+  if (st.beatsError) parts.push(`<div class="error">Couldn't list beats: ${esc(st.beatsError)}</div>`);
+  if (!beats.length) {
+    parts.push(`<div class="beat-note">No beats yet. A beat is one message and everything the agent does until it waits for you again. Once one finishes you can ask about it here; the main chat never sees those questions.</div>`);
+  } else {
+    parts.push(`<div class="beats-label">Beats</div><div class="blist">${beats.map((b) => {
+      const meta = b.status === "running" ? `<span class="m run">running</span>`
+        : !b.answerEntryId ? `<span class="m">no answer</span>`
+        : `<span class="m">${b.lens?.qa.length ?? 0} asked</span>`;
+      return `<button class="bi" data-beat="${b.index}" aria-selected="${b.index === selBeat}" title="${esc(b.prompt)}" onclick="pickBeat(${b.index})"><span class="p">${b.index} · ${esc(b.prompt)}</span>${meta}</button>`;
+    }).join("")}</div>`);
+  }
+  const askable = cur && cur.status === "finished" && cur.answerEntryId;
+  if (cur && cur.status === "running") {
+    const open = beats.filter((b) => b.status === "finished" && b.answerEntryId).map((b) => b.index);
+    parts.push(`<div class="beat-note run" data-testid="beat-running">Beat ${cur.index} is still running. Its lens opens when the agent waits again${open.length ? `; ${open.length === 1 ? `beat ${open[0]} stays` : `beats ${open.join(", ")} stay`} askable now` : ""}.</div>`);
+  } else if (cur && !cur.answerEntryId) {
+    parts.push(`<div class="beat-note">Beat ${cur.index} has no answer to ask about${cur.error ? `: ${esc(cur.error)}` : ""}.</div>`);
+  } else if (cur) {
+    const asked = new Set((cur.lens?.qa ?? []).map((q) => q.lens).filter(Boolean));
+    parts.push(`<div class="beats-label">Ask about beat ${cur.index}</div>`);
+    parts.push(`<div class="lenses">${lenses.map((l) => `<button class="lens" data-lens="${esc(l.id)}" ${asked.has(l.id) || cur.lens?.asking ? "disabled" : ""} onclick="askBeat({ lens: '${esc(l.id)}' })">${esc(l.label)}</button>`).join("")}</div>`);
+    const qa = cur.lens?.qa ?? [];
+    parts.push(qa.length
+      ? `<div class="qa">${qa.map((q) => `<div class="item-qa"><div class="q" title="${esc(q.question)}">${q.lens ? `<b>${esc(lensLabel(q.lens))}</b>` : esc(q.question)}</div>${
+          q.answer !== undefined ? `<div class="a">${md(q.answer)}</div>` : q.error ? `<div class="error">${esc(q.error)}</div>` : `<div class="answering">answering…</div>`}</div>`).join("")}</div>`
+      : `<div class="beat-note">No questions yet. The first one creates the fork.</div>`);
+  }
+  $("beatsBody").innerHTML = parts.join("");
+  $("beatAsk").hidden = !askable;
+  $("beatQ").placeholder = cur ? `Your question about beat ${cur.index}…` : "Your question…";
+  $("beatQ").disabled = $("beatSend").disabled = !askable || Boolean(cur.lens?.asking);
+  $("beatFork").textContent = askable
+    ? `${cur.lens?.forkId !== undefined ? `fork #${cur.lens.forkId} at answer #${cur.answerEntryId}` : `fork at answer #${cur.answerEntryId} on first question`} · tools: none`
+    : "";
+  applyTab();
+}
+
+window.pickBeat = (index) => {
+  selBeat = index; selAuto = false; $("beatErr").textContent = "";
+  if (lastState) renderBeats(lastState);
+  document.querySelector(`.beat-group[data-beat="${index}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+};
+window.askBeat = async (q) => {
+  const cur = lastState?.beats?.find((b) => b.index === selBeat);
+  if (!cur?.answerEntryId) return;
+  $("beatErr").textContent = "";
+  try { await api("/api/beats/ask", { answerEntryId: cur.answerEntryId, ...q }); selAuto = false; }
+  catch (err) { $("beatErr").textContent = err.message; }
+  poll();
+};
+$("beatAsk").onsubmit = async (e) => {
+  e.preventDefault();
+  const question = $("beatQ").value.trim();
+  if (!question) return;
+  $("beatQ").value = "";
+  await askBeat({ question });
+};
+$("tabSources").onclick = () => { sideTab = "sources"; applyTab(); };
+$("tabBeats").onclick = () => { sideTab = "beats"; applyTab(); };
+
 async function poll() {
   try {
     const st = await api("/api/state");
     const sig = JSON.stringify(st);
     if (sig === lastSig) return;
     lastSig = sig;
+    lastState = st;
     const nSkills = st.servers.reduce((a, s) => a + s.skills.length, 0);
     $("drawerCount").textContent = st.servers.length ? `${nSkills} skill${nSkills === 1 ? "" : "s"}` : "Sources";
-    renderHeader(st); renderSources(st); renderStream(st); renderUsing(st);
+    renderHeader(st); renderSources(st); renderBeats(st); renderStream(st); renderUsing(st);
     $("send").disabled = st.busy;
     $("newChat").disabled = st.busy || st.pending.length > 0 || st.messages.length === 0;
   } catch (e) {

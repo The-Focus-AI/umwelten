@@ -60,6 +60,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [16 · Many MCP tools behind tool_search](./16-mcp-tool-search/) | With 60 bridged MCP tools deferred behind tool_search, each turn's prompt carries far fewer tokens than with all 60 offered, and the model still calls the right tools. | Proposed |
 | [17 · An A2A habitat as an MCP tool](./17-a2a-to-mcp-bridge/) | Through a thin A2A→MCP bridge, an MCP client calls an A2A habitat as one tool and gets its answer plus its ui:// view as an embedded resource, without holding the A2A token. | Proposed |
 | [18 · An agent operates its own ui:// app](./18-agent-operable-ui/) | For state that lives only inside a ui:// app, pull (calling tools the app registered) finishes a form task in fewer calls than clicking, while push alone can't finish it. | Proposed |
+| [28 · A beat lens in the chat sidebar](./28-beat-lens-in-chat/) | The chat example's Beats tab asks lens questions about a finished beat on one tool-less fork per beat, while the main chat keeps running; the lens never reaches a tool or changes the main transcript, and a running beat is refused. | Learned |
 
 ### Code & ship
 
@@ -77,7 +78,7 @@ These are not labs. They hold shared code and tools the labs and the site use.
 
 | Folder | What it is |
 | --- | --- |
-| [`_chat/`](./_chat/) | The chat client and MCP skill server that labs 13 and 14 plug into (`pnpm run demo:mcp-skills`). |
+| [`_chat/`](./_chat/) | The chat client and MCP skill server that labs 13, 14 and 28 plug into (`pnpm run demo:mcp-skills`). |
 | [`_coding-bench/`](./_coding-bench/) | The coding benchmark CLI over Lab 19's grader: model matrix, live `mycel:` runs and the site's results table (`pnpm run bench:code`, `bench:interactive`). |
 | [`_model-watch/`](./_model-watch/) | The model matrix runner behind the site's Model Explorer (`pnpm run site:bench`). |
 | [`_model-showdown/`](./_model-showdown/) | Report generator for model-watch results. |
