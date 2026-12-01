@@ -91,6 +91,8 @@ export interface ModelSpec {
   name: string;
   reasoningEffort?: ThinkingEffort;
   contextLength?: number;
+  /** Most tokens one response can hold, when the catalogue says. */
+  maxOutputTokens?: number;
   baseUrl?: string;
   extraBody?: Record<string, unknown>;
   costs?: {
@@ -506,10 +508,13 @@ export async function registerMycelProviderOn(
     "gaia-host";
 
   const headers = { "X-Mycel-End-User": endUser };
-  const discovered = new Map<string, typeof DEFAULT_COST>();
-  discovered.set("default", DEFAULT_COST);
+  const discovered = new Map<
+    string,
+    { cost: typeof DEFAULT_COST; contextLength?: number; maxOutputTokens?: number }
+  >();
+  discovered.set("default", { cost: DEFAULT_COST });
   for (const id of options?.extraModelIds ?? []) {
-    discovered.set(id, DEFAULT_COST);
+    discovered.set(id, { cost: DEFAULT_COST });
   }
 
   if (apiKey || process.env.MYCEL_URL) {
@@ -517,10 +522,14 @@ export async function registerMycelProviderOn(
       const cat = await listMycelModels(apiKey, rawBase);
       for (const entry of cat) {
         discovered.set(entry.name, {
-          input: entry.costs?.promptTokens ?? 0,
-          output: entry.costs?.completionTokens ?? 0,
-          cacheRead: entry.costs?.promptTokens ?? 0,
-          cacheWrite: 0,
+          cost: {
+            input: entry.costs?.promptTokens ?? 0,
+            output: entry.costs?.completionTokens ?? 0,
+            cacheRead: entry.costs?.promptTokens ?? 0,
+            cacheWrite: 0,
+          },
+          contextLength: entry.contextLength,
+          maxOutputTokens: entry.maxOutputTokens,
         });
       }
     } catch {
@@ -530,7 +539,7 @@ export async function registerMycelProviderOn(
 
   const piModelList: PiModel<"openai-completions">[] = Array.from(
     discovered.entries(),
-  ).map(([id, cost]) => ({
+  ).map(([id, { cost, contextLength, maxOutputTokens }]) => ({
     id,
     name: id,
     api: "openai-completions",
@@ -539,8 +548,10 @@ export async function registerMycelProviderOn(
     input: ["text", "image"],
     cost,
     reasoning: true,
-    contextWindow: 131072,
-    maxTokens: 32768,
+    // Limits come from Mycel's catalogue. `maxTokens` only describes the
+    // model: requests carry `max_tokens` only when the caller sets one (below).
+    contextWindow: contextLength ?? 131072,
+    maxTokens: maxOutputTokens ?? contextLength ?? 131072,
     compat: {
       supportsUsageInStreaming: true,
       maxTokensField: "max_tokens",
@@ -550,6 +561,32 @@ export async function registerMycelProviderOn(
     },
     headers,
   }));
+
+  // pi-ai's streamSimple always sends `max_tokens`, falling back to
+  // `model.maxTokens`. Reasoning and the answer share that budget, so a
+  // default cap can end a turn mid-thought with no reply. Mycel requests cap
+  // output only when the caller asks to.
+  const completions = openAICompletionsApi();
+  const streamWithoutDefaultMaxTokens: typeof completions.streamSimple = (
+    model,
+    context,
+    streamOptions,
+  ) =>
+    completions.streamSimple(
+      model,
+      context,
+      streamOptions?.maxTokens
+        ? streamOptions
+        : {
+            ...streamOptions,
+            onPayload: async (payload, payloadModel) => {
+              const next = ((await streamOptions?.onPayload?.(payload, payloadModel)) ??
+                payload) as Record<string, unknown>;
+              const { max_tokens: _cap, max_completion_tokens: _cap2, ...rest } = next;
+              return rest;
+            },
+          },
+    );
 
   targetModels.setProvider(
     createProvider({
@@ -571,7 +608,7 @@ export async function registerMycelProviderOn(
         },
       },
       models: piModelList as PiModel<PiApi>[],
-      api: openAICompletionsApi(),
+      api: { ...completions, streamSimple: streamWithoutDefaultMaxTokens },
     }),
   );
 }
@@ -1502,6 +1539,7 @@ export async function listMycelModels(
       id: string;
       pricing?: { prompt?: number; completion?: number };
       context_length?: number;
+      max_completion_tokens?: number;
     }>;
     error?: unknown;
   };
@@ -1514,6 +1552,7 @@ export async function listMycelModels(
     provider: "mycel",
     name: m.id,
     contextLength: m.context_length,
+    maxOutputTokens: m.max_completion_tokens,
     costs: {
       promptTokens: m.pricing?.prompt ?? 0,
       completionTokens: m.pricing?.completion ?? 0,
