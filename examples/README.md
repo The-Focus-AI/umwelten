@@ -55,7 +55,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [23 · A2A tasks carry ui:// views](./23-a2a-view-artifacts/) | An A2A task carries its turn's ui:// views as text/html URL artifacts on the agent's origin, behind its bearer token, sandboxed, with an unguessable URL. | Learned |
 | [14 · Two-way MCP App](./14-two-way-mcp-app/) | A ui:// view calls app-only tools on its MCP server through the host without a model turn, while the model changes the same state from chat. | Folded back |
 | [15 · MCP OAuth sign-in once, refresh after](./15-mcp-oauth-refresh/) | RemoteMcpClient signs in to an mcp-serve OAuth 2.1 server once, and after its access token expires keeps calling tools by refreshing, without a second sign-in. | Proposed |
-| [16 · Many MCP tools: direct, search or codemode](./16-many-tool-scaling/) | With 60+ MCP tools connected, direct schemas, lazy tool-search and codemode trade prompt tokens against selection accuracy and turns. | Proposed |
+| [16 · Many MCP tools behind tool_search](./16-mcp-tool-search/) | With 60 bridged MCP tools deferred behind tool_search, each turn's prompt carries far fewer tokens than with all 60 offered, and the model still calls the right tools. | Proposed |
 | [17 · Probe any URL and bridge A2A to MCP](./17-url-probe-bridge/) | One probe classifies any URL as A2A or MCP with its auth scheme, and a thin bridge exposes an A2A habitat as MCP tools with its ui:// views. | Proposed |
 | [18 · An agent operates its own ui:// app](./18-agent-operable-ui/) | Push, pull (app-registered tools) or click: which way lets an agent read and operate a ui:// app in the fewest calls, with destructive actions still gated on a person. | Proposed |
 
