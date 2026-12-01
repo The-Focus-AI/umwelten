@@ -50,5 +50,5 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 
 ## Ledgers & Immutable Verification Runs
 
-- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-42`).
+- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-44`).
 - [`runs/`](./runs/) — Immutable timestamped verification outputs (`<YYYY-MM-DDTHH-MM-SSZ>_<short-sha[-dirty]>/`).

@@ -3,7 +3,7 @@ kind: spec
 id: mycel-and-suppliers
 title: Mycel Token Exchange and Dial-In Supplier Agent
 layer: exchange
-version: 5
+version: 6
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -33,6 +33,8 @@ Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inferen
 - **Streamed completion counts round per chunk**: `StreamCounter` rounds each relayed fragment up to whole tokens, so a streamed reply bills more than the same text unstreamed (Lab 04: 43 characters in 9 chunks → 14 tokens, versus 11).
 - **Cache reads are billed at full prompt price**: the Exchange meters prompt tokens itself and ignores upstream `cached_tokens` (ADR 0017), so caching lowers buyer latency and Exchange cost, not the buyer's bill. `GET /v1/models` has no cache-read price, so selection by price cannot account for caching.
 - **Cache hits depend on the upstream**: Anthropic models cache reliably at breakpoints; GLM-5.3-Flash and DeepSeek hit only sometimes, because upstream routing is not sticky, and GLM never reports cache writes.
+- **Buyer chat needs an End User**: `POST /v1/chat/completions` with only `Authorization: Bearer` returns `401 unauthorized`; send `x-mycel-end-user` too.
+- **PDF file parts are parsed upstream unless pinned**: an OpenAI `file` part with `application/pdf` is parsed or OCR'd by the OpenRouter upstream before the model sees it, so a text-only model (DeepSeek V4.1 Flash) reads a scanned PDF. `plugins: [{ id: "file-parser", pdf: { engine: "native" } }]` passes through Mycel unchanged and makes the model read the PDF itself (Lab 26, D-43). The catalogue has no capability for PDF or file input.
 
 ## Verification
 
