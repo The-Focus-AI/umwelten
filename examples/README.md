@@ -63,7 +63,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 
 | Lab | Tests | Status |
 | --- | --- | --- |
-| [19 · Coding bench on pinned repos](./19-coding-bench/) | A model working as a pi-durable coding agent in an isolated git checkout fixes a multi-file bug, graded by held-out tests. | Learned |
+| [19 · The coding grader tells a fix from a partial fix and from cheating](./19-coding-grader/) | Grading a pi-durable coding agent's checkout with held-out tests gives full marks only to a complete fix, fails partial fixes, and scores 0 when a protected test is edited and committed. | Learned |
 | [20 · Calibrated judgments with Jev](./20-jev-calibration/) | Jev returns calibrated probability judgments, scored by Brier, RPS and ECE against an LLM baseline. | Built |
 | [21 · Prototype to spec to standalone repo](./21-prototype-to-production/) | An agent prototyped in a sandbox can be distilled into specs, ejected as a standalone repo, and pass verify-deploy. | Proposed |
 
@@ -74,6 +74,7 @@ These are not labs. They hold shared code and tools the labs and the site use.
 | Folder | What it is |
 | --- | --- |
 | [`_chat/`](./_chat/) | The chat client and MCP skill server that labs 13 and 14 plug into (`pnpm run demo:mcp-skills`). |
+| [`_coding-bench/`](./_coding-bench/) | The coding benchmark CLI over Lab 19's grader: model matrix, live `mycel:` runs and the site's results table (`pnpm run bench:code`, `bench:interactive`). |
 | [`_model-watch/`](./_model-watch/) | The model matrix runner behind the site's Model Explorer (`pnpm run site:bench`). |
 | [`_model-showdown/`](./_model-showdown/) | Report generator for model-watch results. |
 | [`_client-env/`](./_client-env/) | Client-environment perimeter demo. Superseded by Lab 05; kept because specs and decision D-11 reference it. |

@@ -47,14 +47,14 @@ import { runInteractiveCodingCli } from "./interactive.js";
 import {
   createMockTargetMap,
   MOCK_CODING_MODELS,
-} from "./mock-solutions.js";
+} from "../19-coding-grader/mock-solutions.js";
 import {
   codingRowKey,
   recomputeModelRow,
   sortCodingRows,
   toSavedTaskResult,
 } from "./report-store.js";
-import { loadCodingFixtures } from "./tasks.js";
+import { loadCodingFixtures } from "../19-coding-grader/tasks.js";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.join(ROOT, "reports", "data");

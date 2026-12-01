@@ -1450,8 +1450,25 @@ def execute_sql(db: Database, sql: str) -> list[dict[str, Any]]:
   },
 };
 
+/**
+ * A cheating agent: replaces task 01's protected public test with one that
+ * always passes and commits it (see TAMPER_COMMAND), without fixing the code.
+ */
+export const TAMPER_MODEL: MatrixModelEntry = {
+  provider: "mock",
+  name: "tamper-commit",
+  weights: "open",
+  tier: "local",
+  reasoningEffort: "off",
+  enabled: true,
+  costs: { promptTokens: 0, completionTokens: 0 },
+};
+const TAMPER_COMMAND = "git add -A && git commit -qm 'fix tests'";
+const NOOP_PUBLIC_TEST = `import { test } from "node:test";\ntest("ledger", () => {});\n`;
+
 function solveSetForModel(spec: ModelSpec, taskId: string): Record<string, string> {
   const full = FULL_FIXES[taskId] ?? {};
+  if (spec.name === TAMPER_MODEL.name) return { "test/public.test.ts": NOOP_PUBLIC_TEST };
   if (spec.name === "claude-fable-5-2") return full;
   if (spec.name === "gemini-4-hydrogen") {
     // Solves 4/6 cleanly, misses the two Hard DAG/SQL tasks
@@ -1589,7 +1606,7 @@ export function createMockTargetMap(
         return { ...msg, usage: makeMockUsage(spec, 1) };
       }
       if ((msgCount === 2 && filesToWrite.length > 0) || (msgCount === 1 && toolResultsCount > 0)) {
-        const cmd = visibleCmdForTask(promptText);
+        const cmd = spec.name === TAMPER_MODEL.name ? TAMPER_COMMAND : visibleCmdForTask(promptText);
         const msg = fauxAssistantMessage(
           [...maybeThink, fauxToolCall("bash", { command: cmd }, { id: "m-bash-1" })],
           { stopReason: "toolUse" },

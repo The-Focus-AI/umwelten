@@ -37,12 +37,12 @@ import {
   selectMatrixModels,
   type MatrixModelEntry,
 } from "../examples/_shared/model-matrix.js";
-import { createMockTargetMap } from "../examples/19-coding-bench/mock-solutions.js";
+import { createMockTargetMap } from "../examples/19-coding-grader/mock-solutions.js";
 import {
   saveSingleRecordToCodingReport,
   type CodingBenchReportPayload,
-} from "../examples/19-coding-bench/report-store.js";
-import { loadCodingFixtures } from "../examples/19-coding-bench/tasks.js";
+} from "../examples/_coding-bench/report-store.js";
+import { loadCodingFixtures } from "../examples/19-coding-grader/tasks.js";
 import { renderBenchUiHtml } from "./bench-ui-html.js";
 import { LABS_CSS } from "./site-styles.js";
 
