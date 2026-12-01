@@ -485,6 +485,33 @@ export function registerPiProvider(provider: PiProvider): void {
   getPiModels().setProvider(provider);
 }
 
+/**
+ * The OpenAI-completions API for Mycel. pi-ai's streamSimple always sends
+ * `max_tokens`, falling back to `model.maxTokens`; reasoning and the answer
+ * share that budget, so a default cap can end a turn mid-thought with no
+ * reply. Mycel requests cap output only when the caller asks to.
+ */
+function mycelCompletionsApi() {
+  const completions = openAICompletionsApi();
+  const streamSimple: typeof completions.streamSimple = (model, context, streamOptions) =>
+    completions.streamSimple(
+      model,
+      context,
+      streamOptions?.maxTokens
+        ? streamOptions
+        : {
+            ...streamOptions,
+            onPayload: async (payload, payloadModel) => {
+              const next = ((await streamOptions?.onPayload?.(payload, payloadModel)) ??
+                payload) as Record<string, unknown>;
+              const { max_tokens: _cap, max_completion_tokens: _cap2, ...rest } = next;
+              return rest;
+            },
+          },
+    );
+  return { ...completions, streamSimple };
+}
+
 export async function registerMycelProviderOn(
   targetModels: MutableModels = getPiModels(),
   options?: {
@@ -548,10 +575,12 @@ export async function registerMycelProviderOn(
     input: ["text", "image"],
     cost,
     reasoning: true,
-    // Limits come from Mycel's catalogue. `maxTokens` only describes the
-    // model: requests carry `max_tokens` only when the caller sets one (below).
-    contextWindow: contextLength ?? 131072,
-    maxTokens: maxOutputTokens ?? contextLength ?? 131072,
+    // Limits come only from Mycel's catalogue; an unpublished limit is 0
+    // (unknown), never a guess. pi-durable skips threshold compaction at
+    // contextWindow 0 and still compacts on a provider overflow error.
+    // Requests carry `max_tokens` only when the caller sets one.
+    contextWindow: contextLength ?? 0,
+    maxTokens: maxOutputTokens ?? 0,
     compat: {
       supportsUsageInStreaming: true,
       maxTokensField: "max_tokens",
@@ -561,32 +590,6 @@ export async function registerMycelProviderOn(
     },
     headers,
   }));
-
-  // pi-ai's streamSimple always sends `max_tokens`, falling back to
-  // `model.maxTokens`. Reasoning and the answer share that budget, so a
-  // default cap can end a turn mid-thought with no reply. Mycel requests cap
-  // output only when the caller asks to.
-  const completions = openAICompletionsApi();
-  const streamWithoutDefaultMaxTokens: typeof completions.streamSimple = (
-    model,
-    context,
-    streamOptions,
-  ) =>
-    completions.streamSimple(
-      model,
-      context,
-      streamOptions?.maxTokens
-        ? streamOptions
-        : {
-            ...streamOptions,
-            onPayload: async (payload, payloadModel) => {
-              const next = ((await streamOptions?.onPayload?.(payload, payloadModel)) ??
-                payload) as Record<string, unknown>;
-              const { max_tokens: _cap, max_completion_tokens: _cap2, ...rest } = next;
-              return rest;
-            },
-          },
-    );
 
   targetModels.setProvider(
     createProvider({
@@ -608,7 +611,7 @@ export async function registerMycelProviderOn(
         },
       },
       models: piModelList as PiModel<PiApi>[],
-      api: { ...completions, streamSimple: streamWithoutDefaultMaxTokens },
+      api: mycelCompletionsApi(),
     }),
   );
 }
@@ -678,6 +681,9 @@ export async function resolvePiModel(
       headers: endpointDefaults?.headers?.(),
       extraBody: mergedExtraBody,
       cost,
+      ...(providerId === "mycel"
+        ? { limits: { contextWindow: spec.contextLength ?? 0, maxTokens: spec.maxOutputTokens ?? 0 } }
+        : {}),
     });
   }
 
@@ -763,6 +769,10 @@ export async function resolvePiModel(
         ? mergePayloadObjects(endpoint.extraBody ?? {}, spec.extraBody ?? {})
         : undefined;
     let cost = DEFAULT_COST;
+    let limits: { contextWindow: number; maxTokens: number } | undefined =
+      spec.provider === "mycel"
+        ? { contextWindow: spec.contextLength ?? 0, maxTokens: spec.maxOutputTokens ?? 0 }
+        : undefined;
     if (spec.costs) {
       cost = {
         input: spec.costs.promptTokens,
@@ -777,6 +787,10 @@ export async function resolvePiModel(
           process.env.MYCEL_URL,
         );
         const entry = catalogue.find((m) => m.name === spec.name);
+        limits = {
+          contextWindow: spec.contextLength ?? entry?.contextLength ?? 0,
+          maxTokens: spec.maxOutputTokens ?? entry?.maxOutputTokens ?? 0,
+        };
         if (entry?.costs) {
           cost = {
             input: entry.costs.promptTokens,
@@ -799,6 +813,7 @@ export async function resolvePiModel(
       headers,
       extraBody: mergedExtraBody,
       cost,
+      ...(limits ? { limits } : {}),
     });
   }
 
@@ -816,6 +831,8 @@ function createAdHocTarget(input: {
   headers?: Record<string, string>;
   extraBody?: Record<string, unknown>;
   cost?: typeof DEFAULT_COST;
+  /** Mycel only: limits from its catalogue; unpublished limits are 0 (unknown). */
+  limits?: { contextWindow: number; maxTokens: number };
 }): ResolvedPiInvocationTarget {
   const piModel: PiModel<typeof input.api> = {
     id: input.modelId,
@@ -826,8 +843,10 @@ function createAdHocTarget(input: {
     input: ["text", "image"],
     cost: input.cost ?? DEFAULT_COST,
     reasoning: true,
-    contextWindow: input.api === "google-generative-ai" ? 1048576 : 131072,
-    maxTokens: input.api === "anthropic-messages" ? 64000 : 32768,
+    contextWindow:
+      input.limits?.contextWindow ??
+      (input.api === "google-generative-ai" ? 1048576 : 131072),
+    maxTokens: input.limits?.maxTokens ?? (input.api === "anthropic-messages" ? 64000 : 32768),
     ...(input.api === "openai-completions"
       ? {
           compat: {
@@ -850,7 +869,9 @@ function createAdHocTarget(input: {
       ? anthropicMessagesApi()
       : input.api === "google-generative-ai"
         ? googleGenerativeAIApi()
-        : openAICompletionsApi();
+        : input.providerId === "mycel"
+          ? mycelCompletionsApi()
+          : openAICompletionsApi();
 
   const models = createModels({
     identity: { userAgent: { custom: "umwelten/0.7.1" }, attribution: null },

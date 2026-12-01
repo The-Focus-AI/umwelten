@@ -206,12 +206,14 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
     const glm = models.getModel("mycel", "z-ai/glm-5.3-flash")!;
     expect([glm.contextWindow, glm.maxTokens, glm.cost.output]).toEqual([1_048_576, 131_072, 0.5]);
     const seed = models.getModel("mycel", "seed-only")!;
-    expect([seed.contextWindow, seed.maxTokens]).toEqual([131072, 131072]);
+    // No published limits: unknown (0), not an invented window that would trigger early compaction.
+    expect([seed.contextWindow, seed.maxTokens]).toEqual([0, 0]);
 
     const context = { messages: [{ role: "user" as const, content: "hi", timestamp: 0 }] };
     await models.completeSimple(glm, context, { maxRetries: 0 });
     await models.completeSimple(glm, context, { maxRetries: 0, maxTokens: 500 });
-    expect(bodies.map((b) => b.max_tokens)).toEqual([undefined, 500]);
+    await models.completeSimple(seed, context, { maxRetries: 0 });
+    expect(bodies.map((b) => b.max_tokens)).toEqual([undefined, 500, undefined]);
   });
 
   it("parses and formats provider:model[@effort] specs including Ollama tags", () => {

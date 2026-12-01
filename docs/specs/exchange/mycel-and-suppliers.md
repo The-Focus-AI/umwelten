@@ -3,7 +3,7 @@ kind: spec
 id: mycel-and-suppliers
 title: Mycel Token Exchange and Dial-In Supplier Agent
 layer: exchange
-version: 6
+version: 7
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -35,6 +35,7 @@ Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inferen
 - **Cache hits depend on the upstream**: Anthropic models cache reliably at breakpoints; GLM-5.3-Flash and DeepSeek hit only sometimes, because upstream routing is not sticky, and GLM never reports cache writes.
 - **Buyer chat needs an End User**: `POST /v1/chat/completions` with only `Authorization: Bearer` returns `401 unauthorized`; send `x-mycel-end-user` too.
 - **PDF file parts are parsed upstream unless pinned**: an OpenAI `file` part with `application/pdf` is parsed or OCR'd by the OpenRouter upstream before the model sees it, so a text-only model (DeepSeek V4.1 Flash) reads a scanned PDF. `plugins: [{ id: "file-parser", pdf: { engine: "native" } }]` passes through Mycel unchanged and makes the model read the PDF itself (Lab 26, D-43). The catalogue has no capability for PDF or file input.
+- **Unpublished limits are unknown, not guessed**: `@umwelten/pi` registers a Mycel model's `contextWindow` and `maxTokens` from the catalogue's `context_length` and `max_completion_tokens`, and as 0 when they are missing (D-47). pi-durable skips threshold compaction at a 0 window and compacts only on a provider overflow error, but Mycel relays a failed upstream as `{ error: "upstream_error", body }`, so pi-ai reports `400 "upstream_error"` and `isContextOverflow` does not recognise an OpenRouter overflow behind it.
 
 ## Verification
 
