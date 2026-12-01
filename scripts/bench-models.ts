@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Manage the declarative benchmark model matrix (`examples/model-watch/models.json`).
+ * Manage the declarative benchmark model matrix (`examples/_model-watch/models.json`).
  *
  * Subcommands:
  *   list [--group <g>] [--all]

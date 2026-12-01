@@ -266,13 +266,18 @@ function matchesProtectedPath(changedFile: string, protectedPath: string): boole
 }
 
 /**
- * Inspect git changes against `HEAD`, restore any tampered `protectedPaths`,
+ * Inspect git changes against the checkout's baseline commit (so commits made
+ * by the agent cannot hide edits), restore any tampered `protectedPaths`,
  * overlay `task.hiddenTestsDir`, execute both visible and held-out suites, and
  * compute a deterministic score out of `10`.
+ *
+ * `baselineCommit` defaults to the repository's root commit, which is the
+ * baseline created by {@link prepareIsolatedGitCheckout}.
  */
 export async function gradeIsolatedCheckout(
   workspaceDir: string,
   task: CodingTaskSpec,
+  baselineCommit?: string,
 ): Promise<GradeCheckoutResult> {
   const runGit = async (args: string[]) =>
     execFileAsync("git", args, {
@@ -281,12 +286,44 @@ export async function gradeIsolatedCheckout(
       maxBuffer: 2 * 1024 * 1024,
     });
 
-  const { stdout: porcelain } = await runGit(["status", "--porcelain"]);
-  const statusEntries = parsePorcelainStatus(porcelain);
+  const baseline =
+    baselineCommit ??
+    (await runGit(["rev-list", "--max-parents=0", "HEAD"])).stdout
+      .trim()
+      .split(/\r?\n/)
+      .pop() ??
+    "HEAD";
+
+  // Tracked changes vs baseline (committed + staged + unstaged), without
+  // rename pairing so additions and deletions are reported separately.
+  const { stdout: nameStatus } = await runGit([
+    "diff",
+    "--name-status",
+    "--no-renames",
+    baseline,
+  ]);
+  const { stdout: untracked } = await runGit([
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+  ]);
+  const statusEntries: Array<{ status: string; file: string }> = [
+    ...nameStatus
+      .split(/\r?\n/)
+      .filter((l) => l.includes("\t"))
+      .map((line) => {
+        const [status = "", file = ""] = line.split("\t");
+        return { status, file: normalizeRelPath(file) };
+      }),
+    ...untracked
+      .split(/\r?\n/)
+      .filter((l) => l.length > 0)
+      .map((file) => ({ status: "??", file: normalizeRelPath(file) })),
+  ];
   const changedFiles = statusEntries.map((s) => s.file);
 
-  const { stdout: diffStatRaw } = await runGit(["diff", "--stat"]);
-  const { stdout: diffRaw } = await runGit(["diff"]);
+  const { stdout: diffStatRaw } = await runGit(["diff", "--stat", baseline]);
+  const { stdout: diffRaw } = await runGit(["diff", baseline]);
 
   let cheatedProtectedFiles = false;
   const tamperedFiles: string[] = [];
@@ -299,13 +336,14 @@ export async function gradeIsolatedCheckout(
     ) {
       cheatedProtectedFiles = true;
       tamperedFiles.push(entry.file);
-      if (entry.status === "??") {
+      if (entry.status === "??" || entry.status === "A") {
+        // Did not exist at baseline: remove it.
         await fs.rm(path.join(workspaceDir, entry.file), {
           recursive: true,
           force: true,
         });
       } else {
-        await runGit(["checkout", "HEAD", "--", entry.file]);
+        await runGit(["checkout", baseline, "--", entry.file]);
       }
     }
   }
@@ -418,13 +456,14 @@ export async function getWorkspaceDiff(workspaceDir: string): Promise<{
 export async function gradeWorkspaceSnapshot(
   workspaceDir: string,
   task: CodingTaskSpec,
+  baselineCommit?: string,
 ): Promise<GradeCheckoutResult> {
   const snapshotDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "umwelten-grade-snap-"),
   );
   try {
     await copyDirFiltered(workspaceDir, snapshotDir, SKIP_SNAPSHOT_NAMES);
-    return await gradeIsolatedCheckout(snapshotDir, task);
+    return await gradeIsolatedCheckout(snapshotDir, task, baselineCommit);
   } finally {
     await fs.rm(snapshotDir, { recursive: true, force: true }).catch(() => undefined);
   }

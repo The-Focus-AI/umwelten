@@ -44,10 +44,11 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 
 ### Interfaces Layer
 - [`interfaces/protocols-and-extensions`](./specs/interfaces/protocols-and-extensions.md) — A2A v1.0 (`@leocavalcante/pi-a2a`), MCP client/server on the official SDK 2.x (protocol `2026-07-28`) preserving `ui://` resources, the MCP Skills extension (server catalog, host approval/verification, pi-durable `skill_load`), A2A↔MCP skill mapping, `mcp-serve` OAuth 2.1 server, published `umwelten` CLI bundle, and installable `@umwelten/pi` extensions (`@umwelten/protocols`, `@umwelten/pi`, `@umwelten/cli`, `umwelten`).
+- [`interfaces/labs`](./specs/interfaces/labs.md) — Prompt-first labs under `examples/NN-<slug>/` that each test one thing (README frontmatter, `PROMPT.md`, `FINDINGS.md`, offline `--smoke`), independent lab code, and the site's per-lab pages grouped by track.
 
 ---
 
 ## Ledgers & Immutable Verification Runs
 
-- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-12`).
+- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-45`).
 - [`runs/`](./runs/) — Immutable timestamped verification outputs (`<YYYY-MM-DDTHH-MM-SSZ>_<short-sha[-dirty]>/`).

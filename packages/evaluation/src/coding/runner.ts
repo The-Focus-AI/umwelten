@@ -399,7 +399,7 @@ export async function runCodingTaskSession(
 
     const durationMs = Date.now() - startedAt;
     const metrics = aggregateSessionMetrics(entries, target.piModel);
-    const grade = await gradeIsolatedCheckout(checkout.dir, task);
+    const grade = await gradeIsolatedCheckout(checkout.dir, task, checkout.baselineCommit);
 
     const cacheKey = buildCodingCacheKey(spec, resolvedProfileId);
     const jsonOutPath = path.join(taskOutputDir, `${cacheKey}.json`);

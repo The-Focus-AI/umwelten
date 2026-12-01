@@ -91,6 +91,46 @@ describe('discoverAgentEndpoint — A2A', () => {
     const result = await discoverAgentEndpoint(`http://127.0.0.1:${port}/`);
     expect(result.auth).toBe('open');
   });
+
+  it('takes the JSON-RPC endpoint from an A2A 1.0 card’s supportedInterfaces', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/habitats/research/.well-known/agent-card.json') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            name: 'Research',
+            supportedInterfaces: [
+              { url: 'http://grpc.test/research', protocolBinding: 'GRPC', protocolVersion: '1.0' },
+              { url: 'http://jsonrpc.test/research/a2a', protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
+            ],
+            skills: [],
+          }),
+        );
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    const port = await listen(server);
+    const result = await discoverAgentEndpoint(`http://127.0.0.1:${port}/habitats/research`);
+    expect(result.kind).toBe('a2a');
+    expect(result.url).toBe('http://jsonrpc.test/research/a2a');
+  });
+
+  it('resolves a relative supportedInterfaces url against the card location', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/agents/x/.well-known/agent-card.json') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ name: 'X', supportedInterfaces: [{ url: '../a2a' }] }));
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    const port = await listen(server);
+    const result = await discoverAgentEndpoint(`http://127.0.0.1:${port}/agents/x`);
+    expect(result.url).toBe(`http://127.0.0.1:${port}/agents/x/a2a`);
+  });
 });
 
 describe('discoverAgentEndpoint — MCP', () => {
@@ -143,6 +183,37 @@ describe('discoverAgentEndpoint — MCP', () => {
     expect(result.kind).toBe('mcp');
     expect(result.auth).toBe('oauth-required');
     expect(result.capabilities).toEqual([]);
+  });
+
+  it('reports bearer on a 401 that does not advertise OAuth', async () => {
+    const server = createServer((req, res) => {
+      res.writeHead(req.url?.startsWith('/.well-known/') ? 404 : 401, {
+        'www-authenticate': 'Bearer realm="mcp"',
+      });
+      res.end();
+    });
+    const port = await listen(server);
+
+    const result = await discoverAgentEndpoint(`http://127.0.0.1:${port}/mcp`);
+    expect(result.kind).toBe('mcp');
+    expect(result.auth).toBe('bearer');
+    expect(result.capabilities).toEqual([]);
+  });
+
+  it('reports oauth-required when protected-resource metadata exists without a resource_metadata hint', async () => {
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/.well-known/oauth-protected-resource')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ resource: 'http://x.test/mcp', authorization_servers: ['http://as.test'] }));
+        return;
+      }
+      res.writeHead(401, { 'www-authenticate': 'Bearer' });
+      res.end();
+    });
+    const port = await listen(server);
+
+    const result = await discoverAgentEndpoint(`http://127.0.0.1:${port}/mcp`);
+    expect(result.auth).toBe('oauth-required');
   });
 });
 

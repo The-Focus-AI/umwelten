@@ -21,6 +21,7 @@ import {
   ToolResultEntry,
   Harness,
   MemoryStorage,
+  type AgentChange,
   type Conversation,
   type ConversationId,
   type EntryId,
@@ -316,6 +317,8 @@ export class DurableHabitat {
 
   /**
    * Fork a conversation at a specific committed `EntryId` (zero-copy SQLite fork).
+   * `tools` filters the fork's enabled tools (pi-durable `AgentChange.tools`):
+   * `[]` gives a fork whose model is offered no tools at all.
    */
   async fork(
     atEntryId: EntryId,
@@ -323,6 +326,7 @@ export class DurableHabitat {
       from?: Conversation;
       instructions?: string;
       model?: ModelRef;
+      tools?: AgentChange["tools"];
       ctx?: Context;
     },
   ): Promise<Conversation> {
@@ -339,6 +343,7 @@ export class DurableHabitat {
           ...(options?.instructions ?? this.defaultInstructions
             ? { instructions: options?.instructions ?? this.defaultInstructions }
             : {}),
+          ...(options?.tools ? { tools: options.tools } : {}),
         },
       },
       ctx,
@@ -626,6 +631,9 @@ export interface HabitatHostOptions {
   modelsFactory?: (habitatId: string) => MutableModels;
 }
 
+/** Habitat ids name a directory under `dataDir`, so they must not contain path syntax. */
+const HABITAT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
 interface HostedEntry {
   habitat: DurableHabitat;
   lastTouchedAt: number;
@@ -639,6 +647,8 @@ export class HabitatHost {
   private readonly idleEvictMs: number;
   private readonly modelsFactory?: (habitatId: string) => MutableModels;
   private readonly openHabitats = new Map<string, HostedEntry>();
+  /** First opens in flight, so concurrent requests share one `habitat.sqlite` handle. */
+  private readonly opening = new Map<string, Promise<DurableHabitat>>();
   private readonly configs = new Map<
     string,
     Omit<DurableHabitatOptions, "id" | "workDir" | "onWake">
@@ -680,12 +690,20 @@ export class HabitatHost {
     ctx: Context = BACKGROUND_CONTEXT,
   ): Promise<DurableHabitat> {
     if (this.closed) throw new Error("HabitatHost is closed");
+    if (!HABITAT_ID.test(id)) throw new Error(`Invalid habitat id: ${JSON.stringify(id)}`);
     const existing = this.openHabitats.get(id);
     if (existing) {
       existing.lastTouchedAt = Date.now();
       return existing.habitat;
     }
+    const pending = this.opening.get(id);
+    if (pending) return pending;
+    const opened = this.open(id, ctx).finally(() => this.opening.delete(id));
+    this.opening.set(id, opened);
+    return opened;
+  }
 
+  private async open(id: string, ctx: Context): Promise<DurableHabitat> {
     const cfg = this.configs.get(id) ?? {};
     const workDir = join(this.dataDir, id);
 
@@ -782,7 +800,17 @@ export class HabitatHost {
         return;
       }
 
-      const id = decodeURIComponent(match[1]);
+      let id = "";
+      try {
+        id = decodeURIComponent(match[1]);
+      } catch {
+        // Malformed percent-encoding falls through to the id check below.
+      }
+      if (!HABITAT_ID.test(id)) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid habitat id" }));
+        return;
+      }
       const subpath = match[2] || "/";
       const extra = configure?.(id);
       if (extra?.name && !this.configs.has(id)) {
@@ -796,7 +824,8 @@ export class HabitatHost {
       const entry = this.openHabitats.get(id)!;
       if (!entry.httpHandler) {
         const origin = (
-          extra?.publicOrigin ?? `http://127.0.0.1/habitats/${encodeURIComponent(id)}`
+          extra?.publicOrigin ??
+          `http://${req.headers.host ?? "127.0.0.1"}/habitats/${encodeURIComponent(id)}`
         ).replace(/\/$/, "");
         entry.httpHandler = habitat.createA2ASurface({
           endpointUrl: `${origin}/a2a`,

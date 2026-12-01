@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_MATRIX_PATH = path.resolve(
   HERE,
   "..",
-  "model-watch",
+  "_model-watch",
   "models.json",
 );
 
@@ -137,6 +137,34 @@ export function isLocalProviderName(provider: string): boolean {
   return LOCAL_PROVIDER_PREFIXES.some(
     (p) => provider === p || provider.startsWith(`${p}-`),
   );
+}
+
+/**
+ * D-28: live runs reach cloud models only through Mycel. Local servers
+ * (ollama, llama-swap, ...) need no key and are allowed; any other provider
+ * would read a vendor key from the environment, so it is refused.
+ */
+export function assertMycelOrLocal(spec: {
+  provider: string;
+  name: string;
+  tier?: string;
+}): void {
+  if (
+    spec.provider === "mycel" ||
+    spec.tier === "local" ||
+    isLocalProviderName(spec.provider)
+  ) {
+    return;
+  }
+  throw new Error(
+    `${spec.provider}:${spec.name} would call the vendor with a direct key; use mycel:<id> instead (D-28).`,
+  );
+}
+
+/** Point `mycel:` models at the hosted Exchange unless the caller set one. */
+export function useMycelDefaults(endUser: string): void {
+  process.env.MYCEL_URL ??= "https://mycel.thefocus.ai";
+  process.env.MYCEL_END_USER ??= endUser;
 }
 
 export function inferModelWeights(

@@ -3,7 +3,7 @@ kind: spec
 id: mycel-and-suppliers
 title: Mycel Token Exchange and Dial-In Supplier Agent
 layer: exchange
-version: 2
+version: 6
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -28,7 +28,18 @@ Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inferen
 
 - **Container bundle isolation**: `@umwelten/mycel` builds into a standalone `dist/mycel.js` ESM bundle with a `createRequire` banner so `ws` runs cleanly in a minimal Node container without `node_modules`.
 
+- **Catalogue chat probe**: sends `reasoning: { effort: "low", exclude: true }` with `max_tokens` 1024; models that cannot turn reasoning off (Gemini 4 Hydrogen) spend a small budget thinking and return no content.
+- **Decisions probability sums**: an answer's probabilities may miss 1 by up to `values.length * 5e-4`, because suppliers such as Clef round each value to 4 decimals; a refused answer reports the failed check and the start of the upstream body (D-32).
+- **Streamed completion counts round per chunk**: `StreamCounter` rounds each relayed fragment up to whole tokens, so a streamed reply bills more than the same text unstreamed (Lab 04: 43 characters in 9 chunks → 14 tokens, versus 11).
+- **Cache reads are billed at full prompt price**: the Exchange meters prompt tokens itself and ignores upstream `cached_tokens` (ADR 0017), so caching lowers buyer latency and Exchange cost, not the buyer's bill. `GET /v1/models` has no cache-read price, so selection by price cannot account for caching.
+- **Cache hits depend on the upstream**: Anthropic models cache reliably at breakpoints; GLM-5.3-Flash and DeepSeek hit only sometimes, because upstream routing is not sticky, and GLM never reports cache writes.
+- **Buyer chat needs an End User**: `POST /v1/chat/completions` with only `Authorization: Bearer` returns `401 unauthorized`; send `x-mycel-end-user` too.
+- **PDF file parts are parsed upstream unless pinned**: an OpenAI `file` part with `application/pdf` is parsed or OCR'd by the OpenRouter upstream before the model sees it, so a text-only model (DeepSeek V4.1 Flash) reads a scanned PDF. `plugins: [{ id: "file-parser", pdf: { engine: "native" } }]` passes through Mycel unchanged and makes the model read the PDF itself (Lab 26, D-43). The catalogue has no capability for PDF or file input.
+
 ## Verification
 
 1. **Exchange, Store Conformance & Supplier Suite**: Run `pnpm exec vitest run packages/mycel/ packages/supplier/` and `node packages/mycel/dist/mycel.js --help` after `pnpm -r build`.
 2. **Client-Local LLM Proxy & Tracing Drill**: Run `pnpm run demo:client-env -- --smoke`.
+3. **Model selection from the catalog**: `pnpm exec tsx examples/02-mycel-model-selection/run.ts --smoke` exits 0 (capability filter, per-request price ranking, bearer and `X-Mycel-End-User` on every request).
+4. **Parameter pass-through**: `pnpm exec tsx examples/22-mycel-pass-through/run.ts --smoke` exits 0 (an unadvertised parameter reaches the supplier unchanged; only an explicit `X-Exchange-Require-Capability` gates).
+

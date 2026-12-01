@@ -46,14 +46,12 @@ pnpm test:run                                         # Offline contract test su
 pnpm lint                                             # ESLint across packages and examples
 pnpm -r build                                         # Build packages/mycel/dist and packages/umwelten/dist
 
-# Examples
-pnpm tsx examples/pi-extension/demo.ts                # @umwelten/pi + PiDurableSessionAdapter Explorations
-pnpm tsx examples/durable-habitat/host.ts             # HabitatHost + A2A 1.0 JSON-RPC over SQLite
-dotenvx run -- pnpm tsx examples/evals/car-wash.ts    # Multi-model JudgeTask EvalSuite
-dotenvx run -- pnpm tsx examples/evals/tool-math.ts   # Multi-step Pi tools + PairwiseRanker Elo
-pnpm tsx examples/jev/run.ts                          # Calibrated judgment dry-run (--live for API calls)
-pnpm tsx examples/mycel-e2e/run.ts                    # Full Exchange + Supplier metering E2E
-pnpm run demo:mcp-skills                              # MCP skills chat host ↔ skill server E2E (examples/mcp-skills-chat)
+# Labs (examples/NN-slug/; each README's frontmatter has its smoke command)
+pnpm tsx examples/12-durable-store-as-explorations/run.ts      # pi-durable store -> Explorations, read-only
+pnpm tsx examples/10-habitats-over-a2a/host.ts             # HabitatHost + A2A 1.0 JSON-RPC over SQLite
+pnpm tsx examples/20-system-one-decisions/run.ts --smoke             # System One decision models ranked by Brier (--live for Mycel)
+pnpm tsx examples/04-mycel-exchange/run.ts                    # Full Exchange + Supplier metering E2E
+pnpm run demo:mcp-skills                              # MCP skills chat host ↔ skill server E2E (examples/_chat)
 pnpm run demo:focus-skills                            # Focus skills server (apps/focus-skills): GitHub sign-in, skills, usage rows E2E
 ```
 

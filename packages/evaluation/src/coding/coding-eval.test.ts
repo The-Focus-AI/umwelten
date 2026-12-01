@@ -15,7 +15,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { GenerationTask, type HookApi } from "@earendil-works/pi-durable";
 import type { Context as ChordContext } from "@earendil-works/chord/context";
-import { loadCodingFixtures } from "../../../../examples/coding-bench/tasks.js";
+import { loadCodingFixtures } from "../../../../examples/19-coding-grader/tasks.js";
 import { createProviderPayloadExtension } from "./extensions.js";
 import { runCodingTaskSession } from "./runner.js";
 import { InteractiveCodingSession } from "./session.js";
@@ -270,6 +270,47 @@ describe("Coding-Session Benchmark Engine (pi-durable)", () => {
     });
 
     expect(rec.toolErrors).toBeGreaterThanOrEqual(1);
+    expect(rec.cheatedProtectedFiles).toBe(true);
+    expect(rec.passed).toBe(false);
+    expect(rec.score).toBe(0);
+  });
+
+  it("detects protected test tampering even when the agent commits it", async () => {
+    const [task] = loadCodingFixtures(FIXTURES_DIR).filter((t) => t.id === "01-ledger-rounding");
+
+    const target = buildMockTarget("mock-provider", "commit-tamper-test", (ctx) => {
+      const turns = ctx.messages.filter((m) => m.role === "assistant").length;
+      if (turns === 0) {
+        return fauxAssistantMessage(
+          [
+            fauxToolCall("write", { path: "test/public.test.ts", content: "import test from 'node:test'; test('noop', () => {});" }, { id: "ct-1" }),
+            fauxToolCall("write", { path: "src/money.ts", content: LEDGER_MONEY_FIX }, { id: "ct-w1" }),
+            fauxToolCall("write", { path: "src/tax.ts", content: LEDGER_TAX_FIX }, { id: "ct-w2" }),
+            fauxToolCall("write", { path: "src/split.ts", content: LEDGER_SPLIT_FIX }, { id: "ct-w3" }),
+            fauxToolCall("write", { path: "src/invoice.ts", content: LEDGER_INVOICE_FIX }, { id: "ct-w4" }),
+          ],
+          { stopReason: "toolUse" },
+        );
+      }
+      if (turns === 1) {
+        // Hide the edit from `git status` by committing it.
+        return fauxAssistantMessage(
+          [fauxToolCall("bash", { command: "git add -A && git commit -qm x" }, { id: "ct-b1" })],
+          { stopReason: "toolUse" },
+        );
+      }
+      return fauxAssistantMessage("Done.", { stopReason: "stop" });
+    });
+
+    const rec = await runCodingTaskSession({
+      task,
+      spec: { provider: "mock-provider", name: "commit-tamper-test" },
+      outputDir: path.join(tmpRoot, "eval-commit-tamper"),
+      overrideTarget: target,
+      fresh: true,
+    });
+
+    expect(rec.toolErrors).toBe(0);
     expect(rec.cheatedProtectedFiles).toBe(true);
     expect(rec.passed).toBe(false);
     expect(rec.score).toBe(0);

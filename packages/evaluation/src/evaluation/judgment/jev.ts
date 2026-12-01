@@ -8,32 +8,18 @@ import type {
 } from "./types.js";
 import { JudgmentError } from "./types.js";
 
-const routes = {
-  openrouter: {
-    endpoint: "https://openrouter.ai/api/alpha/decisions",
-    model: "typesafe/jev-1.13",
-    env: "OPENROUTER_API_KEY",
-  },
-  typesafe: {
-    endpoint: "https://api.typesafe.ai/v1/systemone",
-    model: "jev-1.13.0",
-    env: "TYPESAFE_API_KEY",
-  },
-  mycel: {
-    endpoint: "https://mycel.thefocus.ai/v1/decisions",
-    model: "typesafe/jev-1.13",
-    env: "MYCEL_API_KEY",
-  },
-} as const;
+/** Decision models go through Mycel only (D-28): never a vendor key. */
+const DEFAULT_MODEL = "typesafe/jev-1.13";
 
 export interface JevOptions {
-  provider: keyof typeof routes;
+  /** Only Mycel is supported; accepted for older callers that still pass it. */
+  provider?: "mycel";
+  /** Defaults to MYCEL_API_KEY. */
   apiKey?: string;
   model?: string;
+  /** Defaults to MYCEL_URL, then https://mycel.thefocus.ai. */
   baseUrl?: string;
   endUser?: string;
-  /** Explicit, dated pricing supplied by the caller, in USD per million tokens. */
-  costs?: { promptTokens: number; completionTokens: number };
   fetch?: typeof fetch;
 }
 
@@ -51,20 +37,15 @@ const responseSchema = z.object({
 });
 
 /** One attempt per call. The experiment records failures, never hides retries. */
-export function createJevBackend(options: JevOptions): JudgmentBackend {
-  const route = routes[options.provider];
-  const model = options.model ?? route.model;
-  const mycel = options.provider === "mycel";
-  const endpoint = mycel
-    ? `${(options.baseUrl ?? process.env.MYCEL_URL ?? "https://mycel.thefocus.ai").replace(/\/+$/, "")}/v1/decisions`
-    : route.endpoint;
+export function createJevBackend(options: JevOptions = {}): JudgmentBackend {
+  const model = options.model ?? DEFAULT_MODEL;
+  const endpoint = `${(options.baseUrl ?? process.env.MYCEL_URL ?? "https://mycel.thefocus.ai").replace(/\/+$/, "")}/v1/decisions`;
   return {
     identity: JSON.stringify({
       adapter: "jev-v1",
-      provider: options.provider,
+      provider: "mycel",
       model,
-      costs: options.costs,
-      ...(mycel && { endpoint }),
+      endpoint,
     }),
     async judge<const Q extends JudgmentQuestions>(
       request: JudgmentRequest<Q>,
@@ -72,13 +53,11 @@ export function createJevBackend(options: JevOptions): JudgmentBackend {
     ): Promise<JudgmentResult<Q>> {
       validateRequest(request);
       callOptions?.signal?.throwIfAborted();
-      const apiKey = options.apiKey ?? process.env[route.env];
-      if (!apiKey)
-        throw new Error(`${route.env} is required for ${options.provider} Jev`);
+      const apiKey = options.apiKey ?? process.env.MYCEL_API_KEY;
+      if (!apiKey) throw new Error("MYCEL_API_KEY is required for Mycel Jev");
       const endUser =
         options.endUser ?? process.env.MYCEL_END_USER ?? process.env.HABITAT_ID;
-      if (mycel && !endUser)
-        throw new Error("MYCEL_END_USER is required for Mycel Jev");
+      if (!endUser) throw new Error("MYCEL_END_USER is required for Mycel Jev");
       const startedAt = new Date().toISOString();
       const start = performance.now();
       const response = await (options.fetch ?? fetch)(endpoint, {
@@ -86,7 +65,7 @@ export function createJevBackend(options: JevOptions): JudgmentBackend {
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
-          ...(mycel && { "x-mycel-end-user": endUser! }),
+          "x-mycel-end-user": endUser,
         },
         body: JSON.stringify({
           model,
@@ -112,24 +91,12 @@ export function createJevBackend(options: JevOptions): JudgmentBackend {
         completionTokens: parsed.usage.output_tokens,
         total: parsed.usage.input_tokens + parsed.usage.output_tokens,
       };
-      const calculatedTotal =
-        usage && options.costs
-          ? (usage.promptTokens * options.costs.promptTokens +
-              usage.completionTokens * options.costs.completionTokens) /
-            1_000_000
-          : undefined;
-      const cost = mycel
-        ? undefined
-        : parsed.usage?.cost !== undefined
-          ? { usd: parsed.usage.cost, source: "provider-reported" as const }
-          : calculatedTotal !== undefined
-            ? { usd: calculatedTotal, source: "pricing-table" as const }
-            : undefined;
+      // Upstream usage cost is not Mycel's charge; reconcile requestId with the ledger.
       return {
         answers,
         raw,
         metadata: {
-          provider: options.provider,
+          provider: "mycel",
           requestedModel: model,
           model: parsed.model,
           probabilitySource: "native",
@@ -137,16 +104,13 @@ export function createJevBackend(options: JevOptions): JudgmentBackend {
           startedAt,
           durationMs: performance.now() - start,
           ...(usage && { usage }),
-          ...(cost && { cost }),
-          ...(mycel &&
-            parsed.usage?.cost !== undefined && {
-              upstreamCostUsd: parsed.usage.cost,
-            }),
+          ...(parsed.usage?.cost !== undefined && {
+            upstreamCostUsd: parsed.usage.cost,
+          }),
           ...(parsed.id && { requestId: parsed.id }),
-          ...(mycel &&
-            response.headers.get("x-mycel-request-id") && {
-              requestId: response.headers.get("x-mycel-request-id")!,
-            }),
+          ...(response.headers.get("x-mycel-request-id") && {
+            requestId: response.headers.get("x-mycel-request-id")!,
+          }),
         },
       };
     },

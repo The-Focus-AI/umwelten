@@ -79,16 +79,9 @@ pnpm run cli -- sessions promote "Always run pnpm test:run in CI." --target agen
 
 ---
 
-## Examples (`examples/`)
+## Labs (`examples/`)
 
-Every example in `examples/` is typechecked in CI and demonstrates capabilities built **on top of** Pi:
-
-- [`examples/pi-extension/demo.ts`](./examples/pi-extension/demo.ts) — `@umwelten/pi` extension tools + projecting `pi-durable` SQLite conversations into Explorations
-- [`examples/durable-habitat/host.ts`](./examples/durable-habitat/host.ts) — `HabitatHost` multiplexing SQLite `DurableHabitat`s over A2A 1.0 HTTP
-- [`examples/evals/`](./examples/evals/) — `car-wash.ts` (`JudgeTask`), `instruction.ts` (`VerifyTask`), `reasoning.ts`, and `tool-math.ts` (multi-step Pi tools + `PairwiseRanker` Elo)
-- [`examples/jev/`](./examples/jev/) — Calibrated probability judgments (`Jev` vs. LLM constrained-sampling baseline, Brier & ECE)
-- [`examples/model-showdown/`](./examples/model-showdown/) — Aggregating multi-suite `EvalDimension` runs into scorecards
-- [`examples/mycel-e2e/`](./examples/mycel-e2e/) — End-to-end Mycel Exchange + Supplier metering over `@earendil-works/pi-ai`
+Every numbered folder in [`examples/`](./examples/) is a lab that tests one thing about building on Pi and Pi Durable: running models locally and through Mycel, durable agents, tools and `ui://` views, and the coding bench. Each lab has a `README.md` (with frontmatter: track, status, what it tests, its run and smoke commands), the `PROMPT.md` a coding agent builds it from, the code, and a `FINDINGS.md` once we have run it. The [Labs pages on umwelten.thefocus.ai](https://umwelten.thefocus.ai/labs.html) are generated from these folders. Folders starting with `_` are support code: the chat client, the Model Watch pipeline and shared model lists.
 
 ---
 

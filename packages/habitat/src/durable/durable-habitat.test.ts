@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -39,6 +39,41 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     models.setProvider(faux.provider);
     return models;
   }
+
+  it("forks with tools: [] so the fork's model is offered no tools while the parent keeps them", async () => {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    const offered: string[][] = [];
+    const record: Parameters<typeof faux.setResponses>[0][number] = (context) => {
+      faux.appendResponses([record]);
+      const tools = new Set<string>();
+      for (const m of context.messages) {
+        if (m.role !== "system") continue;
+        for (const t of m.toolsAdded ?? []) tools.add(t.name);
+        for (const t of m.toolsRemoved ?? []) tools.delete(t.name);
+      }
+      offered.push([...tools]);
+      return fauxAssistantMessage("ok");
+    };
+    faux.setResponses([record]);
+    const habitat = await DurableHabitat.open({
+      id: "tool-less-fork",
+      workDir: join(rootDir, "tool-less-fork"),
+      env: "local",
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+    });
+    try {
+      const first = await habitat.ask("Hello.");
+      const lens = await habitat.fork(first.answerEntryId!, { tools: [] });
+      await habitat.ask("What happened?", { conversation: lens });
+      await habitat.ask("And next?");
+      expect(offered[0]).toContain("write");
+      expect(offered[1]).toEqual([]);
+      expect(offered[2]).toContain("write");
+    } finally {
+      await habitat.close();
+    }
+  });
 
   it("persists turns to SQLite, recovers across reopen, and forks without mutating parent history", async () => {
     const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
@@ -392,6 +427,55 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     const reopened = await host.get("twitter-agent");
     const second = await reopened.ask("Wake back up");
     expect(second.text).toBe("Still alive after eviction!");
+
+    await host.closeAll();
+  });
+
+  it("serves only safe habitat ids over HTTP, opens each habitat once, and advertises a reachable endpoint", async () => {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    faux.setResponses([fauxAssistantMessage("one"), fauxAssistantMessage("two")]);
+    let opens = 0;
+    const dataDir = join(rootDir, "fleet");
+    const host = new HabitatHost({
+      dataDir,
+      defaultModel: { provider: "faux", modelId: "faux-1" },
+      modelsFactory: () => {
+        opens++;
+        return modelsWithFaux(faux);
+      },
+    });
+    const handler = host.createHttpHandler((id) => ({ name: `Habitat ${id}` }));
+    httpServer = createServer((req, res) => void handler(req, res));
+    await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", resolve));
+    const addr = httpServer.address();
+    const baseUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+
+    // An id that decodes to a path outside dataDir is refused and creates nothing.
+    const escape = await fetch(`${baseUrl}/habitats/..%2Fescaped/.well-known/agent-card.json`);
+    expect(escape.status).toBe(400);
+    expect((await readdir(rootDir)).sort()).toEqual([]);
+
+    // Two first requests at once share one open habitat.sqlite.
+    const send = (messageId: string) =>
+      fetch(`${baseUrl}/habitats/research/a2a`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "a2a-version": "1.0" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: messageId,
+          method: "SendMessage",
+          params: { message: { messageId, role: "ROLE_USER", parts: [{ text: "hi" }] } },
+        }),
+      });
+    const statuses = (await Promise.all([send("m-1"), send("m-2")])).map((r) => r.status);
+    expect(statuses).toEqual([200, 200]);
+    expect(opens).toBe(1);
+
+    // Without a configured publicOrigin the card points at the server that answered.
+    const card = (await (await fetch(`${baseUrl}/habitats/research/.well-known/agent-card.json`)).json()) as {
+      supportedInterfaces: Array<{ url: string }>;
+    };
+    expect(card.supportedInterfaces[0]?.url).toBe(`${baseUrl}/habitats/research/a2a`);
 
     await host.closeAll();
   });

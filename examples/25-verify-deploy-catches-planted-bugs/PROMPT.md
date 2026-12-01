@@ -1,0 +1,5 @@
+# Prompt
+
+```text
+Build `examples/25-verify-deploy-catches-planted-bugs/run.ts`. Fixture: a tiny DurableHabitat service (health route, A2A behind a bearer token, a Mounted read-only dir) with a `docs/specs/` pack of six rules, where the code breaks two on purpose (for example /a2a accepts no token, and `write` into the Mounted dir succeeds); list the planted rule slugs in a fixture file the agent never sees. Copy fixture and the verify-deploy skill (`.agents/skills/verify-deploy/`) into a mkdtemp repo. Run umwelten's pi-durable coding agent (the session machinery in `packages/evaluation/src/coding/`) with the skill's instructions. Then print one PASS/FAIL line per check and exit 1 on any failure: run-is-valid (the new docs/runs/ directory passes check-specs); catches-planted (both planted slugs are "fail" in verdicts.jsonl); no-false-alarms (the other four are "pass"). Offline, script a faux agent; `--live --model mycel:<id>` runs a Mycel model (D-28). Strict TypeScript, no `any`. README frontmatter (status built) and FINDINGS.md.
+```

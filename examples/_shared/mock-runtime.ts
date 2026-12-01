@@ -4,7 +4,9 @@
  *
  * - Default (or `--mock`): runs every example end-to-end offline in <2s using
  *   isolated cache dir `output/mock-evaluations/` so real `output/evaluations/`
- *   is never polluted.
+ *   is never polluted. Mock mode refuses any `fetch` to a non-loopback host, so a
+ *   model missing from the faux catalog fails loudly instead of quietly calling
+ *   the real provider (`resolvePiModel` treats unlisted ids as day-0 models).
  * - `--live`: leaves Pi's real cloud + local providers (`google`, `anthropic`,
  *   `openai`, `cerebras`, `groq`, `openrouter`, `mycel`, `llamaswap`, `ollama`) untouched.
  */
@@ -16,8 +18,10 @@ import {
   fauxProvider,
   fauxThinking,
   fauxToolCall,
+  getSystemMessageText,
   type AssistantMessage,
   type FauxResponseStep,
+  type JsonObject,
   type Model,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
@@ -170,14 +174,13 @@ function buildMockReply(
   model: Model<string>,
   streamOpts?: Record<string, unknown>,
 ): AssistantMessage {
-  const ctxRec = context as unknown as {
-    systemPrompt?: unknown;
-    tools?: Array<{ name: string }>;
-  };
-  const sys = JSON.stringify(ctxRec.systemPrompt ?? "");
-  const hasStructuredTool =
-    Array.isArray(ctxRec.tools) &&
-    ctxRec.tools.some((t) => t.name === "__structured_output");
+  // pi-ai 1.6 carries the system prompt and tool list as `system` messages
+  // (`toolsAdded`), not as `context.systemPrompt` / `context.tools`.
+  const systemMessages = context.messages.filter((m) => m.role === "system");
+  const sys = JSON.stringify(systemMessages.map((m) => getSystemMessageText(m)).join("\n"));
+  const hasStructuredTool = systemMessages.some((m) =>
+    (m.toolsAdded ?? []).some((t) => t.name === "__structured_output"),
+  );
   const last = context.messages[context.messages.length - 1];
   const firstUser = context.messages.find((m) => m.role === "user");
   const promptText = firstUser ? textOfMessage(firstUser) : "";
@@ -227,50 +230,35 @@ function buildMockReply(
   }
 
   if (hasStructuredTool || sys.includes("__structured_output")) {
-    // Parse exact question key + kind from the JSON prompt constructed by createLlmJudgmentBackend
-    const qMatch = promptText.match(/"questions"\s*:\s*\{\s*"([^"]+)"\s*:\s*\{\s*"kind"\s*:\s*"([^"]+)"/);
-    const qKey = qMatch?.[1] ?? "intent";
-    const qKind = qMatch?.[2] ?? "binary";
-    if (qKind === "binary") {
-      const pos = /refund|money back|duplicate charge|charged twice|reimburse/i.test(promptText);
-      return fauxAssistantMessage(
-        fauxToolCall("__structured_output", { answers: { [qKey]: pos ? 0.96 : 0.04 } }),
-      );
+    // Judgment prompts (createLlmJudgmentBackend) are JSON: { state, questions:
+    // { id: { type: "noul" | "choice" | "score", criteria } } }. Answer every
+    // question in the wire shape answerSchema expects.
+    let parsed: { state?: unknown; questions?: Record<string, { type?: string; criteria?: unknown }> } = {};
+    try {
+      parsed = JSON.parse(promptText) as typeof parsed;
+    } catch {
+      // Not a judgment prompt; answer with an empty object below.
     }
-    if (qKind === "choice") {
-      const optMatch = promptText.match(/"options"\s*:\s*\{([^}]+)\}/);
-      const optKeys = optMatch
-        ? [...optMatch[1].matchAll(/"([^"]+)"\s*:/g)].map((m) => m[1])
-        : ["supported", "contradicted", "unresolved"];
-      const chosen = optKeys.find((k) => k === "unresolved") ?? optKeys[0];
-      const probs: Record<string, number> = {};
-      const rem = Number(((1 - 0.88) / Math.max(1, optKeys.length - 1)).toFixed(2));
-      let sum = 0;
-      optKeys.forEach((k, idx) => {
-        if (idx === optKeys.length - 1) probs[k] = Number((1 - sum).toFixed(2));
-        else {
-          const v = k === chosen ? 0.88 : rem;
-          probs[k] = v;
-          sum += v;
-        }
-      });
-      return fauxAssistantMessage(
-        fauxToolCall("__structured_output", {
-          answers: { [qKey]: { choice: chosen, probabilities: probs } },
-        }),
-      );
+    const state = typeof parsed.state === "string" ? parsed.state : promptText;
+    // One option or level gets `top`; the rest share the remainder exactly.
+    const spread = (keys: string[], pick: string, top: number): JsonObject =>
+      Object.fromEntries(keys.map((k) => [k, k === pick ? top : (1 - top) / Math.max(1, keys.length - 1)]));
+    const answers: JsonObject = {};
+    for (const [id, q] of Object.entries(parsed.questions ?? {})) {
+      if (q.type === "noul") {
+        const pos = /refund|money back|duplicate charge|charged twice|reimburse/i.test(state);
+        answers[id] = { type: "noul", noul: pos ? 0.96 : 0.04 };
+      } else if (q.type === "choice") {
+        const keys = Object.keys((q.criteria ?? {}) as Record<string, unknown>);
+        const chosen = keys.find((k) => k === "unresolved") ?? keys[0] ?? "";
+        answers[id] = { type: "choice", choice: chosen, probabilities: spread(keys, chosen, 0.88) };
+      } else if (q.type === "score") {
+        const count = Array.isArray(q.criteria) ? q.criteria.length : 3;
+        const keys = Array.from({ length: count }, (_, i) => String(i));
+        answers[id] = { type: "score", probabilities: spread(keys, String(count - 1), 0.84) };
+      }
     }
-    const lvlMatch = promptText.match(/"levels"\s*:\s*\[([\s\S]*?)\]/);
-    const nLevels = lvlMatch ? (lvlMatch[1].match(/"/g)?.length ?? 6) / 2 : 3;
-    const count = Math.max(2, Math.round(nLevels));
-    const probs = Array.from({ length: count }, (_, i) => (i === count - 1 ? 0.84 : Number((0.16 / (count - 1)).toFixed(2))));
-    const fixSum = probs.slice(0, -1).reduce((a, b) => a + b, 0);
-    probs[count - 1] = Number((1 - fixSum).toFixed(2));
-    return fauxAssistantMessage(
-      fauxToolCall("__structured_output", {
-        answers: { [qKey]: { level: count - 1, probabilities: probs } },
-      }),
-    );
+    return fauxAssistantMessage(fauxToolCall("__structured_output", answers), { stopReason: "toolUse" });
   }
 
   // ── 2. Multi-Step Tool Chaining Turns (`calculator` & `statistics`) ───────
@@ -486,6 +474,16 @@ export function setupExampleRuntime(
 
   if (!mockInstalled) {
     mockInstalled = true;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (!["127.0.0.1", "localhost", "[::1]", "::1"].includes(url.hostname)) {
+        return Promise.reject(
+          new Error(`Mock mode blocked a network call to ${url.host}; add this model to the faux catalog or pass --live`),
+        );
+      }
+      return realFetch(input, init);
+    };
     const manifest = loadModelMatrix();
     const allMatrixEntries = selectMatrixModels(manifest, {
       groups: Object.keys(manifest.groups),
