@@ -47,6 +47,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [10 · Serve habitats over A2A](./10-habitats-over-a2a/) | One HabitatHost lazily opens per-habitat SQLite files on request and serves each one as an A2A 1.0 agent. | Built |
 | [11 · Pi coordinates several A2A agents](./11-a2a-coordinator/) | The pi CLI discovers, authenticates to and drives two remote A2A habitats through pi-a2a. | Built |
 | [12 · A pi-durable store as Explorations](./12-durable-store-as-explorations/) | Projecting a directory turns a pi-durable habitat.sqlite into one Exploration per conversation, forks included, without writing to the store. | Learned |
+| [27 · Side questions on a tool-less fork](./27-side-questions-on-a-fork/) | Questions about a finished beat run on one fork per beat with tools [], so they never reach a tool, see only the session up to that beat, build on each other, and leave the main conversation unchanged. | Learned |
 
 ### Tools & UI
 
