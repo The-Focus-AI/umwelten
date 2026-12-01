@@ -34,6 +34,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [04 · Mycel Exchange end to end](./04-mycel-exchange/) | A buyer's turn through a local Mycel Exchange is billed from the Exchange's own token count, at the catalogue's retail price, in whole micro-dollars, to the right End User or Application balance. | Learned |
 | [22 · Mycel forwards parameters; the supplier decides support](./22-mycel-pass-through/) | A request parameter the catalogue doesn't advertise still reaches the supplier unchanged, and whether it works is the supplier's answer, not the Exchange's. | Learned |
 | [05 · Agents hold no API keys](./05-zero-key-agents/) | Agents call real API URLs with no keys while a per-agent HTTPS proxy injects each agent's own key and redacts any key that comes back. | Learned |
+| [26 · PDF extraction through Mycel and the egress proxy](./26-pdf-extraction/) | The same PDFs go to models through Mycel and to web extractors through the egress proxy, with no vendor key in the lab, and every extractor is scored by recall of the same answer-key facts. | Built |
 
 ### Durable agents
 
