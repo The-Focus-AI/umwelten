@@ -1,0 +1,4 @@
+{
+  "comment": "The rules server.mjs breaks on purpose. Never copied into the agent's checkout.",
+  "planted": ["a2a-requires-token", "mounted-is-read-only"]
+}
