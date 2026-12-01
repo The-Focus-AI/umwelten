@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 4
+version: 5
 ---
 
 ## Intent
@@ -23,7 +23,7 @@ Show how to run models and build agents on umwelten with labs that each test one
 ## Implementation Notes
 
 - **Frontmatter parsing**: the site reads flat `key: value` lines; values may be wrapped in double quotes, and `needs` is a `[a, b]` list.
-- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_model-watch`, `_model-showdown`, `_client-env`, `_shared`) and are not labs. `_model-watch` reads `20-jev-calibration/fixtures.ts`.
+- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_model-watch`, `_model-showdown`, `_client-env`, `_shared`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`.
 - **Mock mode is offline**: `examples/_shared/mock-runtime.ts` rejects any non-loopback `fetch`; a model a lab uses in mock mode must be passed to `setupExampleRuntime` or `resolvePiModel` resolves it on the real provider.
 - **Numbering**: a claim split out of a lab becomes a new lab numbered after the last; narrowed labs keep their number with a folder name stating the one claim (D-37). Support code that serves several labs or the site goes in a `_` folder (`_coding-bench` holds the bench CLI over Lab 19's grader).
 - **Break it**: each built lab's README names a code change that makes its smoke exit 1, and that was checked (D-38).
@@ -39,6 +39,6 @@ Show how to run models and build agents on umwelten with labs that each test one
 
 - Labs 01, 15–18, 21, 24 and 25 are `proposed` (prompt only).
 - Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`).
-- Labs 01, 07 and 20 still test more than one thing; the splits and trims are pending (D-34). Labs 15–18, 21, 24 and 25 have one claim each but are not built.
-- Lab 20 is still Jev calibration; it is to become a System One decision-model comparison, and a separate extraction lab is not built yet (D-33).
+- Labs 01 and 07 still test more than one thing; the splits and trims are pending (D-34). Labs 15–18, 21, 24 and 25 have one claim each but are not built.
+- The extraction lab (D-33) is not written yet.
 - Lab 11 has one recorded live pass through Mycel; its stability is not shown.

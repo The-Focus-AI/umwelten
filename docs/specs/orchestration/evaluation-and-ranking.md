@@ -3,7 +3,7 @@ kind: spec
 id: evaluation-and-ranking
 title: Multi-Model Evaluation Suites, Pairwise Elo Ranking, Calibrated Judgments, and Scorecards
 layer: orchestration
-version: 6
+version: 7
 uses:
   - standards/uncapped-benchmark-generation@1
 ---
@@ -27,7 +27,7 @@ Evaluate and compare models directly over `@earendil-works/pi-ai` across determi
 
 ## Verification
 
-1. **Evaluation, Ranking & Judgment Suite**: Run `pnpm exec vitest run packages/evaluation/` and `pnpm tsx examples/20-jev-calibration/run.ts`.
+1. **Evaluation, Ranking & Judgment Suite**: Run `pnpm exec vitest run packages/evaluation/` and `pnpm exec tsx examples/20-system-one-decisions/run.ts --smoke` (decision models found by catalog capability, ranked by mean Brier; invalid distributions rank last).
 2. **Coding grader and bench wiring**: `pnpm exec tsx examples/19-coding-grader/run.ts --smoke` exits 0 (full fixes pass, partial fail, committed tampering scores 0); `pnpm run bench:code -- --mock --fresh` exits 0. `--live` with a direct vendor model (`--models anthropic:<id>`, or `--judge` for `pnpm run site:bench`) exits 1 before any request, naming D-28.
 
 ## Implementation Notes
