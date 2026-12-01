@@ -27,8 +27,11 @@ import {
   type ThinkingEffort,
 } from "@umwelten/pi";
 import {
+  assertMycelOrLocal,
+  isLocalProviderName,
   loadModelMatrix,
   selectMatrixModels,
+  useMycelDefaults,
   type MatrixModelEntry,
 } from "../_shared/model-matrix.js";
 import {
@@ -345,7 +348,9 @@ REPL commands after initial autonomous run:
     // 3. Model
     const manifest = loadModelMatrix();
     const matrixModels: MatrixModelEntry[] = isLive
-      ? selectMatrixModels(manifest, { groups: Object.keys(manifest.groups) })
+      ? selectMatrixModels(manifest, { groups: Object.keys(manifest.groups) }).filter(
+          (m) => m.provider === "mycel" || m.tier === "local" || isLocalProviderName(m.provider),
+        )
       : [...MOCK_CODING_MODELS];
 
     let spec: MatrixModelEntry;
@@ -384,6 +389,11 @@ REPL commands after initial autonomous run:
       } else {
         spec = { ...matrixModels[idx] };
       }
+    }
+
+    if (isLive) {
+      assertMycelOrLocal(spec);
+      useMycelDefaults("umwelten-coding-bench");
     }
 
     // 4. Thinking effort

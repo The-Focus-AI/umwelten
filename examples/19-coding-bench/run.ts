@@ -6,9 +6,12 @@
  * scoped to an isolated temporary git checkout per task, with pluggable built-in
  * and custom extensions, held-out hidden test grading, and full token/cost/turn Pareto output.
  *
+ * Live runs use `mycel:` models (MYCEL_API_KEY) and local servers only; a
+ * direct vendor provider such as `anthropic:` is refused (D-28).
+ *
  * Usage:
  *   pnpm run bench:code -- --mock --fresh
- *   pnpm run bench:code -- --live --models anthropic:claude-fable-5-2@high --tasks 01-ledger-rounding,02-cron-dst-scheduler
+ *   pnpm run bench:code -- --live --models mycel:deepseek/deepseek-v4.1-flash@high --tasks 01-ledger-rounding,02-cron-dst-scheduler
  *   pnpm run bench:code -- --live --merge --models ollama:inkling-2-mini:latest@low --extensions pi-default,verify-on-yield
  */
 
@@ -33,7 +36,9 @@ import {
 import {
   discoverLocalOllamaModels,
   inferModelWeights,
+  assertMycelOrLocal,
   isLocalProviderName,
+  useMycelDefaults,
   loadModelMatrix,
   selectMatrixModels,
   type MatrixModelEntry,
@@ -100,22 +105,6 @@ function modelEffortKey(m: {
     m.reasoningEffort as ThinkingEffort | undefined,
   );
   return `${m.provider}::${name}::${eff ?? "default"}`;
-}
-
-const ENV_PROVIDER_MAP: Record<string, string[]> = {
-  google: ["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"],
-  anthropic: ["ANTHROPIC_API_KEY"],
-  openai: ["OPENAI_API_KEY"],
-  xai: ["XAI_API_KEY"],
-  cerebras: ["CEREBRAS_API_KEY"],
-  groq: ["GROQ_API_KEY"],
-  openrouter: ["OPENROUTER_API_KEY"],
-  minimax: ["MINIMAX_API_KEY"],
-};
-
-function hasProviderCredentials(provider: string): boolean {
-  const keys = ENV_PROVIDER_MAP[provider] ?? [];
-  return keys.some((k) => Boolean(process.env[k]));
 }
 
 async function resolveModels(isLive: boolean): Promise<{
@@ -226,24 +215,23 @@ async function resolveModels(isLive: boolean): Promise<{
     deduped.push(e);
   }
 
-  if (!isLive || explicitModels) {
+  if (!isLive) {
     return { active: deduped, unavailable };
   }
 
-  const candidates: MatrixModelEntry[] = [];
-  for (const entry of deduped) {
-    if (entry.tier === "local" || isLocalProviderName(entry.provider)) {
-      candidates.push(entry);
-      continue;
-    }
-    if (hasProviderCredentials(entry.provider)) {
-      candidates.push(entry);
-    }
+  useMycelDefaults("umwelten-coding-bench");
+  if (explicitModels) {
+    deduped.forEach(assertMycelOrLocal);
+    return { active: deduped, unavailable };
   }
 
+  // Cloud models come only from the Mycel catalog (D-28); matrix entries for
+  // direct vendor providers are dropped.
+  const candidates: MatrixModelEntry[] = deduped.filter(
+    (entry) => entry.tier === "local" || isLocalProviderName(entry.provider),
+  );
+
   if (process.env.MYCEL_API_KEY) {
-    process.env.MYCEL_URL ??= "https://mycel.thefocus.ai";
-    process.env.MYCEL_END_USER ??= "umwelten-coding-bench";
     try {
       const cat = await listMycelModels(
         process.env.MYCEL_API_KEY,
@@ -311,7 +299,7 @@ async function resolveModels(isLive: boolean): Promise<{
   );
   if (active.length === 0) {
     throw new Error(
-      "No live or local models reachable. Start Ollama/local lab servers or pass --models, or omit --live to run in mock mode.",
+      "No Mycel or local models reachable. Set MYCEL_API_KEY, start Ollama/local lab servers, or pass --models mycel:<id>; omit --live to run in mock mode.",
     );
   }
 
