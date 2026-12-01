@@ -1,0 +1,26 @@
+diff --git a/dist/durable.js b/dist/durable.js
+index 80a93b6df2d11d4fbe1ffd0e1e4280f3b4bf4f0d..225e5e06689c02682d448283e1f99e077168a730 100644
+--- a/dist/durable.js
++++ b/dist/durable.js
+@@ -624,7 +624,7 @@ export class DurableA2A {
+                     : [{ type: "text", text: provenance }, ...original]
+                 : original;
+             this.options.validateInput?.(structuredClone(content));
+-            const submissionId = await conversation.submit(tx, {
++            const submissionId = await conversation.admit(tx, {
+                 type: "input",
+                 content,
+                 requestId: `pi-a2a:${key}`,
+diff --git a/src/durable.ts b/src/durable.ts
+index 8fc8d3e451cc7023acd015e9c07a556072e5d5cd..f249374b48635cb187095ec8e3ff42bea57afdd6 100644
+--- a/src/durable.ts
++++ b/src/durable.ts
+@@ -901,7 +901,7 @@ export class DurableA2A implements A2ARequestHandler {
+           : [{ type: "text", text: provenance }, ...original]
+         : original;
+       this.options.validateInput?.(structuredClone(content));
+-      const submissionId = await conversation.submit(tx, {
++      const submissionId = await conversation.admit(tx, {
+         type: "input",
+         content,
+         requestId: `pi-a2a:${key}`,

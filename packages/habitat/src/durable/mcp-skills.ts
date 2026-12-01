@@ -257,7 +257,7 @@ export function createMcpSkillsExtension(options: McpSkillsExtensionOptions): Ex
       return { sleep: { signals: [McpSkillApprovalSignal.key(key)], until: requestedAt + timeout } };
     }
     options.onApprovalSettled?.(key);
-    if ("expired" in state) return { block: "No approval was given in time." };
+    if (state.kind === "expired") return { block: "No approval was given in time." };
     return state.value.allow ? { allow: true } : { block: "The user declined." };
   }
 

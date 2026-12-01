@@ -23,9 +23,9 @@
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.6.0",
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-durable": "1.6.0",
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
     "better-sqlite3": "^13.2.0",
     "chalk": "^6.0.1",
     "cli-table3": "^0.6.5",

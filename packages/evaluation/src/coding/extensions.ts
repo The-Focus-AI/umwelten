@@ -368,6 +368,7 @@ export function createVerifyOnYieldExtension(
               -1800,
             );
             return {
+              kind: "continue" as const,
               continue:
                 `Visible tests are still failing (${ctx.task.visibleTestCommand}):\n` +
                 "```\n" +
