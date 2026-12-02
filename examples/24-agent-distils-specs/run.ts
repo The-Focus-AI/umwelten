@@ -21,7 +21,7 @@
  * Prints one PASS/FAIL line per check and exits 1 on any failure.
  */
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +34,7 @@ import {
   fauxToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { InteractiveCodingSession, type CodingTaskSpec } from "@umwelten/evaluation";
+import { InteractiveCodingSession, type CodingSessionRecord, type CodingTaskSpec } from "@umwelten/evaluation";
 import { parseModelSpecString, type ModelSpec, type ResolvedPiInvocationTarget } from "@umwelten/pi";
 
 const execFileAsync = promisify(execFile);
@@ -47,8 +47,13 @@ const { values } = parseArgs({
     live: { type: "boolean", default: false },
     model: { type: "string", default: "mycel:deepseek/deepseek-v4.1-flash" },
     keep: { type: "boolean", default: false },
+    /** A directory holding skill folders (such as a session-spec-verify checkout's skills/), to test an edited skill. */
+    "skills-root": { type: "string" },
+    /** Write the checks and the agent's turns, tool calls and cost as JSON here (used by examples/_skill-bench). */
+    report: { type: "string" },
   },
 });
+const skillsRoot = resolve(values["skills-root"] ?? join(repoRoot, ".agents/skills"));
 
 /** Every group must match; a group matches when any of its keywords appears (case-insensitive). */
 type KeywordGroups = string[][];
@@ -184,11 +189,12 @@ const TASK_PROMPT = [
 async function main(): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "umwelten-lab24-"));
   let session: InteractiveCodingSession | undefined;
+  let record: CodingSessionRecord | undefined;
   try {
     // The repo the agent gets: inputs + the spec-distill skill + bootstrapped docs/. expected.json stays here.
     const src = join(root, "repo");
     await cp(join(here, "fixture"), src, { recursive: true });
-    await cp(join(repoRoot, ".agents/skills/spec-distill"), join(src, ".agents/skills/spec-distill"), { recursive: true });
+    await cp(join(skillsRoot, "spec-distill"), join(src, ".agents/skills/spec-distill"), { recursive: true });
     await execFileAsync("node", ["--experimental-strip-types", CHECK_SPECS, "init", "--root", ".", "--title", "Link shortener"], { cwd: src });
     const hidden = join(root, "hidden");
     await mkdir(hidden);
@@ -219,7 +225,7 @@ async function main(): Promise<void> {
         if (event.type === "tool_start") console.log(`  tool ${event.name}`);
       },
     });
-    const record = await session.runInitialEval();
+    record = await session.runInitialEval();
     const workspace = session.workspaceDir;
     console.log(`agent stopped: ${record.stopReason} after ${record.turns} turns, ${record.toolCallsTotal} tool calls${record.error ? ` (${record.error})` : ""}`);
 
@@ -288,6 +294,19 @@ async function main(): Promise<void> {
   for (const c of results) console.log(`  ${c.ok ? "PASS" : "FAIL"}  ${c.name}: ${c.detail}`);
   const passed = results.filter((c) => c.ok).length;
   console.log(`\n  ${passed}/${results.length} passed`);
+  if (values.report) {
+    await writeFile(values.report, JSON.stringify({
+      skill: "spec-distill",
+      skillsRoot,
+      model: values.live ? values.model : "faux",
+      checks: results,
+      stopReason: record?.stopReason ?? "error",
+      turns: record?.turns ?? 0,
+      toolCalls: record?.toolCallsTotal ?? 0,
+      costUsd: record?.costUsd ?? 0,
+      durationMs: record?.durationMs ?? 0,
+    }, null, 2));
+  }
   process.exit(passed === results.length ? 0 : 1);
 }
 

@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 13
+version: 14
 ---
 
 ## Intent
@@ -23,8 +23,9 @@ Show how to run models and build agents on umwelten with labs that each test one
 ## Implementation Notes
 
 - **Frontmatter parsing**: the site reads flat `key: value` lines; values may be wrapped in double quotes, and `needs` is a `[a, b]` list.
-- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_model-watch`, `_model-showdown`, `_client-env`, `_shared`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`.
+- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_skill-bench`, `_model-watch`, `_model-showdown`, `_client-env`, `_shared`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`.
 - **Mock mode is offline**: `examples/_shared/mock-runtime.ts` rejects any non-loopback `fetch`; a model a lab uses in mock mode must be passed to `setupExampleRuntime` or `resolvePiModel` resolves it on the real provider.
+- **Skill bench** (`_skill-bench`, D-53): runs Labs 24 and 25 as subprocesses through their `--skills-root <dir>` and `--report <file>` options, so a lab stays independent and a crashed run can't stop the bench; `--variant <label>=<dir>` compares an edited skill copy with the installed one.
 - **Numbering**: a claim split out of a lab becomes a new lab numbered after the last; narrowed labs keep their number with a folder name stating the one claim (D-37). Support code that serves several labs or the site goes in a `_` folder (`_coding-bench` holds the bench CLI over Lab 19's grader).
 - **Break it**: each built lab's README names a code change that makes its smoke exit 1, and that was checked (D-38).
 - **Live mode**: labs that call Mycel take `--live --model mycel:<id>` and need `MYCEL_URL=https://mycel.thefocus.ai`, because `@umwelten/pi` defaults it to `http://localhost:7438`.
