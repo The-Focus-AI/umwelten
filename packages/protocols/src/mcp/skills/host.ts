@@ -130,10 +130,9 @@ export class MemorySkillApprovalStore implements SkillApprovalStore {
 }
 
 /**
- * Directory names that agent harnesses scan for filesystem skills (and that
- * `skillsFromGit` provisioning installs into). MCP-origin state must never be
- * written below them, or a later local scan would load it as a trusted
- * filesystem skill.
+ * Directory names that agent harnesses scan for filesystem skills. MCP-origin
+ * state must never be written below them, or a later local scan would load it
+ * as a trusted filesystem skill.
  */
 export const SKILL_DISCOVERY_DIRS = [
   ".agents/skills",

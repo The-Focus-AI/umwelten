@@ -96,8 +96,6 @@ export {
   createUiResourcesExtension,
   HabitatCronTask,
   HabitatSchedulesDoc,
-  planProvision,
-  executeProvisionPlan,
   // `ui://` views: a tool returns `withUIResources(result, [buildHabitatUIResource(...)])`
   withUIResources,
   buildHabitatUIResource,
@@ -133,9 +131,6 @@ export type {
   TurnFanoutExtensionOptions,
   HabitatConfig,
   AgentEntry,
-  ProvisionIntent,
-  ProvisionMode,
-  ProvisionPlan,
 } from "@umwelten/habitat";
 
 // ── @umwelten/protocols (OAuth 2.1 mcp-serve + MCP SDK 2.x client + Skills + A2A 1.0)
