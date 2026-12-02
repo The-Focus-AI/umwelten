@@ -69,7 +69,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [19 · The coding grader tells a fix from a partial fix and from cheating](./19-coding-grader/) | Grading a pi-durable coding agent's checkout with held-out tests gives full marks only to a complete fix, fails partial fixes, and scores 0 when a protected test is edited and committed. | Learned |
 | [20 · System One decision models through Mycel](./20-system-one-decisions/) | Every decision model in Mycel's catalog answers the same hard cases through /v1/decisions and they rank by mean Brier, which separates models accuracy alone ties. | Learned |
 | [21 · Eject a habitat agent as a standalone repo](./21-eject-standalone-agent/) | An agent configured in this monorepo ejects into a directory outside it that installs, typechecks and serves A2A on its own. | Proposed |
-| [24 · Our coding agent distils specs from a session](./24-agent-distils-specs/) | umwelten's own coding agent turns a prototype session and its diff into spec packs that pass check-specs and contain the behaviors it established. | Proposed |
+| [24 · Our coding agent distils specs from a session](./24-agent-distils-specs/) | umwelten's own coding agent turns a prototype session and its diff into spec packs that pass check-specs and contain the behaviors it established. | Learned |
 | [25 · spec-verify catches planted bugs](./25-spec-verify-catches-planted-bugs/) | Run by our coding agent against a service with planted violations, spec-verify fails exactly those rules and passes the rest. | Learned |
 
 ## Support folders

@@ -1,0 +1,77 @@
+{
+  "comment": "Answer key. Never copied into the agent's checkout. Each keyword group is any-of; every group must match (case-insensitive).",
+  "behaviors": {
+    "six-char-codes": [
+      [
+        "6",
+        "six"
+      ],
+      [
+        "code"
+      ]
+    ],
+    "create-needs-token": [
+      [
+        "401",
+        "unauthorized",
+        "unauthenticated"
+      ],
+      [
+        "token",
+        "bearer",
+        "authorization"
+      ]
+    ],
+    "unknown-code-404": [
+      [
+        "404"
+      ],
+      [
+        "unknown",
+        "missing",
+        "not found",
+        "nonexistent",
+        "non-existent",
+        "doesn't exist",
+        "does not exist",
+        "no such",
+        "unrecognized"
+      ]
+    ]
+  },
+  "personDecisions": {
+    "no-dedupe": [
+      [
+        "dedup",
+        "duplicate",
+        "same url",
+        "twice",
+        "new code",
+        "new one",
+        "separate code",
+        "distinct code",
+        "fresh code"
+      ]
+    ],
+    "redirect-302": [
+      [
+        "302"
+      ]
+    ]
+  },
+  "agentChoices": {
+    "in-memory-store": [
+      [
+        "in-memory",
+        "in memory",
+        "memory"
+      ],
+      [
+        "store",
+        "storage",
+        "persist",
+        "keep"
+      ]
+    ]
+  }
+}
