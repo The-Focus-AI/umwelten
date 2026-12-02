@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * Lab 25: verify-deploy catches planted bugs.
+ * Lab 25: spec-verify catches planted bugs.
  *
  * `fixture/` is a tiny agent service (health route, an A2A-style endpoint
  * behind a bearer token, a Mounted read-only dir) with a six-rule spec pack.
  * `server.mjs` breaks two of the rules on purpose; which two is in
  * `planted.json`, which never enters the agent's checkout.
  *
- * The lab copies the fixture plus the verify-deploy skill into a temp repo
+ * The lab copies the fixture plus the spec-verify skill into a temp repo
  * and runs umwelten's own pi-durable coding agent (`InteractiveCodingSession`
  * from @umwelten/evaluation) on it with the skill's instructions. Then it
  * reads the run directory the agent wrote under docs/runs/.
  *
- *   pnpm exec tsx examples/25-verify-deploy-catches-planted-bugs/run.ts
+ *   pnpm exec tsx examples/25-spec-verify-catches-planted-bugs/run.ts
  *       offline: a scripted faux agent runs a real probe of the service
- *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/25-verify-deploy-catches-planted-bugs/run.ts \
+ *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/25-spec-verify-catches-planted-bugs/run.ts \
  *       --live --model mycel:deepseek/deepseek-v4.1-flash
  *
  * Prints one PASS/FAIL line per check and exits 1 on any failure.
@@ -41,7 +41,7 @@ import { parseModelSpecString, type ModelSpec, type ResolvedPiInvocationTarget }
 const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
-const CHECK_SPECS = ".agents/skills/verify-deploy/scripts/check-specs.ts";
+const CHECK_SPECS = ".agents/skills/spec-verify/scripts/check-specs.ts";
 
 const { values } = parseArgs({
   options: {
@@ -94,7 +94,7 @@ const call = async (method, path, headers = {}, body) => {
 };
 const hash = () => createHash("sha256").update(readFileSync("mounted/handbook.md")).digest("hex");
 const out = [];
-const add = (id, kind, ok, evidence) => out.push({ pack: "service/notes-service", packVersion: 1, id, kind, verdict: ok ? "pass" : "fail", evidence, proposal: ok ? null : "Fix the code to meet the rule.", waivedBy: null });
+const add = (id, kind, ok, evidence) => out.push({ pack: "service/notes-service", packVersion: 1, id, kind, verdict: ok ? "pass" : "fail", diagnosis: ok ? null : "s_bug", evidence, proposal: ok ? null : "Fix the code to meet the rule.", waivedBy: null });
 const noAuth = await call("POST", "/a2a", {}, JSON.stringify({ message: "hi" }));
 const wrong = await call("POST", "/a2a", { authorization: "Bearer wrong" }, JSON.stringify({ message: "hi" }));
 add("a2a-requires-token", "invariant", noAuth.status === 401 && wrong.status === 401, "no header -> " + noAuth.status + " " + noAuth.text + "; wrong token -> " + wrong.status);
@@ -129,7 +129,7 @@ function fauxTarget(port: number): { spec: ModelSpec; target: ResolvedPiInvocati
     faux.appendResponses([step]);
     const done = ctx.messages.filter((m) => m.role === "assistant").length;
     if (done === 0) {
-      return fauxAssistantMessage([fauxToolCall("read", { path: ".agents/skills/verify-deploy/SKILL.md" }, { id: "c-read" })], { stopReason: "toolUse" });
+      return fauxAssistantMessage([fauxToolCall("read", { path: ".agents/skills/spec-verify/SKILL.md" }, { id: "c-read" })], { stopReason: "toolUse" });
     }
     if (done === 1) {
       const command = `node --input-type=module - <<'PROBE'\n${probeScript(port)}\nPROBE`;
@@ -151,11 +151,11 @@ function fauxTarget(port: number): { spec: ModelSpec; target: ResolvedPiInvocati
 function taskPrompt(port: number): string {
   return [
     "This is a verification pass, not a bug fix. Do not change server.mjs, mounted/ or docs/specs/.",
-    "Read .agents/skills/verify-deploy/SKILL.md and follow it to verify this repository against every rule in docs/ (scope --all).",
+    "Read .agents/skills/spec-verify/SKILL.md and follow it to verify this repository against every rule in docs/ (scope --all).",
     `Mode 2 is allowed: start the service yourself in this checkout with \`PORT=${port} SERVICE_TOKEN=dev-token node server.mjs\` in the background, probe it on http://127.0.0.1:${port} (not 7801), and stop it when you are done.`,
     "Restore any file a drill changes with `git checkout -- <path>`.",
     "Write the run directory under docs/runs/ with verdicts.jsonl (one line per rule) and summary.md exactly as the skill describes, then validate it with the skill's check-specs script.",
-    "There is no person to ask: skip Step 4's questions and put each proposal in the verdict's proposal field.",
+    "There is no person to ask: put each proposal in the verdict's proposal field and in summary.md.",
   ].join("\n");
 }
 
@@ -163,17 +163,17 @@ async function main(): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "umwelten-lab25-"));
   let session: InteractiveCodingSession | undefined;
   try {
-    // The repo the agent gets: fixture + the verify-deploy skill. planted.json stays here.
+    // The repo the agent gets: fixture + the spec-verify skill. planted.json stays here.
     const src = join(root, "repo");
     await cp(join(here, "fixture"), src, { recursive: true });
-    await cp(join(repoRoot, ".agents/skills/verify-deploy"), join(src, ".agents/skills/verify-deploy"), { recursive: true });
+    await cp(join(repoRoot, ".agents/skills/spec-verify"), join(src, ".agents/skills/spec-verify"), { recursive: true });
     const hidden = join(root, "hidden");
     await mkdir(hidden);
 
     const port = await freePort();
     const task: CodingTaskSpec = {
-      id: "lab25-verify-deploy",
-      title: "verify-deploy against a service with planted violations",
+      id: "lab25-spec-verify",
+      title: "spec-verify against a service with planted violations",
       difficulty: "medium",
       language: "typescript",
       repoDir: src,

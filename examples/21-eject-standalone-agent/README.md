@@ -30,5 +30,5 @@ The checks the build should end with:
 ## Split out
 
 - **Distilling specs from the prototype session** is [Lab 24](../24-agent-distils-specs/).
-- **verify-deploy as a gate** is [Lab 25](../25-verify-deploy-catches-planted-bugs/).
+- **spec-verify as a gate** is [Lab 25](../25-spec-verify-catches-planted-bugs/).
 - The hot-reload builder UI was a workbench, not a claim; it can come back on top of these.
