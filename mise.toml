@@ -1,6 +1,7 @@
 [tools]
 node = "24"
 "npm:@earendil-works/pi-coding-agent" = "latest"
+"npm:skills" = "1.7.4"
 
 [tasks.specs]
 description = "Validate modular specifications, decisions, and verification runs"

@@ -18,5 +18,5 @@ Ensure every installable skill folder functions standalone across agent harnesse
 
 ## Verification
 
-1. **Skill Identity & Script Parity**: Verify `.agents/skills/{spec-extract,spec-refactor,verify-deploy}/SKILL.md` frontmatter `name:` matches each parent directory name and all bundled `scripts/check-specs.ts` copies are byte-identical.
-2. **Cold-Rebuild Portability Drill**: Copy `.agents/skills/` and `docs/` into an isolated `mktemp -d` directory with no `node_modules` and verify `node --experimental-strip-types .agents/skills/spec-refactor/scripts/check-specs.ts --root <sandbox> --effective` exits `0`.
+1. **Skill Identity & Script Parity**: Verify `.agents/skills/{spec-distill,spec-verify}/SKILL.md` frontmatter `name:` matches each parent directory name and all bundled `scripts/check-specs.ts` copies are byte-identical.
+2. **Cold-Rebuild Portability Drill**: Copy `.agents/skills/` and `docs/` into an isolated `mktemp -d` directory with no `node_modules` and verify `node --experimental-strip-types .agents/skills/spec-verify/scripts/check-specs.ts --root <sandbox> --effective` exits `0`.
