@@ -248,7 +248,7 @@ async function waitForOAuthCallback(options: {
       const error = params.get("error");
 
       const fail = (status: number, title: string, err: Error) => {
-        res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+        res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
         res.end(`<h1>${title}</h1><p>You can close this window.</p>`);
         cleanup();
         reject(err);
@@ -260,7 +260,9 @@ async function waitForOAuthCallback(options: {
         return fail(400, "State mismatch", new Error("OAuth state mismatch."));
       }
 
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      // Connection: close, or a browser that signs in again later reuses this
+      // keep-alive socket and its redirect reaches this finished listener.
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
       res.end("<h1>Authorization successful!</h1><p>You can close this window.</p>");
       cleanup();
       resolvePromise(params);
@@ -416,32 +418,60 @@ export class RemoteMcpClient {
   async connect(): Promise<void> {
     await this.disconnect();
 
-    let pair = this.createPair();
+    const pair = this.createPair();
     this.client = pair.client;
     this.transport = pair.transport;
 
     try {
       await this.client.connect(this.transport);
+      this.skillsClient = new SkillsClient(this.client);
     } catch (error) {
       if (!this.interactiveAuth || !(error instanceof UnauthorizedError)) throw error;
-
-      // The transport already ran discovery + DCR and opened the browser via
-      // `redirectToAuthorization`; wait for the redirect, then exchange the code.
-      const callback = await waitForOAuthCallback({
-        port: this.oauthPort,
-        timeoutMs: this.oauthTimeoutMs,
-        expectedState: this.provider.getPendingState(),
-      });
-      await this.transport.finishAuth(callback);
-
-      pair = this.createPair();
-      this.client = pair.client;
-      this.transport = pair.transport;
-      await this.client.connect(this.transport);
+      await this.signInAgain();
     }
 
-    this.skillsClient = new SkillsClient(this.client);
     await this.refreshTools();
+  }
+
+  /**
+   * Finish a sign-in the SDK has already started, then reconnect. The SDK
+   * starts one (discovery, DCR, `redirectToAuthorization`) when a request gets
+   * 401 and it has no tokens, or when a refresh is refused (`invalid_grant`,
+   * after which it clears the stored tokens); the request then throws
+   * `UnauthorizedError`. Wait for the redirect, exchange the code, and open a
+   * fresh connection with the new tokens.
+   */
+  private async signInAgain(): Promise<void> {
+    const transport = this.transport;
+    if (!transport) throw new Error(`MCP client for ${this.label} is not connected`);
+    const callback = await waitForOAuthCallback({
+      port: this.oauthPort,
+      timeoutMs: this.oauthTimeoutMs,
+      expectedState: this.provider.getPendingState(),
+    });
+    await transport.finishAuth(callback);
+
+    await this.disconnect();
+    const pair = this.createPair();
+    this.client = pair.client;
+    this.transport = pair.transport;
+    await this.client.connect(this.transport);
+    this.skillsClient = new SkillsClient(this.client);
+  }
+
+  /**
+   * Run a request on the current connection. If the server needs a new
+   * sign-in mid-session (the refresh token was revoked or expired), complete
+   * it and retry once instead of failing the call.
+   */
+  private async withSignIn<T>(request: (client: Client) => Promise<T>): Promise<T> {
+    try {
+      return await request(this.requireClient());
+    } catch (error) {
+      if (!this.interactiveAuth || !(error instanceof UnauthorizedError)) throw error;
+      await this.signInAgain();
+      return await request(this.requireClient());
+    }
   }
 
   /** Re-list tools (e.g. after `notifications/tools/list_changed`). */
@@ -461,8 +491,6 @@ export class RemoteMcpClient {
   }
 
   private toUmweltenTool(toolDef: McpToolDescriptor): RemoteMcpExecutableTool {
-    const client = this.requireClient();
-
     return {
       description: toolDef.description || `MCP tool: ${toolDef.name}`,
       inputSchema: (toolDef.inputSchema ?? {
@@ -471,9 +499,11 @@ export class RemoteMcpClient {
       }) as Record<string, unknown>,
       visibility: mcpToolVisibility(toolDef),
       execute: async (params, opts) => {
-        const result = (await client.callTool(
-          { name: toolDef.name, arguments: (params ?? {}) as Record<string, unknown> },
-          { signal: opts?.abortSignal, toolDefinition: toolDef },
+        const result = (await this.withSignIn((client) =>
+          client.callTool(
+            { name: toolDef.name, arguments: (params ?? {}) as Record<string, unknown> },
+            { signal: opts?.abortSignal, toolDefinition: toolDef },
+          ),
         )) as CallToolResult;
         const { serialized, uiResources } = serializeResult(result);
         if (result.isError) {
@@ -506,9 +536,11 @@ export class RemoteMcpClient {
     if (!mcpToolVisibility(toolDef).includes("app")) {
       throw new Error(`Tool "${name}" on "${this.label}" is not callable from an app view`);
     }
-    return (await this.requireClient().callTool(
-      { name, arguments: args },
-      { signal: opts?.abortSignal, toolDefinition: toolDef },
+    return (await this.withSignIn((client) =>
+      client.callTool(
+        { name, arguments: args },
+        { signal: opts?.abortSignal, toolDefinition: toolDef },
+      ),
     )) as CallToolResult;
   }
 

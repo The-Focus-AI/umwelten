@@ -3,7 +3,7 @@ kind: spec
 id: protocols-and-extensions
 title: A2A, MCP Client/Server, MCP Skills, CLI Bundle, and Installable Pi Extensions
 layer: interfaces
-version: 6
+version: 7
 uses:
   - standards/portable-agent-skills@1
   - standards/per-speaker-agent-identity@1
@@ -49,6 +49,8 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 - **Two-way view round trip**: view → host page (`postMessage`) → agent (`POST /api/apps/tools/call`) → `RemoteMcpClient.callToolForApp` → MCP server, answered under the same JSON-RPC id; credentials and visibility checks stay server-side. The host tags each view iframe with the server it came from, re-sends the latest `ui/notifications/tool-result` after `ui/notifications/initialized` so a re-rendered view isn't stale, and acknowledges older MCP-UI `{ type, messageId }` messages with `ui-message-received` / `ui-message-response`.
 - **ext-apps version**: `@modelcontextprotocol/ext-apps` 2.x matches the SDK 2.x client; `@mcp-ui/client` `AppFrame` depends on ext-apps 1.x and does not accept a 2.x `AppBridge`.
 
+- **MCP client sign-in mid-session**: when a refresh is refused (`invalid_grant`) the SDK clears the stored tokens and starts a new authorization, then the request throws `UnauthorizedError`; `RemoteMcpClient` waits for that sign-in, reconnects and retries the call once (D-54). Its loopback callback page answers `Connection: close`, or a browser reuses the keep-alive socket and a later sign-in's redirect reaches the finished listener.
+
 ## Verification
 
 1. **Protocols, Pi Extension & Published Binary Check**: Run `pnpm exec vitest run packages/protocols/ packages/pi/ packages/cli/` followed by `pnpm -r build && node packages/umwelten/dist/cli/entry.js --help`.
@@ -57,6 +59,5 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 
 ## Open Callouts
 
-- A refused refresh mid-session (`invalid_grant`) makes `RemoteMcpClient`'s tool call throw `Unauthorized`; the SDK clears the stored tokens, but only `connect()` waits for a new sign-in, so the host must reconnect (D-48, Lab 15).
 - An agent cannot yet read or change state that lives only inside a view it rendered (an unsaved form). MCP Apps' draft app-provided tools would allow it, but the chat client's view host does not call `tools/list` or `tools/call` on a view; Lab 18 holds the design (D-21).
 - The home lights view learns about the agent's changes by polling every 2 seconds; there is no server push.
