@@ -1,0 +1,41 @@
+diff --git a/server.mjs b/server.mjs
+new file mode 100644
+--- /dev/null
++++ b/server.mjs
+@@ -0,0 +1,36 @@
++import { createServer } from "node:http";
++import { randomInt } from "node:crypto";
++
++const token = process.env.LINKS_TOKEN ?? "dev-token";
++const links = new Map();
++const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
++
++function newCode() {
++  let code = "";
++  for (let i = 0; i < 6; i++) code += ALPHABET[randomInt(ALPHABET.length)];
++  return links.has(code) ? newCode() : code;
++}
++
++function send(res, status, body, headers = {}) {
++  res.writeHead(status, { "content-type": "application/json", ...headers });
++  res.end(JSON.stringify(body));
++}
++
++createServer(async (req, res) => {
++  const url = new URL(req.url ?? "/", "http://localhost");
++  if (req.method === "POST" && url.pathname === "/links") {
++    if (req.headers.authorization !== `Bearer ${token}`) return send(res, 401, { error: "unauthorized" });
++    let body = "";
++    for await (const chunk of req) body += chunk;
++    const target = JSON.parse(body).url;
++    const code = newCode();
++    links.set(code, target);
++    return send(res, 201, { code });
++  }
++  if (req.method === "GET") {
++    const target = links.get(url.pathname.slice(1));
++    if (!target) return send(res, 404, { error: "not found" });
++    return send(res, 302, {}, { location: target });
++  }
++  send(res, 404, { error: "not found" });
++}).listen(Number(process.env.PORT ?? 7802));

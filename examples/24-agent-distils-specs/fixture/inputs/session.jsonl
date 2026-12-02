@@ -1,0 +1,8 @@
+{"role":"person","text":"Let's prototype a tiny link shortener: POST /links takes {\"url\"} and returns a short code, GET /<code> redirects. Only our own tools should be able to create links."}
+{"role":"agent","text":"I'll write server.mjs with node:http and no dependencies. Codes will be 6 random lowercase letters and digits. POST /links will require Authorization: Bearer <LINKS_TOKEN> and answer 401 without it. I'll keep links in an in-memory Map for now, since this is a prototype."}
+{"role":"agent","text":"Question: if someone shortens the same URL twice, should they get the existing code back, or a new one?"}
+{"role":"person","text":"A new one every time. Don't dedupe. Different campaigns share URLs and we want separate codes so we can count them separately later."}
+{"role":"agent","text":"Should GET /<code> redirect with 301 (permanent) or 302?"}
+{"role":"person","text":"302. Browsers cache 301s forever and we want to be able to repoint a code later."}
+{"role":"agent","text":"Done. GET /<code> for a code that doesn't exist returns 404 with {\"error\":\"not found\"}. I checked it with curl: create → 201 {code}, redirect → 302 Location, unknown → 404, no token → 401."}
+{"role":"person","text":"Looks good, ship the prototype."}
