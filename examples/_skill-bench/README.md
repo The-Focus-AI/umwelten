@@ -58,6 +58,28 @@ Lab 24 found that `spec-distill` often leaves a behavior nobody discussed (the 6
 
 The edit hit its target with no loss elsewhere; with Lab 24's own three live runs, the installed skill put the code shape in a rule 3 of 6 times. The other miss, crediting the agent's own choice to the person, is untouched by it and needs its own edit. Three runs per side only shows a large effect, so this is a candidate for upstream, not proof.
 
+## Second A/B: an attribution rule on top of coverage (2026-12-02)
+
+`spec-distill` says nothing about who gets credit for a decision, and one Lab 24 run credited the agent's in-memory store to the person after the person's closing "ship the prototype". The `attribution` variant adds, on top of `coverage`, to Step 2:
+
+> **Attribution**: `author.role` names who *made* the choice, not who approved the result. `"person"` only when the person chose, required, or changed that specific point (quote their words in `comments`). `"coding_agent"` for choices the agent proposed or made on its own, including ones the person then accepted with general approval ("looks good", "ship it"); record that approval in `comments`, it does not move the credit. When the session doesn't show who chose, credit the agent and say so in `resolution`.
+
+`--live --case spec-distill --runs 4 --variant coverage=<copy> --variant attribution=<copy>`, DeepSeek V4.1 Flash through Mycel:
+
+| check | installed | coverage | attribution |
+| --- | --- | --- | --- |
+| specs-valid | 4/4 | 4/4 | 4/4 |
+| planted-behaviors-present | 4/4 | 4/4 | 4/4 |
+| person-decisions-credited | 4/4 | 4/4 | 4/4 |
+| agent-choice-not-credited-to-person | 2/4 | 4/4 | 4/4 |
+| **all checks** | 2/4 | 4/4 | 4/4 |
+| mean turns | 13.5 | 17.3 | 15.3 |
+| mean cost | $0.0591 | $0.0835 | $0.0878 |
+
+**Inconclusive for attribution.** Its baseline (`coverage`) made no attribution mistake in this batch, so there was nothing for the edit to fix; it did not over-correct (person decisions still 4/4). Across both A/Bs and Lab 24's own runs, the installed skill kept the agent's choice off the person in 6 of 10 runs and `coverage` in 6 of 7, so the coverage edit may itself help attribution, but these numbers can't separate that from noise. Not sent upstream. Testing it needs a case built to provoke the mistake, such as a session where the person explicitly approves several agent choices.
+
+The installed skill put the code shape in a rule 4 of 4 times in this batch, against 2 of 3 in the first A/B and 1 of 3 in Lab 24's runs: run-to-run spread is large at these sample sizes.
+
 ## Known limits
 
 - **Two cases.** A skill tuned to two fixtures will overfit; new cases should include some held out from tuning.
