@@ -43,7 +43,7 @@ Run each Habitat's conversations, forks, tasks, schedules, and UI state inside a
 
 ## Verification
 
-1. **Durable Habitat, Repo Scope & Provisioning Suite**: Run `pnpm exec vitest run packages/habitat/` and `pnpm tsx examples/10-habitats-over-a2a/host.ts`.
+1. **Durable Habitat & Repo Scope Suite**: Run `pnpm exec vitest run packages/habitat/` and `pnpm tsx examples/10-habitats-over-a2a/host.ts`.
 2. **Lifecycle labs**: `pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke`, `07-durable-forks`, `08-durable-cron-eviction` and `09-repo-guards` and `27-side-questions-on-a-fork` (same flag) each exit 0; `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` checks the view split.
 3. **Per-agent egress proxy**: `pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke` exits 0 with zero key hits in agent output and the audit log.
 4. **Client Environment Perimeter & Trace Suite**: Run `pnpm run demo:client-env -- --smoke` and verify correlated `llm.completion` + `http.egress` + `policy.denied` audit spans with zero secret leakage.
