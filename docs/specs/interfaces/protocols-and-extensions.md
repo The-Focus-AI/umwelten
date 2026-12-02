@@ -3,7 +3,7 @@ kind: spec
 id: protocols-and-extensions
 title: A2A, MCP Client/Server, MCP Skills, CLI Bundle, and Installable Pi Extensions
 layer: interfaces
-version: 5
+version: 6
 uses:
   - standards/portable-agent-skills@1
   - standards/per-speaker-agent-identity@1
@@ -57,5 +57,6 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 
 ## Open Callouts
 
+- A refused refresh mid-session (`invalid_grant`) makes `RemoteMcpClient`'s tool call throw `Unauthorized`; the SDK clears the stored tokens, but only `connect()` waits for a new sign-in, so the host must reconnect (D-48, Lab 15).
 - An agent cannot yet read or change state that lives only inside a view it rendered (an unsaved form). MCP Apps' draft app-provided tools would allow it, but the chat client's view host does not call `tools/list` or `tools/call` on a view; Lab 18 holds the design (D-21).
 - The home lights view learns about the agent's changes by polling every 2 seconds; there is no server push.
