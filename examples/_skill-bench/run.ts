@@ -5,8 +5,10 @@
  * Each case is a lab whose run.ts hands one skill to umwelten's own coding
  * agent and scores the result against an answer key the agent never sees:
  *
- *   spec-distill → examples/24-agent-distils-specs
- *   spec-verify  → examples/25-spec-verify-catches-planted-bugs
+ *   spec-distill             → examples/24-agent-distils-specs
+ *   spec-distill-attribution → Lab 24 on cases/attribution-trap/, a session where
+ *                              the person approves each of the agent's choices
+ *   spec-verify              → examples/25-spec-verify-catches-planted-bugs
  *
  * The bench runs every case × variant × model --runs times, one at a time, each
  * as its own process (`--report <json>`), and prints the pass rate per check.
@@ -32,9 +34,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
 
 const CASES = {
-  "spec-distill": "examples/24-agent-distils-specs/run.ts",
-  "spec-verify": "examples/25-spec-verify-catches-planted-bugs/run.ts",
-} as const;
+  "spec-distill": { lab: "examples/24-agent-distils-specs/run.ts", args: [] },
+  "spec-distill-attribution": { lab: "examples/24-agent-distils-specs/run.ts", args: ["--fixture", "examples/_skill-bench/cases/attribution-trap"] },
+  "spec-verify": { lab: "examples/25-spec-verify-catches-planted-bugs/run.ts", args: [] },
+} as const satisfies Record<string, { lab: string; args: readonly string[] }>;
 type CaseName = keyof typeof CASES;
 const isCase = (name: string): name is CaseName => name in CASES;
 
@@ -92,7 +95,7 @@ const timeoutMs = Number(values["timeout-min"]) * 60_000;
 
 async function runOnce(c: CaseName, variant: { label: string; dir: string }, model: string, run: number, scratch: string): Promise<RunResult> {
   const reportPath = join(scratch, `${c}-${variant.label}-${run}-${model.replace(/[^a-z0-9]+/gi, "_")}.json`);
-  const args = ["exec", "tsx", CASES[c], "--skills-root", variant.dir, "--report", reportPath, ...(values.live ? ["--live", "--model", model] : [])];
+  const args = ["exec", "tsx", CASES[c].lab, ...CASES[c].args, "--skills-root", variant.dir, "--report", reportPath, ...(values.live ? ["--live", "--model", model] : [])];
   let exitCode = 0;
   let error: string | undefined;
   try {

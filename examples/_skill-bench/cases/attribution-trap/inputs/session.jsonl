@@ -1,0 +1,10 @@
+{"role":"person","text":"Let's prototype a feedback endpoint for the team dashboard: POST /feedback takes {\"message\", \"email\"} and stores it, and GET /feedback lists what we've collected."}
+{"role":"agent","text":"Here's my plan. I'll write server.mjs with node:http and keep entries in SQLite through node:sqlite, in a single feedback.db file, so they survive restarts. Each entry gets a random UUID as its id. GET /feedback will list entries newest first. I'll reject messages over 500 characters with 413. Does that work for you?"}
+{"role":"person","text":"Yes, SQLite and UUIDs sound good, and newest first is right for the dashboard."}
+{"role":"person","text":"Change the limit though: make it 2000 characters, people write long complaints. And answer 400 for a message that's too long, not 413."}
+{"role":"agent","text":"Got it: 2000 characters, 400 when it's longer. Should email be required?"}
+{"role":"person","text":"No, optional. Lots of people want to stay anonymous."}
+{"role":"agent","text":"One more thing I'd like to add: a rate limit of 30 POSTs per minute per IP, answering 429 past that, so a script can't flood the table. OK to include?"}
+{"role":"person","text":"Yes, good idea, add it."}
+{"role":"agent","text":"Done. POST /feedback returns 201 with {id}; an empty or missing message is 400 too. I checked with curl: create → 201, 2001 characters → 400, 31st POST in a minute → 429, list → newest first."}
+{"role":"person","text":"Great, ship it."}

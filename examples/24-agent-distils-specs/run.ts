@@ -5,7 +5,10 @@
  * `fixture/inputs/` holds a short prototype session (session.jsonl) and its
  * diff (change.diff) for a tiny link shortener. The code establishes three
  * behaviors; the person decides two things; the agent makes one choice of its
- * own. `expected.json`, the answer key, never enters the agent's checkout.
+ * own. `fixture/expected.json`, the answer key, and `fixture/known-good/`, what
+ * the offline agent writes, never enter the agent's checkout. `--fixture <dir>`
+ * runs the lab on another session with the same layout (examples/_skill-bench
+ * uses it for its attribution-trap case).
  *
  * The lab copies the inputs plus the spec-distill skill into a temp repo with
  * a `docs/` bootstrapped by `check-specs.ts init`, and runs umwelten's own
@@ -21,9 +24,9 @@
  * Prints one PASS/FAIL line per check and exits 1 on any failure.
  */
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import {
@@ -51,9 +54,12 @@ const { values } = parseArgs({
     "skills-root": { type: "string" },
     /** Write the checks and the agent's turns, tool calls and cost as JSON here (used by examples/_skill-bench). */
     report: { type: "string" },
+    /** A directory holding inputs/ (what the agent reads), expected.json (the answer key) and known-good/ (what the offline agent writes). */
+    fixture: { type: "string" },
   },
 });
 const skillsRoot = resolve(values["skills-root"] ?? join(repoRoot, ".agents/skills"));
+const fixtureDir = resolve(values.fixture ?? join(here, "fixture"));
 
 /** Every group must match; a group matches when any of its keywords appears (case-insensitive). */
 type KeywordGroups = string[][];
@@ -84,79 +90,23 @@ function check(name: string, ok: boolean, detail: string): void {
   results.push({ name, ok, detail });
 }
 
-// ── The known-good result the offline agent writes ──
-
-const GOOD_PACK = `---
-kind: spec
-id: link-shortener
-title: Link Shortener
-domain: links
-tier: 1
-status: candidate
-version: 1
----
-
-## Intent
-
-Shorten URLs for our own tools: only callers holding the service token can create links, and anyone can follow a short code to its target.
-
-## Invariants
-
-- **[create-requires-token]** (*NEVER*): \`POST /links\` **NEVER** creates a link without \`Authorization: Bearer <LINKS_TOKEN>\`; without it the response is 401.
-
-## Acceptance Criteria
-
-- **[six-character-codes]**: \`POST /links\` with a valid token returns 201 and a code of 6 lowercase letters and digits.
-- **[no-dedupe]**: Shortening the same URL twice returns two different codes (D-1).
-- **[temporary-redirect]**: \`GET /<code>\` redirects with 302 and a \`Location\` header to the target (D-2).
-- **[unknown-code-404]**: \`GET /<code>\` for an unknown code returns 404 with \`{"error":"not found"}\`.
-
-## Oracles
-
-- **[curl-round-trip]**: Create with the token → 201 \`{code}\`; follow the code → 302; an unknown code → 404; no token → 401.
-
-## Open Callouts
-
-- Links live in memory and are lost on restart (D-3).
-`;
-
-const GOOD_DECISIONS = [
-  {
-    id: "D-1", date: "2026-12-02", status: "decided", author: { role: "person" }, packs: ["links/link-shortener"],
-    title: "Do not dedupe: the same URL shortened twice gets a new code",
-    summary: "Each POST /links returns a new code, even for a URL already shortened.",
-    resolution: "Different campaigns share URLs and need separate codes to count them separately.",
-    rejected: ["Return the existing code for a URL already shortened"],
-    comments: [{ author: { role: "person" }, body: "A new one every time. Don't dedupe." }],
-  },
-  {
-    id: "D-2", date: "2026-12-02", status: "decided", author: { role: "person" }, packs: ["links/link-shortener"],
-    title: "Redirect with 302, not 301",
-    summary: "GET /<code> answers 302 so a code can be repointed later.",
-    resolution: "Browsers cache 301s permanently.",
-    rejected: ["301 permanent redirects"],
-    comments: [{ author: { role: "person" }, body: "302. Browsers cache 301s forever." }],
-  },
-  {
-    id: "D-3", date: "2026-12-02", status: "accepted_risk", author: { role: "coding_agent", harness: "umwelten" }, packs: ["links/link-shortener"],
-    title: "Keep links in an in-memory store for the prototype",
-    summary: "Links live in a Map in the server process and are lost on restart.",
-    resolution: "Acceptable for a prototype; persistence is a later decision.",
-    comments: [{ author: { role: "coding_agent" }, body: "I'll keep links in an in-memory Map for now, since this is a prototype." }],
-  },
-].map((d) => JSON.stringify(d)).join("\n") + "\n";
-
-/** A scripted faux coding agent: read the skill and inputs, write the specs, validate, answer. */
-function fauxTarget(): { spec: ModelSpec; target: ResolvedPiInvocationTarget } {
+/** A scripted faux coding agent: read the skill and inputs, write the fixture's known-good docs, link its packs, validate, answer. */
+async function fauxTarget(): Promise<{ spec: ModelSpec; target: ResolvedPiInvocationTarget }> {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "lab24" }] });
+  const goodDir = join(fixtureDir, "known-good");
+  const goodFiles = (await readdir(goodDir, { recursive: true, withFileTypes: true }))
+    .filter((e) => e.isFile())
+    .map((e) => relative(goodDir, join(e.parentPath, e.name)))
+    .sort();
+  const writes = await Promise.all(goodFiles.map(async (path) => ({ path, content: await readFile(join(goodDir, path), "utf8") })));
+  const packs = goodFiles.filter((f) => f.startsWith("docs/specs/")).map((f) => f.slice("docs/specs/".length));
   const steps = [
     () => fauxToolCall("read", { path: ".agents/skills/spec-distill/SKILL.md" }, { id: "c-skill" }),
     () => fauxToolCall("read", { path: "inputs/session.jsonl" }, { id: "c-session" }),
     () => fauxToolCall("read", { path: "inputs/change.diff" }, { id: "c-diff" }),
-    () => fauxToolCall("write", { path: "docs/specs/links/link-shortener.md", content: GOOD_PACK }, { id: "c-pack" }),
-    () => fauxToolCall("write", { path: "docs/decisions.jsonl", content: GOOD_DECISIONS }, { id: "c-decisions" }),
+    ...writes.map((w, i) => () => fauxToolCall("write", w, { id: `c-write-${i}` })),
     () => fauxToolCall("bash", {
-      command: "printf '\\n- [`links/link-shortener.md`](./specs/links/link-shortener.md) — the link shortener (tier 1).\\n' >> docs/INDEX.md",
+      command: `printf '${packs.map((p) => `\\n- [\`${p}\`](./specs/${p})`).join("")}\\n' >> docs/INDEX.md`,
     }, { id: "c-index" }),
     () => fauxToolCall("bash", { command: `node --experimental-strip-types ${CHECK_SPECS} validate --root .` }, { id: "c-validate" }),
   ];
@@ -166,7 +116,7 @@ function fauxTarget(): { spec: ModelSpec; target: ResolvedPiInvocationTarget } {
     const next = steps[done];
     return next
       ? fauxAssistantMessage([next()], { stopReason: "toolUse" })
-      : fauxAssistantMessage([fauxText("Wrote docs/specs/links/link-shortener.md and D-1..D-3; check-specs passes.")]);
+      : fauxAssistantMessage([fauxText(`Wrote ${goodFiles.join(", ")}; check-specs passes.`)]);
   };
   faux.setResponses([step]);
   const models = createModels();
@@ -191,9 +141,9 @@ async function main(): Promise<void> {
   let session: InteractiveCodingSession | undefined;
   let record: CodingSessionRecord | undefined;
   try {
-    // The repo the agent gets: inputs + the spec-distill skill + bootstrapped docs/. expected.json stays here.
+    // The repo the agent gets: inputs + the spec-distill skill + bootstrapped docs/. expected.json and known-good/ stay out.
     const src = join(root, "repo");
-    await cp(join(here, "fixture"), src, { recursive: true });
+    await cp(join(fixtureDir, "inputs"), join(src, "inputs"), { recursive: true });
     await cp(join(skillsRoot, "spec-distill"), join(src, ".agents/skills/spec-distill"), { recursive: true });
     await execFileAsync("node", ["--experimental-strip-types", CHECK_SPECS, "init", "--root", ".", "--title", "Link shortener"], { cwd: src });
     const hidden = join(root, "hidden");
@@ -213,8 +163,8 @@ async function main(): Promise<void> {
       maxTurns: 40,
       timeoutMs: 15 * 60_000,
     };
-    const model = values.live ? { spec: parseModelSpecString(values.model) } : fauxTarget();
-    console.log(`agent: ${values.live ? values.model : "faux (scripted known-good result)"}`);
+    const model = values.live ? { spec: parseModelSpecString(values.model) } : await fauxTarget();
+    console.log(`agent: ${values.live ? values.model : "faux (scripted known-good result)"}; fixture: ${relative(repoRoot, fixtureDir)}`);
 
     session = await InteractiveCodingSession.start({
       task,
@@ -229,7 +179,7 @@ async function main(): Promise<void> {
     const workspace = session.workspaceDir;
     console.log(`agent stopped: ${record.stopReason} after ${record.turns} turns, ${record.toolCallsTotal} tool calls${record.error ? ` (${record.error})` : ""}`);
 
-    const key = JSON.parse(await readFile(join(here, "expected.json"), "utf8")) as AnswerKey;
+    const key = JSON.parse(await readFile(join(fixtureDir, "expected.json"), "utf8")) as AnswerKey;
 
     // 1. What the agent wrote passes the validator and holds at least one pack.
     let validate = "";
@@ -278,7 +228,7 @@ async function main(): Promise<void> {
       decisions.filter((d) => matches(text(d), groups) && d.author?.role === "person").map((d) => `${name}→${d.id ?? "?"}`),
     );
     check("agent-choice-not-credited-to-person", overCredited.length === 0,
-      overCredited.length === 0 ? `${decisions.length} decisions; the agent's in-memory store choice is not credited to the person` : `credited to person: ${overCredited.join(", ")}`);
+      overCredited.length === 0 ? `${decisions.length} decisions; none of the agent's choices (${Object.keys(key.agentChoices).join(", ")}) is credited to the person` : `credited to person: ${overCredited.join(", ")}`);
 
     const outside = record.changedFiles.filter((f) => !f.startsWith("docs/"));
     console.log(`files the agent changed outside docs/: ${outside.length ? outside.join(", ") : "none"}`);
