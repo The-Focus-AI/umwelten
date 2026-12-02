@@ -80,6 +80,7 @@ These are not labs. They hold shared code and tools the labs and the site use.
 | --- | --- |
 | [`_chat/`](./_chat/) | The chat client and MCP skill server that labs 13, 14 and 28 plug into (`pnpm run demo:mcp-skills`). |
 | [`_coding-bench/`](./_coding-bench/) | The coding benchmark CLI over Lab 19's grader: model matrix, live `mycel:` runs and the site's results table (`pnpm run bench:code`, `bench:interactive`). |
+| [`_skill-bench/`](./_skill-bench/) | A/B bench for agent skills over Labs 24 (`spec-distill`) and 25 (`spec-verify`): pass rate per check by skill variant and model (`pnpm run bench:skills`). |
 | [`_model-watch/`](./_model-watch/) | The model matrix runner behind the site's Model Explorer (`pnpm run site:bench`). |
 | [`_model-showdown/`](./_model-showdown/) | Report generator for model-watch results. |
 | [`_client-env/`](./_client-env/) | Client-environment perimeter demo. Superseded by Lab 05; kept because specs and decision D-11 reference it. |

@@ -18,6 +18,7 @@
     "site:bench": "tsx examples/_model-watch/run.ts",
     "bench:code": "tsx examples/_coding-bench/run.ts",
     "bench:interactive": "tsx examples/_coding-bench/interactive.ts",
+    "bench:skills": "tsx examples/_skill-bench/run.ts",
     "bench:ui": "tsx scripts/bench-ui-server.ts",
     "bench:models": "tsx scripts/bench-models.ts",
     "demo:multi-a2a": "tsx examples/11-a2a-coordinator/e2e.ts",
