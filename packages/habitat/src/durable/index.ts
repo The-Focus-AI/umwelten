@@ -27,18 +27,6 @@ export {
 } from "./extensions.js";
 
 export {
-  assertValidHabitatId,
-  createGaiaAuthenticator,
-  GaiaHost,
-  parseBearerKeys,
-  type AuthenticatedCaller,
-  type GaiaAuthenticator,
-  type GaiaAuthOptions,
-  type GaiaHostOptions,
-  type StoredHabitatDeclaration,
-} from "./gaia-host.js";
-
-export {
   ActiveMcpSkillsDoc,
   answerMcpSkillApproval,
   createMcpSkillsExtension,

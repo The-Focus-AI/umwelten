@@ -17,7 +17,6 @@
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@umwelten/habitat": "workspace:*",
     "@umwelten/mycel": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/sessions": "workspace:*",

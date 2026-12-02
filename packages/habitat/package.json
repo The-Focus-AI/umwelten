@@ -34,7 +34,6 @@
     "@mcp-ui/server": "^6.1.0",
     "@umwelten/pi": "workspace:*",
     "@umwelten/protocols": "workspace:*",
-    "jose": "^6.2.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {

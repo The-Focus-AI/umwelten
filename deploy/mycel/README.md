@@ -17,7 +17,7 @@ supply. `/v1/models` advertises `default` with the target's chat metadata only
 when that supply is available. Application model allowlists must permit the
 concrete target, not the alias. This alias applies to chat, not embeddings,
 image generation, or other operations. Existing habitats need a one-time
-config migration; see `deploy/gaia/README.md`.
+config migration (Gaia now lives in its own project, habitats-gaia).
 
 On `mycel-host`, `/etc/systemd/system/mycel-offers.service` keeps the OpenRouter
 offers fresh with `--watch 5` and `Restart=always`, including across Mycel

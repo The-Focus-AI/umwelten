@@ -11,7 +11,6 @@ Historical VitePress documentation and numbered ADRs (`0001–0036`) are preserv
 | Surface / Setting | Default | Contract |
 | :--- | :--- | :--- |
 | **Node.js / Package Manager** | `Node.js >= 22.19` (`24 LTS` in CI), `pnpm@11.0.8` | Required for `@earendil-works/pi-*` (`node:sqlite`) and `--experimental-strip-types` |
-| **HabitatHost (`habitat serve`)** | Port `7430` | `/health`, `/habitats/:id/.well-known/agent-card.json`, `/habitats/:id/a2a` (A2A 1.0) |
 | **Mycel (the Exchange)** | Port `7438` (`MYCEL_URL`) | `POST /v1/chat/completions`, `GET /v1/models`, `WSS /suppliers/connect` |
 | **Supplier Managed Runtime** | Port `7439` | `llama-swap` supervised local GGUF serving |
 | **Project Working Data** | `.umwelten/` | `explorations/`, `reflections/`, `artifacts/` |

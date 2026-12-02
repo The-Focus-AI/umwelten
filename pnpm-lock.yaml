@@ -129,9 +129,6 @@ importers:
 
   packages/cli:
     dependencies:
-      '@umwelten/habitat':
-        specifier: workspace:*
-        version: link:../habitat
       '@umwelten/mycel':
         specifier: workspace:*
         version: link:../mycel
@@ -233,9 +230,6 @@ importers:
       '@umwelten/protocols':
         specifier: workspace:*
         version: link:../protocols
-      jose:
-        specifier: ^6.2.18
-        version: 6.2.18
       zod:
         specifier: ^4.6.7
         version: 4.6.7
