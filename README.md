@@ -64,10 +64,7 @@ await suite.run();
 
 ### 3. Host Durable Habitats Over A2A 1.0 (`@umwelten/habitat`)
 
-```bash
-# Serve lazy-opened SQLite DurableHabitats at /habitats/:id/{.well-known/agent-card.json,a2a}
-dotenvx run -- pnpm run cli -- habitat serve --port 7430 --data-dir ./habitats-data
-```
+`DurableHabitat` and `HabitatHost` are libraries: open a habitat, then serve it with `habitat.createA2ASurface()` or `host.createHttpHandler()` from your own Node server. Gaia, the host that runs and manages habitats, now lives in its own project ([habitats-gaia](https://ampcode.com/@combray/habitats-gaia)).
 
 ### 4. Search Sessions & Promote Knowledge (`@umwelten/sessions`)
 

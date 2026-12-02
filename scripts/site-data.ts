@@ -367,7 +367,7 @@ export const ARCHITECTURE_PACKAGES: PackageNode[] = [
     name: "@umwelten/habitat",
     layer: "Durable Agents & Hosts",
     loc: 4099,
-    role: "Host-agnostic DurableHabitat & multi-tenant HabitatHost over pi-durable Storage/ExecutionEnv, Owned/Mounted ToolTask path guards, Turn Fan-out, and Gaia provisioner.",
+    role: "Host-agnostic DurableHabitat & multi-tenant HabitatHost over pi-durable Storage/ExecutionEnv, Owned/Mounted ToolTask path guards, Turn Fan-out, and repository provisioning.",
     piBaseline: "Cut from 59,492 LoC to 4,099 LoC (-93%) by delegating state, SQLite/Postgres journals, and tool loops to @earendil-works/pi-durable.",
   },
   {

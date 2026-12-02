@@ -32,7 +32,7 @@ Umwelten builds **strictly what is not built into Pi (`@earendil-works/pi-*`) an
               ↑
 @umwelten/protocols   (0 internal deps — OAuth 2.1 mcp-serve + RemoteMcpClient on MCP SDK 2.x, McpSkillHost, @leocavalcante/pi-a2a)
 
-@umwelten/cli + umwelten (CLI entry `sessions | habitat serve | supplier | mycel` & published tsup bundle)
+@umwelten/cli + umwelten (CLI entry `sessions | supplier | mycel` & published tsup bundle)
 ```
 
 Note: `@umwelten/supplier` deliberately never imports `@umwelten/mycel` (keeping Postgres drivers off GPU hosts), and `@umwelten/mycel` never imports `@umwelten/pi`.
