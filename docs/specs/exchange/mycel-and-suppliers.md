@@ -10,6 +10,8 @@ uses:
 
 ## Intent
 
+> **Extracted:** `@umwelten/mycel`, `@umwelten/supplier`, `apps/mycel-client`, and `deploy/mycel` have been extracted into `The-Focus-AI/habitats-mycel`. This spec is retained in `umwelten` for historical architectural decisions (`D-6`, `D-32`, `D-36`, `D-43`, `D-47`) and verification run provenance; `@umwelten/pi` retains only the HTTP Mycel client.
+
 Operate a closed-membership token Exchange (`@umwelten/mycel`) that buys inference wholesale from commercial Vendors and outbound dial-in GPU Suppliers (`@umwelten/supplier`) and resells it retail over an OpenAI-compatible HTTP surface metered in integer micro-dollars.
 
 ## Invariants

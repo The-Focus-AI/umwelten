@@ -10,7 +10,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message, MutableModels } from "@earendil-works/pi-ai";
@@ -318,7 +318,7 @@ async function inspectWorkspace(workspaceDir: string | undefined) {
   }
 
   const root = resolve(workspaceDir);
-  let branch: string | null = null;
+  let branch: string | null;
   let dirty = false;
   const modified: Array<{ status: string; path: string }> = [];
   const commits: Array<{

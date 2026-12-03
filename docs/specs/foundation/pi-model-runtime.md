@@ -34,5 +34,5 @@ Execute model turns, tool loops, and constrained structured outputs directly thr
 
 ## Verification
 
-1. **Direct Pi-AI & Supplier Discovery Suite**: Run `pnpm exec vitest run packages/pi/src/models.test.ts packages/supplier/src/discover.test.ts`.
+1. **Direct Pi-AI Suite**: Run `pnpm exec vitest run packages/pi/src/models.test.ts` (note: `@umwelten/supplier` moved to `The-Focus-AI/habitats-mycel`).
 2. **Mycel prompt caching**: `pnpm exec tsx examples/03-mycel-prompt-caching/run.ts --smoke` exits 0, including "without the compat no breakpoints are sent" and "later requests read the cached prefix".

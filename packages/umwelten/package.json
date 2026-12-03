@@ -25,7 +25,7 @@
   "bin": {
     "umwelten": "src/entry.ts"
   },
-  "description": "Multi-model evaluations, cross-harness session sensemaking, DurableHabitats, and the Mycel Token Exchange — built on Pi and Pi Durable",
+  "description": "Multi-model evaluations, cross-harness session sensemaking, self-contained DurableHabitats, and the Umwelten Shell — built on Pi and Pi Durable",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -69,12 +69,10 @@
     "@umwelten/cli": "workspace:*",
     "@umwelten/evaluation": "workspace:*",
     "@umwelten/habitat": "workspace:*",
-    "@umwelten/mycel": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/protocols": "workspace:*",
     "@umwelten/sessions": "workspace:*",
     "@umwelten/substrate": "workspace:*",
-    "@umwelten/supplier": "workspace:*",
     "rollup": "^4.68.8",
     "rollup-plugin-dts": "^6.5.1",
     "tsup": "^9.0.0",

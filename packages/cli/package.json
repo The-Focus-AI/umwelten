@@ -7,7 +7,7 @@
   "bin": {
     "umwelten": "src/entry.ts"
   },
-  "description": "Focused CLI for Umwelten sessions, DurableHabitats, GPU Suppliers, and Mycel Exchange",
+  "description": "Focused CLI for Umwelten sessions and self-contained DurableHabitats",
   "license": "MIT",
   "engines": {
     "node": ">=22.19.0"
@@ -17,10 +17,9 @@
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@umwelten/mycel": "workspace:*",
+    "@umwelten/habitat": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/sessions": "workspace:*",
-    "@umwelten/supplier": "workspace:*",
     "commander": "^15.1.0"
   },
   "devDependencies": {

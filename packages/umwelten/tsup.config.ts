@@ -9,9 +9,9 @@ const substrateDir = join(here, "..", "substrate");
 /**
  * Build the one published package.
  *
- * The workspace is ten packages because that is a useful way to *write* this
- * code — the dependency DAG is enforced, and `@umwelten/supplier` deliberately
- * cannot reach `@umwelten/mycel`, so a Postgres driver never lands on a GPU box.
+ * The workspace splits the codebase into focused packages so the dependency DAG
+ * stays clean (`@umwelten/substrate` has zero internal dependencies,
+ * `@umwelten/sessions` and `@umwelten/protocols` are independent roots).
  * None of that has to be true on npm. `umwelten` has shipped as a single
  * self-contained package for nineteen versions, and this keeps it that way:
  * the split stays an implementation detail we can rearrange without a release.

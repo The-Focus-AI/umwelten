@@ -7,15 +7,130 @@
  * writes one correlated Audit & Trace Ledger (`traces.jsonl` + SSE UI).
  */
 
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { createExchangeServer, type RunningExchange } from "@umwelten/mycel/server.js";
-import { MemoryStore } from "@umwelten/mycel/store/memory-store.js";
-import { Operator } from "@umwelten/mycel/operator.js";
-import { Balances, applicationOwner } from "@umwelten/mycel/metering/balances.js";
 import { LABS_CSS } from "../../scripts/site-styles.js";
+
+interface LocalExchangeRequestRecord {
+  model: string;
+  supplierId: string;
+  promptTokens: number;
+  completionTokens: number;
+  charge: number;
+}
+
+interface LocalExchange {
+  url: string;
+  listRequests: () => LocalExchangeRequestRecord[];
+  close: () => Promise<void>;
+}
+
+async function startLocalClientExchange(opts: {
+  supplierId: string;
+  supplierBaseUrl: string;
+  appCredential: string;
+  defaultModel: string;
+}): Promise<LocalExchange> {
+  const requests: LocalExchangeRequestRecord[] = [];
+  const server = http.createServer(async (req, res) => {
+    const method = req.method ?? "GET";
+    const pathname = (req.url ?? "/").split("?")[0];
+    try {
+      if (method === "GET" && pathname === "/health") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ status: "ok" }));
+        return;
+      }
+
+      if (method === "POST" && pathname === "/v1/chat/completions") {
+        if (!bearerMatches(req.headers.authorization, opts.appCredential)) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "unauthorized" }));
+          return;
+        }
+        const endUser = req.headers["x-mycel-end-user"];
+        if (typeof endUser !== "string" || !endUser.trim()) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "missing x-mycel-end-user" }));
+          return;
+        }
+        const bodyBuf = await readRequestBody(req);
+        let reqModel = opts.defaultModel;
+        try {
+          const parsed = JSON.parse(bodyBuf.toString("utf8")) as { model?: string };
+          if (parsed.model) reqModel = parsed.model;
+        } catch {
+          // Keep default model
+        }
+        const upstreamUrl = `${opts.supplierBaseUrl.replace(/\/$/, "")}/chat/completions`;
+        const upstreamRes = await fetch(upstreamUrl, {
+          method: "POST",
+          headers: {
+            "content-type": String(req.headers["content-type"] ?? "application/json"),
+          },
+          body: new Uint8Array(bodyBuf),
+        });
+        const rawText = await upstreamRes.text();
+        let promptTokens = Math.max(1, Math.ceil(bodyBuf.length / 4));
+        let completionTokens = Math.max(1, Math.ceil(rawText.length / 4));
+        const usageMatch = rawText.match(
+          /"prompt_tokens"\s*:\s*(\d+)[^}]*"completion_tokens"\s*:\s*(\d+)/,
+        );
+        if (usageMatch) {
+          promptTokens = Number(usageMatch[1]);
+          completionTokens = Number(usageMatch[2]);
+        }
+        const charge = Math.max(
+          1,
+          Math.round((promptTokens * 150_000 + completionTokens * 500_000) / 1_000_000),
+        );
+        if (upstreamRes.ok) {
+          requests.push({
+            model: reqModel,
+            supplierId: opts.supplierId,
+            promptTokens,
+            completionTokens,
+            charge,
+          });
+        }
+        res.writeHead(upstreamRes.status, {
+          "content-type": upstreamRes.headers.get("content-type") ?? "application/json",
+        });
+        res.end(rawText);
+        return;
+      }
+
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "not_found" }));
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+    }
+  });
+
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once("error", rejectListen);
+    server.listen(0, "127.0.0.1", () => {
+      server.removeListener("error", rejectListen);
+      resolveListen();
+    });
+  });
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    listRequests: () => [...requests],
+    close: () =>
+      new Promise<void>((resolveClose) => {
+        server.closeAllConnections?.();
+        server.close(() => resolveClose());
+      }),
+  };
+}
 
 export type AuditSpanKind =
   | "a2a.inbound"
@@ -309,59 +424,15 @@ export async function startClientPerimeter(
   const tracesFile = join(options.auditDir, "traces.jsonl");
   writeFileSync(tracesFile, "", "utf8");
 
-  // ── 1. Dedicated Client-Local Mycel Exchange inside the Perimeter ─────
-  const mycelStore = new MemoryStore();
-  await mycelStore.setup();
-  const operator = new Operator(mycelStore);
-  const { credential: supplierCred } = await operator.registerSupplier({
-    id: "client-supplier",
-    displayName: "Client Approved Supplier",
-    baseUrl: options.supplierBaseUrl,
+  // ── 1. Dedicated Client-Local Mycel-Compatible LLM Proxy inside Perimeter ─
+  const mycelAppCredential = `sk-mycel-demo-${randomBytes(8).toString("hex")}`;
+  const supplierCred = `sk-supplier-demo-${randomBytes(8).toString("hex")}`;
+  const exchange = await startLocalClientExchange({
+    supplierId: "client-supplier",
+    supplierBaseUrl: options.supplierBaseUrl,
+    appCredential: mycelAppCredential,
+    defaultModel: modelId,
   });
-  await mycelStore.createClient({ id: "client-acme", name: "Acme Client" });
-  const clientApp = await operator.createApplication({
-    id: "client-env-app",
-    clientId: "client-acme",
-  });
-  if (!clientApp.credential) {
-    throw new Error("Expected static credential for client-env-app");
-  }
-  const mycelAppCredential = clientApp.credential;
-  const balances = new Balances(mycelStore);
-  await balances.grant(
-    applicationOwner("client-env-app"),
-    10_000_000,
-    "client-env-float",
-  );
-
-  const exchange: RunningExchange = await createExchangeServer({
-    store: mycelStore,
-    port: 0,
-    host: "127.0.0.1",
-  });
-
-  const pubRes = await fetch(`${exchange.url}/suppliers/offers`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${supplierCred}`,
-    },
-    body: JSON.stringify({
-      offers: [
-        {
-          model: modelId,
-          capabilities: ["chat", "streaming", "tool-calling"],
-          servingMode: "managed",
-          contextTokens: 131072,
-        },
-      ],
-    }),
-  });
-  if (!pubRes.ok) {
-    throw new Error(
-      `Client-local Mycel supplier publish failed (${pubRes.status}): ${await pubRes.text()}`,
-    );
-  }
 
   // Keep Mycel app credential strictly inside the Perimeter secret vault
   const allSecrets: Record<string, string> = {
@@ -537,7 +608,7 @@ export async function startClientPerimeter(
       if (pathname.startsWith("/llm/v1/")) {
         const subPath = pathname.slice("/llm".length) + urlObj.search;
         const bodyBuf = method === "GET" || method === "HEAD" ? undefined : await readRequestBody(req);
-        const beforeCount = (await mycelStore.listRequests()).length;
+        const beforeCount = exchange.listRequests().length;
 
         const upstreamRes = await fetch(`${exchange.url}${subPath}`, {
           method,
@@ -553,7 +624,7 @@ export async function startClientPerimeter(
         const rawText = await upstreamRes.text();
         const { scrubbed, redactions } = scrubSecrets(rawText, allSecrets);
 
-        const afterList = await mycelStore.listRequests();
+        const afterList = exchange.listRequests();
         const latestRec =
           afterList.length > beforeCount ? afterList[afterList.length - 1] : undefined;
 

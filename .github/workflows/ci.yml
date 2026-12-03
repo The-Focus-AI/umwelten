@@ -29,10 +29,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Validate modular specs
         run: pnpm run specs:check
-      - name: Install and build the isolated Mycel client
-        run: |
-          pnpm --dir apps/mycel-client install --frozen-lockfile
-          pnpm --dir apps/mycel-client build
       - name: Run unit tests
         run: pnpm test:run
       - name: Run typecheck
@@ -59,41 +55,3 @@ jobs:
         # API. Fails if the declarations reference private @umwelten/* packages
         # or collapse to `any`.
         run: node packages/umwelten/scripts/check-consumer-types.mjs
-
-      # The Exchange ships as its own bundle with its own tsup config — a
-      # different artifact from the npm package, and it broke the same way and
-      # separately: `ws` inlined into ESM, `require()` rewritten to a stub that
-      # throws at import. The container then died on boot, and the first thing
-      # that noticed was deploy.sh's health check on the production host.
-      #
-      # `--help` is enough, because an import-time fault kills every command.
-      - name: Smoke-test the Exchange bundle
-        run: node packages/mycel/dist/mycel.js --help
-      - name: Smoke-test the Exchange image and client surface
-        run: |
-          set -euo pipefail
-          docker build -t mycel-ci -f packages/mycel/Dockerfile .
-          docker run -d --name mycel-ci -p 127.0.0.1:17438:7438 \
-            mycel-ci node /app/mycel.js serve --ephemeral
-          trap 'docker rm -f mycel-ci >/dev/null 2>&1 || true' EXIT
-          deadline=$((SECONDS + 30))
-          until curl -fsS http://127.0.0.1:17438/health | grep -q '"status":"ok"'; do
-            if ((SECONDS >= deadline)); then
-              docker logs mycel-ci
-              exit 1
-            fi
-            sleep 1
-          done
-          curl -fsS -o /tmp/mycel-landing.html http://127.0.0.1:17438/
-          grep -q 'Mycel — connect your models, share your GPUs' /tmp/mycel-landing.html
-          asset="$(sed -n 's/.*src="\([^"]*\/assets\/[^"]*\.js\)".*/\1/p' \
-            /tmp/mycel-landing.html | head -1)"
-          test -n "$asset"
-          curl -fsS -o /tmp/mycel-mycelium.js "http://127.0.0.1:17438$asset"
-          grep -q 'requestAnimationFrame' /tmp/mycel-mycelium.js
-          curl -fsS -o /tmp/mycel-manifest.json \
-            http://127.0.0.1:17438/shell/manifest.json
-          grep -q 'catalogue-stats' /tmp/mycel-manifest.json
-          curl -fsS -o /tmp/mycel-substrate.js \
-            http://127.0.0.1:17438/shell/substrate/index.js
-          grep -q 'export' /tmp/mycel-substrate.js

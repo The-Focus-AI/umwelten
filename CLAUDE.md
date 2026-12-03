@@ -18,39 +18,39 @@ Umwelten builds **strictly what is not built into Pi (`@earendil-works/pi-*`) an
 5. **Environment variables**: Prefix live CLI/eval commands with `dotenvx run --` when reading keys from `.env`. `loadEnv()` automatically bridges `GOOGLE_GENERATIVE_AI_API_KEY` → `GEMINI_API_KEY`.
 6. **Host-agnostic Durable Habitats**: Keep `DurableHabitat` and `HabitatHost` generic over `pi-durable` `Storage` and `ExecutionEnv` — never couple to Cloudflare Workers / `workerd`.
 
-## Workspace DAG (10 Packages)
+## Workspace DAG (8 Packages)
 
 ```text
-@umwelten/substrate   (0 internal deps — isomorphic component/service runtime for Mycel Shell)
-  └── @umwelten/mycel (Token Exchange: wholesale Suppliers → retail Applications, integer micro-dollars)
-
-@umwelten/sessions    (0 internal deps — Pi JSONL, Pi Durable SQLite, Claude Code, Cursor → Explorations, search, promotion)
-  └── @umwelten/pi    (Installable pi-package extension + thin @earendil-works/pi-ai turn/structured helpers)
-        ├── @umwelten/evaluation (EvalSuite, PairwiseRanker Elo, calibrated Jev judgments, scorecards)
-        ├── @umwelten/supplier   (GPU Supplier dial-in agent: discover, probe, headroom, WSS connect)
-        └── @umwelten/habitat    (DurableHabitat & HabitatHost on pi-durable + A2A 1.0 + repo guards + ui://)
-              ↑
+@umwelten/substrate   (0 internal deps — isomorphic component/service runtime + Umwelten Shell)
 @umwelten/protocols   (0 internal deps — OAuth 2.1 mcp-serve + RemoteMcpClient on MCP SDK 2.x, McpSkillHost, @leocavalcante/pi-a2a)
+@umwelten/sessions    (0 internal deps — Pi JSONL, Pi Durable SQLite, Claude Code, Cursor → Explorations, search, promotion)
+  └── @umwelten/pi    (Installable pi-package extension + thin @earendil-works/pi-ai turn/structured helpers + HTTP Mycel client)
+        ├── @umwelten/evaluation (EvalSuite, PairwiseRanker Elo, calibrated Jev judgments, scorecards)
+        └── @umwelten/habitat    (DurableHabitat, HabitatHost, & self-contained serveHabitat() runtime + A2A 1.0 + repo guards + ui://)
+              ↑ (also depends on @umwelten/protocols & @umwelten/substrate)
 
-@umwelten/cli + umwelten (CLI entry `sessions | supplier | mycel` & published tsup bundle)
+@umwelten/cli + umwelten (CLI entry `sessions | habitat up` & published tsup bundle)
 ```
 
-Note: `@umwelten/supplier` deliberately never imports `@umwelten/mycel` (keeping Postgres drivers off GPU hosts), and `@umwelten/mycel` never imports `@umwelten/pi`.
+Note: Operational services were extracted to separate repositories:
+- **Mycel Exchange & Supplier** (`@umwelten/mycel`, `@umwelten/supplier`) → `The-Focus-AI/habitats-mycel`
+- **Zero-key MITM Egress Proxy** → `The-Focus-AI/habitats-auth-proxy`
+- **Fleet Manager** → `The-Focus-AI/habitats-gaia`
 
 ## Key Commands
 
 ```bash
 pnpm run specs:check                                  # Validate docs/specs, standards, decisions, and runs
-pnpm typecheck                                        # Typecheck all 10 packages + examples/**/*.ts
+pnpm typecheck                                        # Typecheck all 8 packages + examples/**/*.ts + apps/focus-skills
 pnpm test:run                                         # Offline contract test suite (~20s)
 pnpm lint                                             # ESLint across packages and examples
-pnpm -r build                                         # Build packages/mycel/dist and packages/umwelten/dist
+pnpm -r build                                         # Build packages/umwelten/dist
+pnpm run cli -- habitat up --dir <path> --port 7460   # Boot a self-contained Habitat + Umwelten Shell from habitat.json
 
 # Labs (examples/NN-slug/; each README's frontmatter has its smoke command)
 pnpm tsx examples/12-durable-store-as-explorations/run.ts      # pi-durable store -> Explorations, read-only
 pnpm tsx examples/10-habitats-over-a2a/host.ts             # HabitatHost + A2A 1.0 JSON-RPC over SQLite
 pnpm tsx examples/20-system-one-decisions/run.ts --smoke             # System One decision models ranked by Brier (--live for Mycel)
-pnpm tsx examples/04-mycel-exchange/run.ts                    # Full Exchange + Supplier metering E2E
 pnpm run demo:mcp-skills                              # MCP skills chat host ↔ skill server E2E (examples/_chat)
 pnpm run demo:focus-skills                            # Focus skills server (apps/focus-skills): GitHub sign-in, skills, usage rows E2E
 ```

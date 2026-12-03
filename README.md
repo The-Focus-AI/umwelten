@@ -1,14 +1,15 @@
 # Umwelten
 
-Multi-model evaluations, cross-harness session sensemaking, host-agnostic **Durable Habitats**, and the **Mycel** Token Exchange — built directly on [**Pi**](https://github.com/earendil-works/pi) (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-mcp`) and **Pi Durable** (`@earendil-works/pi-durable`).
+Multi-model evaluations, cross-harness session sensemaking, host-agnostic **Durable Habitats**, the self-contained **`serveHabitat`** runtime, and the **Umwelten Shell** (`@umwelten/substrate`) — built directly on [**Pi**](https://github.com/earendil-works/pi) (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-mcp`) and **Pi Durable** (`@earendil-works/pi-durable`).
 
 Umwelten deliberately avoids re-implementing what Pi already provides (model catalogs, streaming, coding tools, interactive CLI chat, compaction, `models.json`). Instead, it focuses strictly on the capabilities **not built into Pi**:
 
-1. **Installable Pi Extension (`@umwelten/pi`)** — Plug cross-harness session search (`umwelten_session_search`), knowledge promotion (`umwelten_promote_knowledge` → `FACTS.md` / `AGENTS.md` / `.umwelten/reflections/`), and `/umwelten-explorations` straight into `pi`.
+1. **Installable Pi Extension (`@umwelten/pi`)** — Plug cross-harness session search (`umwelten_session_search`), knowledge promotion (`umwelten_promote_knowledge` → `FACTS.md` / `AGENTS.md` / `.umwelten/reflections/`), `/umwelten-explorations`, and the HTTP Mycel client (`registerMycelProviderOn`, `createMycelAI`, `listMycelModels`) straight into `pi`.
 2. **Multi-Model Evaluations & Ranking (`@umwelten/evaluation`)** — Declarative `EvalSuite` (`VerifyTask` + LLM `JudgeTask` + multi-step tool benchmarks with uncapped `models.stream()`), Swiss/round-robin `PairwiseRanker` Elo tournaments, calibrated probability judgments (`Jev` / Brier / ECE), and multi-suite cost/speed scorecards.
 3. **Cross-Harness Session Sensemaking (`@umwelten/sessions`)** — Read-only adapters for **Pi JSONL v3**, **Pi Durable SQLite** (`habitat.sqlite`), **Claude Code**, and **Cursor**, projecting trees and forks into queryable **Explorations** with fast `ripgrep` search and deterministic conversation beats.
-4. **Host-Agnostic Durable Habitats (`@umwelten/habitat` + `@umwelten/protocols`)** — Multiplex SQLite- or Postgres-backed `DurableHabitat` instances in a single Node process (`HabitatHost`) over `@earendil-works/pi-durable` (`Storage` + optional `ExecutionEnv`), with Owned R/W vs. Mounted R/O repo guards, durable cron tasks, Turn Fan-out `Annotation` probes, `ui://` MCP-UI resources, A2A 1.0 serving (`@leocavalcante/pi-a2a/durable`), and OAuth 2.1 `mcp-serve`.
-5. **The Mycel Token Exchange & GPU Suppliers (`@umwelten/mycel` + `@umwelten/supplier`)** — Wholesale-to-retail token Exchange (`mycel.thefocus.ai`) metered in integer micro-dollars with hard `Guarantee` / `Capability` dispatch filters and outbound WebSocket GPU Supplier dial-in (`umwelten supplier dial`).
+4. **Host-Agnostic Durable Habitats & Self-Contained Runtime (`@umwelten/habitat` + `@umwelten/protocols` + `@umwelten/substrate`)** — Run `DurableHabitat` instances in-process (`serveHabitat()` via `umwelten habitat up` and `habitat.json`, with optional `bwrap` sandbox, Beat Lens, and the zero-build ESM Umwelten Shell at `/shell/*`) or multiplex them (`HabitatHost`) over `@earendil-works/pi-durable`, with Owned R/W vs. Mounted R/O repo guards, durable cron tasks, Turn Fan-out `Annotation` probes, `ui://` MCP-UI resources, A2A 1.0 serving (`@leocavalcante/pi-a2a/durable`), and OAuth 2.1 `mcp-serve`.
+
+> **Operational services live in sibling repositories:** Mycel Exchange & GPU Suppliers (`The-Focus-AI/habitats-mycel`), the zero-key MITM egress proxy (`The-Focus-AI/habitats-auth-proxy`), and the Gaia Fleet Manager (`The-Focus-AI/habitats-gaia`).
 
 ---
 
@@ -91,5 +92,5 @@ pnpm run specs:check   # Validate standards, spec packs, decisions, and run verd
 pnpm typecheck         # Typecheck all workspace packages + examples/**/*.ts
 pnpm test:run          # Run offline contract test suite (~20s)
 pnpm lint              # Lint packages and examples
-pnpm -r build          # Build published umwelten and mycel bundles
+pnpm -r build          # Build published umwelten bundle
 ```
