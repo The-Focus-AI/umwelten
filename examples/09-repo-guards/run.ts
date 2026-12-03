@@ -28,7 +28,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { defineExtension, hook, ToolTask, type Extension, type ModelRef } from "@earendil-works/pi-durable";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const FAUX_REF: ModelRef = { provider: "faux", modelId: "guard-lab" };
@@ -137,7 +137,7 @@ async function guardDrill(root: string, models: MutableModels, ref: ModelRef, li
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
 
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: "guard-lab",
     workDir: join(root, "habitat"),
     env: "local",

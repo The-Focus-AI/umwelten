@@ -26,7 +26,7 @@ import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
-import { createRepoScopeExtension } from "@umwelten/habitat";
+import { createRepoScopeExtension } from "@umwelten/agent";
 import {
   canonicalizeThinkingEffort,
   extractStepCostUsd,

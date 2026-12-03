@@ -1,5 +1,5 @@
 /**
- * Beat Lens: projection of a DurableHabitat conversation into discrete Beats
+ * Beat Lens: projection of a DurableAgent conversation into discrete Beats
  * plus tool-less fork side-questions per beat.
  *
  * A beat is one user message and everything the agent does until it waits
@@ -18,7 +18,7 @@ import {
   type Cursor,
   type EntryRecord,
 } from "@earendil-works/pi-durable";
-import type { DurableHabitat } from "../durable/durable-habitat.js";
+import type { DurableAgent } from "../durable/durable-agent.js";
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -128,7 +128,7 @@ export interface BeatLens {
   lenses: ReadonlyArray<{ id: LensId; label: string }>;
 }
 
-export function createBeatLens(habitat: DurableHabitat): BeatLens {
+export function createBeatLens(agent: DurableAgent): BeatLens {
   const lenses = new Map<string, Lens>();
 
   async function beats(conv: Conversation, running?: RunningTurn): Promise<BeatView[]> {
@@ -236,7 +236,7 @@ export function createBeatLens(habitat: DurableHabitat): BeatLens {
       lens = { asking: true, qa: [] };
       lenses.set(answerEntryId, lens);
       try {
-        lens.fork = await habitat.fork(at, {
+        lens.fork = await agent.fork(at, {
           from: conv,
           tools: [],
           instructions: LENS_INSTRUCTIONS,
@@ -251,7 +251,7 @@ export function createBeatLens(habitat: DurableHabitat): BeatLens {
     if (!fork) throw new Error("Lens fork missing");
     current.asking = true;
     current.qa.push(qa);
-    void habitat
+    void agent
       .ask(question, { conversation: fork })
       .then(async (res) => {
         if (res.text.trim()) return void (qa.answer = res.text.trim());

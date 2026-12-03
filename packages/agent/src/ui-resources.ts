@@ -1,11 +1,11 @@
 /**
- * UI resources (mcp-ui) over the habitat surface — ADR 0005 slice B (#195).
+ * UI resources (mcp-ui) over the agent surface — ADR 0005 slice B (#195).
  *
  * A tool/agent emits a single canonical **UI resource** (an mcp-ui
  * `createUIResource`). The runtime — not the tool author — decides how it
  * travels. This module owns:
  *
- *   1. the canonical emit shape (`buildHabitatUIResource`) — wraps
+ *   1. the canonical emit shape (`buildAgentUIResource`) — wraps
  *      `@mcp-ui/server`, validates the `ui://` id, absolutizes an externalUrl,
  *      and rejects remoteDom (deferred in v1);
  *   2. the transport-agnostic **normalizer** (`uiResourceToA2APart`) — the
@@ -50,7 +50,7 @@ const UI_DIR = "ui-resources";
  * `text` (rawHtml / the external URL) or base64 `blob`, plus the `ui://` uri
  * and mimeType. Carried verbatim across transports.
  */
-export interface HabitatUIResource {
+export interface AgentUIResource {
   uri: string;
   mimeType: string;
   text?: string;
@@ -74,9 +74,9 @@ export interface BuildUIResourceInput {
  * set (rawHtml or externalUrl). remoteDom is rejected. Throws on a bad `ui://`
  * id or wrong arity so a tool surfaces a clear error rather than emitting junk.
  */
-export function buildHabitatUIResource(
+export function buildAgentUIResource(
   input: BuildUIResourceInput,
-): HabitatUIResource {
+): AgentUIResource {
   const { uri } = input;
   if (typeof uri !== "string" || !uri.startsWith("ui://")) {
     throw new Error(
@@ -113,7 +113,7 @@ export function buildHabitatUIResource(
         encoding: "text",
       });
 
-  const resource = built.resource as HabitatUIResource;
+  const resource = built.resource as AgentUIResource;
   if (
     typeof resource.mimeType === "string" &&
     resource.mimeType.startsWith(REMOTE_DOM_MIME_PREFIX)
@@ -128,7 +128,7 @@ export function buildHabitatUIResource(
  * The single, transport-specific egress point — keep A2A and (future) MCP
  * derivations here so they never drift.
  */
-export function uiResourceToA2APart(resource: HabitatUIResource): Part {
+export function uiResourceToA2APart(resource: AgentUIResource): Part {
   return dataPart(resource as Record<string, unknown>, {
     mcpUi: true,
     outputMode: UI_OUTPUT_MODE,
@@ -139,7 +139,7 @@ export function uiResourceToA2APart(resource: HabitatUIResource): Part {
 /** An MCP `EmbeddedResource` content block — the tool-result content type. */
 export interface McpEmbeddedResource {
   type: "resource";
-  resource: HabitatUIResource;
+  resource: AgentUIResource;
 }
 
 /**
@@ -148,7 +148,7 @@ export interface McpEmbeddedResource {
  * DataPart so the two transports can never drift.
  */
 export function uiResourceToMcpContent(
-  resource: HabitatUIResource,
+  resource: AgentUIResource,
 ): McpEmbeddedResource {
   return { type: "resource", resource };
 }
@@ -166,21 +166,21 @@ export const UI_RESOURCE_RESULT_KEY = "_uiResources";
 /** Attach UI resources to a tool result object for the MCP bridge to extract. */
 export function withUIResources<T extends Record<string, unknown>>(
   result: T,
-  resources: HabitatUIResource[],
-): T & { [UI_RESOURCE_RESULT_KEY]: HabitatUIResource[] } {
+  resources: AgentUIResource[],
+): T & { [UI_RESOURCE_RESULT_KEY]: AgentUIResource[] } {
   return { ...result, [UI_RESOURCE_RESULT_KEY]: resources };
 }
 
 /** Read UI resources carried on a tool result (empty if none / wrong shape). */
-export function extractUIResources(result: unknown): HabitatUIResource[] {
+export function extractUIResources(result: unknown): AgentUIResource[] {
   if (!result || typeof result !== "object") return [];
   const carried = (result as Record<string, unknown>)[UI_RESOURCE_RESULT_KEY];
   if (!Array.isArray(carried)) return [];
   return carried.filter(
-    (r): r is HabitatUIResource =>
+    (r): r is AgentUIResource =>
       !!r &&
       typeof r === "object" &&
-      typeof (r as HabitatUIResource).uri === "string",
+      typeof (r as AgentUIResource).uri === "string",
   );
 }
 
@@ -204,7 +204,7 @@ export function stripUIResources(result: unknown): unknown {
 /** Append a UI resource to the per-turn buffer under {workDir}/ui-resources. */
 export async function publishUIResource(
   workDir: string,
-  resource: HabitatUIResource,
+  resource: AgentUIResource,
 ): Promise<void> {
   const dir = join(workDir, UI_DIR);
   await mkdir(dir, { recursive: true });
@@ -220,7 +220,7 @@ export async function publishUIResource(
  */
 export async function drainUIResources(
   workDir: string,
-): Promise<HabitatUIResource[]> {
+): Promise<AgentUIResource[]> {
   const dir = join(workDir, UI_DIR);
   let files: string[];
   try {
@@ -228,7 +228,7 @@ export async function drainUIResources(
   } catch {
     return [];
   }
-  const out: HabitatUIResource[] = [];
+  const out: AgentUIResource[] = [];
   for (const f of files) {
     const full = join(dir, f);
     try {

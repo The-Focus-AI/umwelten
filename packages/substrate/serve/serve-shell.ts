@@ -58,8 +58,8 @@ export interface ShellServeOptions {
   entries?: ShellManifestEntry[];
   /**
    * Allowlist of built-in component ids from `@umwelten/substrate/shell/components/*.js`
-   * (e.g. `["chat", "beats", "connections", "workspace", "traces"]`, or objects
-   * carrying `config` like `{ id: "fleet-connections", config: { endpoint: "/api/fleet" } }`).
+   * (e.g. `["workbench-layout", "chat", "beats", "connections", "workspace", "terminal", "traces"]`,
+   * or objects carrying `config` like `{ id: "fleet-connections", config: { endpoint: "/api/fleet" } }`).
    * Included in `manifest.json` and served under `./components/<id>.js`.
    */
   builtInComponents?: BuiltInComponentRef[];

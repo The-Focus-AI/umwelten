@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { execFile } from "node:child_process";
+import { createServer, type Server } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { listShellComponents, resolveShellRequest } from "./serve-shell.js";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { createShellHandler, listShellComponents, resolveShellRequest } from "./serve-shell.js";
+
+const execFileAsync = promisify(execFile);
+const substrateDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("serve-shell builtInComponents & componentsDir", () => {
   let tmpDir: string;
@@ -84,5 +91,58 @@ describe("serve-shell builtInComponents & componentsDir", () => {
     const customMod = await resolveShellRequest("/shell/custom/widget.js", opts);
     expect(customMod?.status).toBe(200);
     expect(String(customMod?.body)).toContain("widget");
+  });
+
+  it("serves workbench-layout.js, workspace.js, terminal.js, and theme.css over createShellHandler with valid ESM syntax", async () => {
+    const handler = createShellHandler({
+      builtInComponents: ["workbench-layout", "chat", "workspace", "terminal"],
+    });
+    const srv: Server = createServer(async (req, res) => {
+      if (!(await handler(req, res))) {
+        res.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    try {
+      const port = (srv.address() as { port: number }).port;
+      const base = `http://127.0.0.1:${port}`;
+
+      const manifestRes = await fetch(`${base}/shell/manifest.json`);
+      expect(manifestRes.status).toBe(200);
+      const manifest = (await manifestRes.json()) as { entries: Array<{ id: string }> };
+      expect(manifest.entries.map((e) => e.id)).toEqual([
+        "workbench-layout",
+        "chat",
+        "workspace",
+        "terminal",
+      ]);
+
+      for (const [id, marker] of [
+        ["workbench-layout", 'serviceKey("shell:workbench")'],
+        ["workspace", "/api/workspace/files"],
+        ["terminal", "../api/terminal"],
+      ] as const) {
+        const res = await fetch(`${base}/shell/components/${id}.js`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toContain("application/javascript");
+        const body = await res.text();
+        expect(body).toContain(marker);
+
+        // Verify valid ESM syntax with Node's --check
+        await execFileAsync(process.execPath, [
+          "--check",
+          join(substrateDir, "shell", "components", `${id}.js`),
+        ]);
+      }
+
+      const cssRes = await fetch(`${base}/shell/theme.css`);
+      expect(cssRes.status).toBe(200);
+      const css = await cssRes.text();
+      expect(css).toContain(".umw-workbench");
+      expect(css).toContain(".umw-editor");
+      expect(css).toContain(".umw-term");
+    } finally {
+      await new Promise<void>((r) => srv.close(() => r()));
+    }
   });
 });

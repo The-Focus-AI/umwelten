@@ -1,7 +1,7 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, readlink, realpath, stat, writeFile } from "node:fs/promises";
 import {
   createServer,
   request as httpRequest,
@@ -10,7 +10,8 @@ import {
   type ServerResponse,
 } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { Duplex } from "node:stream";
 import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message, MutableModels } from "@earendil-works/pi-ai";
@@ -46,10 +47,11 @@ import {
   createShellHandler,
   type BuiltInComponentRef,
   type ShellManifestEntry,
+  type ShellServeOptions,
   type TranspileFn,
 } from "@umwelten/substrate/serve";
 import { transform } from "esbuild";
-import { DurableHabitat } from "../durable/durable-habitat.js";
+import { DurableAgent } from "../durable/durable-agent.js";
 import { bridgeMcpClientToExtension } from "../durable/extensions.js";
 import {
   answerMcpSkillApproval,
@@ -59,17 +61,32 @@ import {
   type PendingMcpSkillApproval,
 } from "../durable/mcp-skills.js";
 import { createBeatLens, type BeatLens, type BeatView, type RunningTurn } from "./beats.js";
-import { loadHabitatManifest, type ResolvedHabitatManifest } from "./manifest.js";
+import { loadAgentManifest, type ResolvedAgentManifest } from "./manifest.js";
 import { buildSandboxEnv, createSandboxedShellScript } from "./sandbox.js";
 
 const execFileAsync = promisify(execFile);
 const ctx = BACKGROUND_CONTEXT;
 
+const MAX_WORKSPACE_FILES = 1000;
+const MAX_WORKSPACE_FILE_BYTES = 512 * 1024;
+const WORKSPACE_SKIP_DIRS = new Set([".git", "node_modules"]);
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export const DEFAULT_SHELL_COMPONENTS = [
+  "workbench-layout",
   "chat",
   "beats",
   "connections",
   "workspace",
+  "terminal",
   "traces",
 ] as const;
 
@@ -84,20 +101,22 @@ export interface ConnectedEndpoint {
   auth?: { status: "signing-in" | "signed-in"; url?: string };
 }
 
-export interface ServeHabitatOptions {
-  /** Pre-opened `DurableHabitat`. If omitted, `serveHabitat` opens one from options/`habitat.json`. */
-  habitat?: DurableHabitat;
-  /** Workspace root directory (may contain `habitat.json`, `notes/findings.md`, git repo). */
+export interface ServeAgentOptions {
+  /** Pre-opened `DurableAgent`. If omitted, `serveAgent` opens one from options/`agent.json`. */
+  agent?: DurableAgent;
+  /** Workspace root directory (may contain `agent.json`, `notes/findings.md`, git repo). */
   workspaceDir?: string;
-  /** Pre-loaded manifest (skips reading `habitat.json` if supplied). */
-  manifest?: ResolvedHabitatManifest;
-  /** Habitat id (overrides manifest id). */
+  /** Manifest filename when loading from `workspaceDir` (defaults to `"agent.json"`). */
+  manifestFile?: string;
+  /** Pre-loaded manifest (skips reading `agent.json` if supplied). */
+  manifest?: ResolvedAgentManifest;
+  /** Agent id (overrides manifest id). */
   id?: string;
   /** Display name (overrides manifest name). */
   name?: string;
   /** Description (overrides manifest description). */
   description?: string;
-  /** Directory storing `habitat.sqlite` (defaults to `dataDir` or `<workspaceDir>/store`). */
+  /** Directory storing `agent.sqlite` (defaults to `dataDir` or `<workspaceDir>/store`). */
   workDir?: string;
   /** Persistent data directory (exposed as writable `data/` and `$DATABASE_PATH` parent). */
   dataDir?: string;
@@ -109,14 +128,16 @@ export interface ServeHabitatOptions {
   model?: ModelRef | string;
   /** System instructions (overrides manifest instructions). */
   instructions?: string;
-  /** Additional tools registered on the Habitat when `serveHabitat` opens it. */
+  /** Additional tools registered on the agent when `serveAgent` opens it. */
   tools?: Record<string, UmweltenTool>;
-  /** Additional pi-durable extensions when `serveHabitat` opens it. */
+  /** Additional pi-durable extensions when `serveAgent` opens it. */
   extensions?: Extension[];
   /** Execution environment for coding tools (`"sandbox"`, `"local"`, or custom `ExecutionEnv`). */
   env?: ExecutionEnv | "local" | "sandbox";
   /** Enable bubblewrap / sandboxed shell wrapper on `NodeExecutionEnv` (default true when `workspaceDir` is set). */
   sandbox?: boolean;
+  /** Disallow workspace file writes and git commit/push mutations via `/api/workspace/*`. */
+  readOnlyWorkspace?: boolean;
   /** HTTP bind port (default 0 = ephemeral). */
   port?: number;
   /** HTTP bind hostname (default `"127.0.0.1"`). */
@@ -145,12 +166,26 @@ export interface ServeHabitatOptions {
   mycelUrl?: string;
   /** Mycel API key for `GET /api/traces` proxy (defaults to `process.env.MYCEL_API_KEY`). */
   mycelApiKey?: string;
-  /** Shell configuration overriding `habitat.json`'s `shell`. */
+  /** Custom `/api/*` handler checked before returning 404. Return true if handled. */
+  extraApiHandler?: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+    url: URL,
+  ) => Promise<boolean>;
+  /** Custom HTTP `upgrade` handler (e.g. WebSocket `/api/terminal`). Return true if handled. */
+  onUpgrade?: (
+    req: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ) => boolean | Promise<boolean>;
+  /** Shell configuration overriding `agent.json`'s `shell`. */
   shell?: {
     components?: BuiltInComponentRef[];
     customDir?: string;
     extraEntries?: ShellManifestEntry[];
     transpile?: TranspileFn;
+    transformEntries?: ShellServeOptions["transformEntries"];
   };
   /** Managed companion app subprocess to spawn on `$PORT` and reverse-proxy at `/`. */
   app?:
@@ -164,14 +199,15 @@ export interface ServeHabitatOptions {
       };
 }
 
-export interface RunningHabitatServer {
+export interface RunningAgentServer {
   url: string;
   port: number;
-  habitat: DurableHabitat;
+  agent: DurableAgent;
   host: McpSkillHost;
   beatLens: BeatLens;
-  manifest?: ResolvedHabitatManifest;
+  manifest?: ResolvedAgentManifest;
   httpServer: Server;
+  server: Server;
   connect(url: string, label?: string): Promise<ConnectedEndpoint>;
   disconnect(label: string): Promise<void>;
   close(): Promise<void>;
@@ -262,9 +298,9 @@ async function allocateFreePort(): Promise<number> {
 
 async function resolveModelOption(
   rawModel: ModelRef | string | undefined,
-  manifest: ResolvedHabitatManifest | undefined,
+  manifest: ResolvedAgentManifest | undefined,
   models: MutableModels,
-  habitatId: string,
+  agentId: string,
   mycelUrl?: string,
   mycelApiKey?: string,
 ): Promise<ModelRef | undefined> {
@@ -277,7 +313,7 @@ async function resolveModelOption(
   if (typeof candidate !== "string") {
     if (candidate.provider === "mycel") {
       await registerMycelProviderOn(models, {
-        endUser: habitatId,
+        endUser: agentId,
         baseUrl: mycelUrl,
         apiKey: mycelApiKey,
         extraModelIds: [candidate.modelId],
@@ -289,13 +325,255 @@ async function resolveModelOption(
   const spec = parseModelSpecString(candidate);
   if (spec.provider === "mycel") {
     await registerMycelProviderOn(models, {
-      endUser: habitatId,
+      endUser: agentId,
       baseUrl: mycelUrl,
       apiKey: mycelApiKey,
       extraModelIds: [spec.name],
     });
   }
   return { provider: spec.provider, modelId: spec.name };
+}
+
+function isWithinRealRoot(candidate: string, realRoot: string): boolean {
+  return candidate === realRoot || candidate.startsWith(`${realRoot}${sep}`);
+}
+
+/**
+ * Strictly jail a relative workspace path inside `workspaceDir`.
+ * Rejects empty/absolute paths, `..` traversal, null bytes, symlinks
+ * escaping `realRoot` (including dangling symlinks), and optionally `.git/` writes.
+ */
+async function resolveJailedWorkspacePath(
+  workspaceDir: string,
+  rawRelPath: string,
+  options: { forbidGit?: boolean; allowRoot?: boolean } = {},
+): Promise<{ realRoot: string; targetPath: string; relPath: string }> {
+  if (!rawRelPath || typeof rawRelPath !== "string") {
+    throw new HttpError(400, "path is required");
+  }
+  if (rawRelPath.includes("\0")) {
+    throw new HttpError(403, "Invalid path");
+  }
+  if (isAbsolute(rawRelPath)) {
+    throw new HttpError(403, "Absolute paths are not allowed");
+  }
+  const normalizedSegments = rawRelPath.replace(/\\/g, "/").split("/");
+  if (normalizedSegments.some((seg) => seg === "..")) {
+    throw new HttpError(403, "Path traversal is not allowed");
+  }
+
+  const realRoot = await realpath(resolve(workspaceDir));
+  const targetPath = resolve(realRoot, rawRelPath);
+  if (!options.allowRoot && targetPath === realRoot) {
+    throw new HttpError(400, "path must point to a file inside the workspace");
+  }
+  if (!isWithinRealRoot(targetPath, realRoot)) {
+    throw new HttpError(403, "Path escapes workspace root");
+  }
+
+  const relPosix = relative(realRoot, targetPath).split(sep).join("/");
+  const relSegments = relPosix ? relPosix.split("/") : [];
+  if (options.forbidGit && relSegments[0] === ".git") {
+    throw new HttpError(403, "Access inside .git/ is forbidden");
+  }
+
+  // Verify every existing path component (and any symlink target) stays inside realRoot.
+  let cur = realRoot;
+  for (const segment of relSegments) {
+    cur = join(cur, segment);
+    let lst;
+    try {
+      lst = await lstat(cur);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        break;
+      }
+      throw err;
+    }
+    if (lst.isSymbolicLink()) {
+      let resolvedLink: string;
+      try {
+        resolvedLink = await realpath(cur);
+      } catch {
+        const rawLink = await readlink(cur);
+        resolvedLink = resolve(dirname(cur), rawLink);
+      }
+      if (!isWithinRealRoot(resolvedLink, realRoot)) {
+        throw new HttpError(403, "Symlink escapes workspace root");
+      }
+    }
+  }
+
+  return { realRoot, targetPath, relPath: relPosix };
+}
+
+async function listWorkspaceFiles(workspaceDir: string | undefined) {
+  if (!workspaceDir) {
+    return { configured: false, root: null as string | null, files: [] as Array<{ path: string; size: number }> };
+  }
+  const root = resolve(workspaceDir);
+  const realRoot = await realpath(root);
+  const files: Array<{ path: string; size: number }> = [];
+
+  async function walk(dir: string): Promise<void> {
+    if (files.length >= MAX_WORKSPACE_FILES) return;
+    const entries = await readdir(dir, { withFileTypes: true });
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (files.length >= MAX_WORKSPACE_FILES) break;
+      if (WORKSPACE_SKIP_DIRS.has(entry.name)) continue;
+      if (entry.isSymbolicLink()) continue;
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(abs);
+      } else if (entry.isFile()) {
+        try {
+          const st = await stat(abs);
+          const rel = relative(realRoot, abs).split(sep).join("/");
+          files.push({ path: rel, size: st.size });
+        } catch {
+          // Skip files that disappeared mid-walk
+        }
+      }
+    }
+  }
+
+  await walk(realRoot);
+  return { configured: true, root, files };
+}
+
+async function readWorkspaceFile(workspaceDir: string | undefined, relPath: string) {
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const { realRoot, targetPath, relPath: normalized } = await resolveJailedWorkspacePath(workspaceDir, relPath);
+  let st;
+  try {
+    const resolvedReal = await realpath(targetPath);
+    if (!isWithinRealRoot(resolvedReal, realRoot)) {
+      throw new HttpError(403, "Symlink escapes workspace root");
+    }
+    st = await stat(resolvedReal);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new HttpError(404, `File not found: ${normalized}`);
+    }
+    throw err;
+  }
+  if (!st.isFile()) {
+    throw new HttpError(400, `Not a regular file: ${normalized}`);
+  }
+  if (st.size > MAX_WORKSPACE_FILE_BYTES) {
+    throw new HttpError(413, `File exceeds ${MAX_WORKSPACE_FILE_BYTES} bytes limit`);
+  }
+  const content = await readFile(targetPath, "utf8");
+  return { path: normalized, content };
+}
+
+async function writeWorkspaceFile(
+  workspaceDir: string | undefined,
+  relPath: string,
+  content: string,
+  readOnlyWorkspace: boolean,
+) {
+  if (readOnlyWorkspace) {
+    throw new HttpError(403, "Workspace is read-only");
+  }
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const { targetPath, relPath: normalized } = await resolveJailedWorkspacePath(workspaceDir, relPath, {
+    forbidGit: true,
+  });
+  await mkdir(dirname(targetPath), { recursive: true });
+  await writeFile(targetPath, content, "utf8");
+  return { ok: true, path: normalized, size: Buffer.byteLength(content, "utf8") };
+}
+
+async function getWorkspaceGitDiff(workspaceDir: string | undefined): Promise<{ diff: string }> {
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const root = resolve(workspaceDir);
+  try {
+    const [staged, unstaged] = await Promise.all([
+      execFileAsync("git", ["diff", "--cached"], { cwd: root, timeout: 5000, maxBuffer: 4 * 1024 * 1024 }),
+      execFileAsync("git", ["diff"], { cwd: root, timeout: 5000, maxBuffer: 4 * 1024 * 1024 }),
+    ]);
+    const diff = [staged.stdout.trimEnd(), unstaged.stdout.trimEnd()].filter(Boolean).join("\n");
+    return { diff };
+  } catch (err) {
+    throw new HttpError(400, err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function commitWorkspaceGit(
+  workspaceDir: string | undefined,
+  message: string | undefined,
+  readOnlyWorkspace: boolean,
+) {
+  if (readOnlyWorkspace) {
+    throw new HttpError(403, "Workspace is read-only");
+  }
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const root = resolve(workspaceDir);
+  const commitMessage = message?.trim() || "Update workspace";
+  try {
+    await execFileAsync("git", ["add", "-A"], { cwd: root, timeout: 10_000 });
+    const res = await execFileAsync("git", ["commit", "-m", commitMessage], {
+      cwd: root,
+      timeout: 10_000,
+    });
+    const rev = await execFileAsync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: root,
+      timeout: 3000,
+    });
+    return {
+      ok: true,
+      hash: rev.stdout.trim(),
+      message: commitMessage,
+      output: res.stdout.trim(),
+    };
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    throw new HttpError(400, e.stderr?.trim() || e.stdout?.trim() || e.message || "git commit failed");
+  }
+}
+
+async function pushWorkspaceGit(
+  workspaceDir: string | undefined,
+  readOnlyWorkspace: boolean,
+) {
+  if (readOnlyWorkspace) {
+    throw new HttpError(403, "Workspace is read-only");
+  }
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const root = resolve(workspaceDir);
+  try {
+    const branchRes = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: root,
+      timeout: 3000,
+    });
+    const branch = branchRes.stdout.trim();
+    const pushRes = await execFileAsync("git", ["push", "-u", "origin", branch], {
+      cwd: root,
+      env: process.env,
+      timeout: 30_000,
+    });
+    return {
+      ok: true,
+      branch,
+      output: [pushRes.stdout, pushRes.stderr].filter(Boolean).join("\n").trim(),
+    };
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    throw new HttpError(400, e.stderr?.trim() || e.stdout?.trim() || e.message || "git push failed");
+  }
 }
 
 async function inspectWorkspace(workspaceDir: string | undefined) {
@@ -423,7 +701,7 @@ async function readAuditEntries(auditFile: string | undefined, limit = 100) {
 }
 
 async function spawnAppSubprocess(
-  appConfig: NonNullable<ServeHabitatOptions["app"]>,
+  appConfig: NonNullable<ServeAgentOptions["app"]>,
   workspaceDir: string | undefined,
   env: Record<string, string>,
 ): Promise<{ child: ChildProcess; port: number; healthPath: string }> {
@@ -491,7 +769,7 @@ function proxyToApp(req: IncomingMessage, res: ServerResponse, appPort: number):
 }
 
 /**
- * Start the canonical self-contained Habitat HTTP server:
+ * Start the canonical self-contained DurableAgent HTTP server:
  * - `GET /health` & `GET /readyz`
  * - `GET /.well-known/agent-card.json` & `POST /a2a` (A2A 1.0 + `ui://` artifacts)
  * - `POST /ask` (timing-safe SHA-256 Bearer auth or explicit loopback)
@@ -499,29 +777,30 @@ function proxyToApp(req: IncomingMessage, res: ServerResponse, appPort: number):
  * - `/shell/*` Umwelten Shell (`@umwelten/substrate/serve`)
  * - `/` redirect to `/shell/` or reverse-proxy to managed `app` subprocess (`$PORT`)
  */
-export async function serveHabitat(
-  options: ServeHabitatOptions = {},
-): Promise<RunningHabitatServer> {
+export async function serveAgent(
+  options: ServeAgentOptions = {},
+): Promise<RunningAgentServer> {
   const workspaceDir = options.workspaceDir ? resolve(options.workspaceDir) : undefined;
+  const manifestFile = options.manifestFile ?? "agent.json";
   let manifest = options.manifest;
-  if (!manifest && workspaceDir && existsSync(join(workspaceDir, "habitat.json"))) {
-    manifest = await loadHabitatManifest(workspaceDir);
+  if (!manifest && workspaceDir && existsSync(join(workspaceDir, manifestFile))) {
+    manifest = await loadAgentManifest(workspaceDir, { manifestFile });
   }
 
-  const habitatId = options.id ?? options.habitat?.id ?? manifest?.id ?? "habitat";
-  const habitatName = options.name ?? options.habitat?.name ?? manifest?.name ?? habitatId;
-  const habitatDescription =
+  const agentId = options.id ?? options.agent?.id ?? manifest?.id ?? "agent";
+  const agentName = options.name ?? options.agent?.name ?? manifest?.name ?? agentId;
+  const agentDescription =
     options.description ??
-    options.habitat?.description ??
+    options.agent?.description ??
     manifest?.description ??
-    `Durable Habitat agent (${habitatId})`;
+    `Durable agent (${agentId})`;
 
   const mycelUrl = options.mycelUrl ?? process.env.MYCEL_URL;
   const mycelApiKey = options.mycelApiKey ?? process.env.MYCEL_API_KEY;
   const auditFile =
     options.auditFile ??
     process.env.AUTH_PROXY_AUDIT_FILE ??
-    process.env.HABITAT_AUDIT_FILE;
+    process.env.AGENT_AUDIT_FILE;
 
   const mcpEnabled = options.mcpSkills !== false;
   const approvals: SkillApprovalStore = options.approvalsPath
@@ -542,7 +821,7 @@ export async function serveHabitat(
       })
     : undefined;
 
-  let habitat = options.habitat;
+  let agent = options.agent;
   let modelRef: ModelRef | undefined;
   let defaultInstructions =
     options.instructions ?? manifest?.resolvedInstructions ?? manifest?.instructions;
@@ -562,13 +841,13 @@ export async function serveHabitat(
           ? join(workspaceDir, "store")
           : undefined;
 
-  if (!habitat) {
+  if (!agent) {
     const models = options.models ?? getPiModels();
     modelRef = await resolveModelOption(
       options.model,
       manifest,
       models,
-      habitatId,
+      agentId,
       mycelUrl,
       mycelApiKey,
     );
@@ -590,7 +869,7 @@ export async function serveHabitat(
         dataDir,
         readOnlyDirs: manifest?.readOnlyPaths ?? [],
         storeDir,
-        habitatSqlitePath: join(storeDir, "habitat.sqlite"),
+        agentSqlitePath: join(storeDir, "agent.sqlite"),
         databasePath,
       };
       const shellEnv = buildSandboxEnv(sandboxOpts);
@@ -611,11 +890,11 @@ export async function serveHabitat(
       ...(options.extensions ?? []),
     ];
 
-    habitat = await DurableHabitat.open(
+    agent = await DurableAgent.open(
       {
-        id: habitatId,
-        name: habitatName,
-        description: habitatDescription,
+        id: agentId,
+        name: agentName,
+        description: agentDescription,
         ...(effectiveWorkDir ? { workDir: effectiveWorkDir } : {}),
         ...(options.storage ? { storage: options.storage } : {}),
         models,
@@ -632,15 +911,15 @@ export async function serveHabitat(
       },
       ctx,
     );
-    habitat.harness.resume();
+    agent.harness.resume();
   } else {
-    if (mcpExtension && !habitat.registry.snapshot().extension(mcpExtension.name)) {
-      habitat.registry.install(mcpExtension);
+    if (mcpExtension && !agent.registry.snapshot().extension(mcpExtension.name)) {
+      agent.registry.install(mcpExtension);
     }
-    habitat.harness.resume();
+    agent.harness.resume();
   }
 
-  const rootConv = await habitat.root(ctx);
+  const rootConv = await agent.root(ctx);
   if (!modelRef) {
     if (typeof options.model === "object") modelRef = options.model;
     else if (typeof options.model === "string") {
@@ -654,7 +933,7 @@ export async function serveHabitat(
     }
   }
 
-  const beatLens = createBeatLens(habitat);
+  const beatLens = createBeatLens(agent);
   const knownConversations = new Map<ConversationId, Conversation>([[rootConv.id, rootConv]]);
   let currentConv: Conversation = rootConv;
   let busy = false;
@@ -669,7 +948,7 @@ export async function serveHabitat(
     const convId = id as ConversationId;
     const cached = knownConversations.get(convId);
     if (cached) return cached;
-    const found = await habitat!.harness.conversation(convId, ctx);
+    const found = await agent!.harness.conversation(convId, ctx);
     if (!found) throw new Error(`Conversation ${id} not found`);
     knownConversations.set(found.id, found);
     return found;
@@ -700,7 +979,7 @@ export async function serveHabitat(
     const attach = async (client: RemoteMcpClient) => {
       endpoint.client = client;
       endpoint.extension = bridgeMcpClientToExtension(client);
-      habitat!.registry.install(endpoint.extension);
+      agent!.registry.install(endpoint.extension);
       await host.addServer(client);
     };
     if (card.kind === "mcp" && card.auth !== "oauth-required") {
@@ -712,7 +991,7 @@ export async function serveHabitat(
       const client = new RemoteMcpClient({
         serverUrl: url,
         label: chosen,
-        clientName: `umwelten ${habitatName}`,
+        clientName: `umwelten ${agentName}`,
         ...(options.oauthPort ? { oauthPort: options.oauthPort } : {}),
         ...(options.authDir ? { authStorePath: join(options.authDir, `${chosen}.json`) } : {}),
         onAuthorizationUrl: (authUrl) => {
@@ -739,9 +1018,9 @@ export async function serveHabitat(
     const endpoint = endpoints.get(label);
     if (!endpoint) return;
     endpoints.delete(label);
-    if (endpoint.extension) habitat!.registry.uninstall(endpoint.extension);
+    if (endpoint.extension) agent!.registry.uninstall(endpoint.extension);
     if (endpoint.client) {
-      for (const a of await getActiveMcpSkills(habitat!.harness, currentConv.id, ctx)) {
+      for (const a of await getActiveMcpSkills(agent!.harness, currentConv.id, ctx)) {
         if (a.serverLabel === label) await deactivateMcpSkill(currentConv, a, ctx);
       }
       await host.removeServer(label);
@@ -772,7 +1051,7 @@ export async function serveHabitat(
   }
 
   async function buildServersSnapshot(convId: ConversationId) {
-    const active = mcpEnabled ? await getActiveMcpSkills(habitat!.harness, convId, ctx) : [];
+    const active = mcpEnabled ? await getActiveMcpSkills(agent!.harness, convId, ctx) : [];
     const servers = await Promise.all(
       [...endpoints.values()].map(async (e) => ({
         label: e.label,
@@ -868,12 +1147,20 @@ export async function serveHabitat(
     (async (source) =>
       (await transform(source, { loader: "ts", format: "esm", target: "es2022" })).code);
 
+  const transformEntries: ShellServeOptions["transformEntries"] =
+    options.shell?.transformEntries ??
+    ((entries) =>
+      entries.some((e) => e.id === "custom:layout")
+        ? entries.map((e) => (e.id === "workbench-layout" ? { ...e, disabled: true } : e))
+        : entries);
+
   const shellHandler = createShellHandler({
     prefix: "/shell",
     builtInComponents: shellComponents,
     customComponentsDir: shellCustomDir,
     extraEntries: options.shell?.extraEntries,
     transpile,
+    transformEntries,
   });
 
   // Optional managed companion app subprocess
@@ -894,6 +1181,7 @@ export async function serveHabitat(
 
   let publicBaseOrigin = options.publicOrigin?.replace(/\/$/, "") ?? "";
   let a2aHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<boolean>) | undefined;
+  const readOnlyWorkspace = Boolean(options.readOnlyWorkspace);
 
   const httpServer: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -904,8 +1192,8 @@ export async function serveHabitat(
       if (req.method === "GET" && pathname === "/health") {
         return sendJson(res, 200, {
           status: "ok",
-          id: habitat!.id,
-          name: habitat!.name,
+          id: agent!.id,
+          name: agent!.name,
         });
       }
       if (req.method === "GET" && pathname === "/readyz") {
@@ -915,7 +1203,7 @@ export async function serveHabitat(
         }
         return sendJson(res, 200, {
           ready: true,
-          id: habitat!.id,
+          id: agent!.id,
           ...(managedApp ? { appPort: managedApp.port } : {}),
         });
       }
@@ -938,7 +1226,7 @@ export async function serveHabitat(
           return sendJson(res, 400, { error: "prompt is required" });
         }
         const conv = await resolveConversation(body.conversationId);
-        const result = await habitat!.ask(prompt, {
+        const result = await agent!.ask(prompt, {
           conversation: conv,
           ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
         });
@@ -972,9 +1260,9 @@ export async function serveHabitat(
           }
           return sendJson(res, 200, {
             agent: {
-              id: habitat!.id,
-              name: habitat!.name,
-              description: habitat!.description,
+              id: agent!.id,
+              name: agent!.name,
+              description: agent!.description,
               url: publicBaseOrigin,
               agentCard: `${publicBaseOrigin}/.well-known/agent-card.json`,
             },
@@ -1030,7 +1318,7 @@ export async function serveHabitat(
           if (busy || pending.size > 0) {
             return sendJson(res, 409, { error: "Finish or answer the current turn first." });
           }
-          const created = await habitat!.harness.createConversation(
+          const created = await agent!.harness.createConversation(
             {
               ownership: { kind: "ownerless" },
               agent: {
@@ -1104,7 +1392,7 @@ export async function serveHabitat(
             await e.client?.refreshTools();
             if (e.client) {
               e.extension = bridgeMcpClientToExtension(e.client);
-              habitat!.registry.install(e.extension);
+              agent!.registry.install(e.extension);
             }
             return sendJson(res, 200, await host.refresh(label));
           }
@@ -1116,7 +1404,7 @@ export async function serveHabitat(
           if (typeof body.key === "string" && body.key) {
             const ask = pending.get(body.key);
             if (!ask) return sendJson(res, 404, { error: "No such pending approval" });
-            const result = await answerMcpSkillApproval(habitat!.harness, ask, allow, ctx);
+            const result = await answerMcpSkillApproval(agent!.harness, ask, allow, ctx);
             pending.delete(body.key);
             return sendJson(res, 200, { result });
           }
@@ -1129,7 +1417,7 @@ export async function serveHabitat(
                 p.skill?.uri === ref.uri,
             );
             if (matchingPending) {
-              const result = await answerMcpSkillApproval(habitat!.harness, matchingPending, allow, ctx);
+              const result = await answerMcpSkillApproval(agent!.harness, matchingPending, allow, ctx);
               pending.delete(matchingPending.key);
               return sendJson(res, 200, { result });
             }
@@ -1152,7 +1440,7 @@ export async function serveHabitat(
           const ask = pending.get(key);
           if (!ask) return sendJson(res, 404, { error: "No such pending approval" });
           const body = await readJsonBody(req);
-          const result = await answerMcpSkillApproval(habitat!.harness, ask, body.allow === true, ctx);
+          const result = await answerMcpSkillApproval(agent!.harness, ask, body.allow === true, ctx);
           pending.delete(key);
           return sendJson(res, 200, { result });
         }
@@ -1188,7 +1476,49 @@ export async function serveHabitat(
         }
 
         if (req.method === "GET" && pathname === "/api/workspace") {
-          return sendJson(res, 200, await inspectWorkspace(workspaceDir));
+          return sendJson(res, 200, {
+            ...(await inspectWorkspace(workspaceDir)),
+            readOnly: readOnlyWorkspace,
+          });
+        }
+
+        if (req.method === "GET" && pathname === "/api/workspace/files") {
+          return sendJson(res, 200, await listWorkspaceFiles(workspaceDir));
+        }
+
+        if (req.method === "GET" && pathname === "/api/workspace/file") {
+          const relPath = url.searchParams.get("path") ?? "";
+          return sendJson(res, 200, await readWorkspaceFile(workspaceDir, relPath));
+        }
+
+        if (req.method === "PUT" && pathname === "/api/workspace/file") {
+          const body = await readJsonBody(req);
+          if (typeof body.path !== "string" || typeof body.content !== "string") {
+            return sendJson(res, 400, { error: "path and content strings are required" });
+          }
+          return sendJson(
+            res,
+            200,
+            await writeWorkspaceFile(workspaceDir, body.path, body.content, readOnlyWorkspace),
+          );
+        }
+
+        if (req.method === "GET" && pathname === "/api/workspace/git/diff") {
+          return sendJson(res, 200, await getWorkspaceGitDiff(workspaceDir));
+        }
+
+        if (req.method === "POST" && pathname === "/api/workspace/git/commit") {
+          const body = await readJsonBody(req);
+          const message = typeof body.message === "string" ? body.message : undefined;
+          return sendJson(
+            res,
+            200,
+            await commitWorkspaceGit(workspaceDir, message, readOnlyWorkspace),
+          );
+        }
+
+        if (req.method === "POST" && pathname === "/api/workspace/git/push") {
+          return sendJson(res, 200, await pushWorkspaceGit(workspaceDir, readOnlyWorkspace));
         }
 
         if (req.method === "GET" && pathname === "/api/audit") {
@@ -1206,7 +1536,7 @@ export async function serveHabitat(
           }
           try {
             const target = new URL(`${mycelUrl.replace(/\/$/, "")}/api/traces`);
-            target.searchParams.set("endUser", habitat!.id);
+            target.searchParams.set("endUser", agent!.id);
             const limit = url.searchParams.get("limit");
             if (limit) target.searchParams.set("limit", limit);
             const upstreamRes = await fetch(target, {
@@ -1226,6 +1556,10 @@ export async function serveHabitat(
           } catch {
             return sendJson(res, 200, { traces: [], available: false });
           }
+        }
+
+        if (options.extraApiHandler && (await options.extraApiHandler(req, res, pathname, url))) {
+          return;
         }
 
         return sendJson(res, 404, { error: "Not found" });
@@ -1249,12 +1583,28 @@ export async function serveHabitat(
       sendJson(res, 404, { error: "Not found" });
     } catch (error) {
       if (!res.headersSent) {
-        sendJson(res, 400, {
+        const status = error instanceof HttpError ? error.status : 400;
+        sendJson(res, status, {
           error: error instanceof Error ? error.message : String(error),
         });
       }
     }
   });
+
+  if (options.onUpgrade) {
+    const onUpgrade = options.onUpgrade;
+    httpServer.on("upgrade", (req, socket, head) => {
+      void Promise.resolve(onUpgrade(req, socket, head))
+        .then((handled) => {
+          if (!handled && !socket.destroyed) {
+            socket.destroy();
+          }
+        })
+        .catch(() => {
+          if (!socket.destroyed) socket.destroy();
+        });
+    });
+  }
 
   const bindHost = options.hostname ?? "127.0.0.1";
   const bindPort = options.port ?? 0;
@@ -1271,7 +1621,7 @@ export async function serveHabitat(
   const localUrl = `http://${bindHost === "0.0.0.0" ? "127.0.0.1" : bindHost}:${actualPort}`;
   if (!publicBaseOrigin) publicBaseOrigin = localUrl;
 
-  const surface = habitat.createA2ASurface({
+  const surface = agent.createA2ASurface({
     endpointUrl: `${publicBaseOrigin}/a2a`,
     uiResources: options.uiResources ?? true,
     bearerToken: options.bearerToken,
@@ -1282,11 +1632,12 @@ export async function serveHabitat(
   return {
     url: localUrl,
     port: actualPort,
-    habitat,
+    agent,
     host,
     beatLens,
     manifest,
     httpServer,
+    server: httpServer,
     connect,
     disconnect,
     async close() {
@@ -1312,7 +1663,7 @@ export async function serveHabitat(
       await surface.adapter.close();
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
-      await habitat!.close();
+      await agent!.close();
     },
   };
 }

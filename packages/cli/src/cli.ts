@@ -1,16 +1,16 @@
 import { resolve } from "node:path";
 import { Command } from "commander";
-import { loadHabitatManifest, serveHabitat } from "@umwelten/habitat";
+import { loadAgentManifest, serveAgent } from "@umwelten/agent";
 import { sessionsCommand } from "@umwelten/sessions";
 
-export const habitatCommand = new Command("habitat").description(
-  "Run and manage self-contained DurableHabitats",
+export const agentCommand = new Command("agent").description(
+  "Run and manage self-contained DurableAgents",
 );
 
-habitatCommand
+agentCommand
   .command("up")
-  .description("Load habitat.json and start the self-contained Habitat runtime and Umwelten Shell")
-  .option("-d, --dir <path>", "Workspace directory or path to habitat.json", process.cwd())
+  .description("Load agent.json and start the self-contained DurableAgent runtime and Umwelten Shell")
+  .option("-d, --dir <path>", "Workspace directory or path to agent.json", process.cwd())
   .option("-p, --port <n>", "HTTP port to listen on (0 for ephemeral)", "7460")
   .option("-m, --model <provider:model>", "Override model (e.g. mycel:default)")
   .action(async (opts: { dir: string; port: string; model?: string }) => {
@@ -19,15 +19,15 @@ habitatCommand
       throw new Error(`Invalid port: ${opts.port}`);
     }
 
-    const manifest = await loadHabitatManifest(resolve(opts.dir));
-    const server = await serveHabitat({
+    const manifest = await loadAgentManifest(resolve(opts.dir));
+    const server = await serveAgent({
       workspaceDir: manifest.rootDir,
       manifest,
       port,
       ...(opts.model ? { model: opts.model } : {}),
     });
 
-    console.log(`Habitat "${server.habitat.id}" listening at ${server.url}`);
+    console.log(`Agent "${server.agent.id}" listening at ${server.url}`);
     console.log(`  Shell: ${server.url}/shell/`);
     console.log(`  A2A:   ${server.url}/.well-known/agent-card.json`);
 
@@ -48,8 +48,8 @@ habitatCommand
 export const program = new Command("umwelten")
   .version("0.7.1")
   .description(
-    "Model evaluations, cross-harness session sensemaking, self-contained DurableHabitats, and the Umwelten Shell — built on Pi and Pi Durable",
+    "Model evaluations, cross-harness session sensemaking, DurableAgents, and the Umwelten Shell — built on Pi and Pi Durable",
   );
 
 program.addCommand(sessionsCommand);
-program.addCommand(habitatCommand);
+program.addCommand(agentCommand);

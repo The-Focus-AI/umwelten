@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFile } from "node:child_process";
-import { createServer, type Server } from "node:http";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -15,16 +15,16 @@ import { z } from "zod";
 import { tool } from "@umwelten/pi";
 import { memorySkillFiles, SkillsExtension } from "@umwelten/protocols";
 import { createTestMcpServer, type TestMcpServer } from "@umwelten/protocols/mcp/testing.js";
-import { buildHabitatUIResource, withUIResources } from "../ui-resources.js";
-import { DurableHabitat } from "../durable/durable-habitat.js";
+import { buildAgentUIResource, withUIResources } from "../ui-resources.js";
+import { DurableAgent } from "../durable/durable-agent.js";
 import {
   buildBwrapArgs,
   buildSandboxEnv,
   buildSandboxShellArgs,
   createSandboxedShellScript,
-  loadHabitatManifest,
-  serveHabitat,
-  type RunningHabitatServer,
+  loadAgentManifest,
+  serveAgent,
+  type RunningAgentServer,
 } from "./index.js";
 
 const execFileAsync = promisify(execFile);
@@ -35,9 +35,9 @@ function modelsWithFaux(faux: ReturnType<typeof fauxProvider>) {
   return models;
 }
 
-describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
+describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
   let rootDir: string;
-  const serversToClose: RunningHabitatServer[] = [];
+  const serversToClose: RunningAgentServer[] = [];
   const rawServers: Server[] = [];
 
   beforeEach(async () => {
@@ -55,47 +55,56 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     await rm(rootDir, { recursive: true, force: true });
   });
 
-  it("loads habitat.json, resolves .md instructions and relative paths, and blocks path traversal", async () => {
+  it("loads agent.json by default, supports custom manifestFile, resolves .md instructions, and blocks path traversal", async () => {
     const ws = join(rootDir, "ws");
-    await mkdir(join(ws, "habitat", "skills"), { recursive: true });
-    await mkdir(join(ws, "habitat", "components"), { recursive: true });
-    await writeFile(join(ws, "habitat", "INSTRUCTIONS.md"), "You are the ontology habitat.");
+    await mkdir(join(ws, "agent", "skills"), { recursive: true });
+    await mkdir(join(ws, "agent", "components"), { recursive: true });
+    await writeFile(join(ws, "agent", "INSTRUCTIONS.md"), "You are the ontology agent.");
     await writeFile(
-      join(ws, "habitat.json"),
+      join(ws, "agent.json"),
       JSON.stringify({
         id: "ontology",
-        name: "Engineering Habitat",
+        name: "Engineering Agent",
         model: "mycel:default",
-        instructions: "habitat/INSTRUCTIONS.md",
-        skills: "habitat/skills",
-        readOnly: ["docs", "habitat/skills"],
+        instructions: "agent/INSTRUCTIONS.md",
+        skills: "agent/skills",
+        readOnly: ["docs", "agent/skills"],
         keys: ["mycel"],
         shell: {
           components: ["chat", "beats", "workspace"],
-          customDir: "habitat/components",
+          customDir: "agent/components",
         },
         defaultProvider: "mycel",
       }),
     );
 
-    const manifest = await loadHabitatManifest(ws);
+    const manifest = await loadAgentManifest(ws);
     expect(manifest.id).toBe("ontology");
-    expect(manifest.name).toBe("Engineering Habitat");
-    expect(manifest.resolvedInstructions).toBe("You are the ontology habitat.");
-    expect(manifest.readOnlyPaths).toEqual([join(ws, "docs"), join(ws, "habitat", "skills")]);
-    expect(manifest.skillsDirs).toEqual([join(ws, "habitat", "skills")]);
-    expect(manifest.shellCustomDir).toBe(join(ws, "habitat", "components"));
+    expect(manifest.name).toBe("Engineering Agent");
+    expect(manifest.resolvedInstructions).toBe("You are the ontology agent.");
+    expect(manifest.readOnlyPaths).toEqual([join(ws, "docs"), join(ws, "agent", "skills")]);
+    expect(manifest.skillsDirs).toEqual([join(ws, "agent", "skills")]);
+    expect(manifest.shellCustomDir).toBe(join(ws, "agent", "components"));
     expect(manifest.defaultProvider).toBe("mycel");
+
+    // Custom manifestFile option (e.g. habitat.json)
+    await writeFile(
+      join(ws, "habitat.json"),
+      JSON.stringify({ id: "custom-hab", name: "Custom Habitat" }),
+    );
+    const customManifest = await loadAgentManifest(ws, { manifestFile: "habitat.json" });
+    expect(customManifest.id).toBe("custom-hab");
+    expect(customManifest.name).toBe("Custom Habitat");
 
     // Path traversal in instructions is rejected
     const badWs = join(rootDir, "bad-ws");
     await mkdir(badWs, { recursive: true });
     await writeFile(join(rootDir, "secret.md"), "secret");
     await writeFile(
-      join(badWs, "habitat.json"),
+      join(badWs, "agent.json"),
       JSON.stringify({ id: "bad", instructions: "../secret.md" }),
     );
-    await expect(loadHabitatManifest(badWs)).rejects.toThrow(/escapes workspace root/);
+    await expect(loadAgentManifest(badWs)).rejects.toThrow(/escapes workspace root/);
   });
 
   it("builds bwrap args & sandboxed shell scripts with allow-listed env and secret isolation", async () => {
@@ -108,7 +117,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     await mkdir(dataDir, { recursive: true });
     await mkdir(storeDir, { recursive: true });
     await mkdir(roDir, { recursive: true });
-    const sqlitePath = join(storeDir, "habitat.sqlite");
+    const sqlitePath = join(storeDir, "agent.sqlite");
     await writeFile(sqlitePath, "");
 
     const env = buildSandboxEnv({
@@ -126,7 +135,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
         GITHUB_TOKEN: "ghp_leaked",
       },
     });
-    expect(env.HOME).toBe("/tmp/habitat-home");
+    expect(env.HOME).toBe("/tmp/agent-home");
     expect(env.HTTP_PROXY).toBe("http://127.0.0.1:7453");
     expect(env.NODE_EXTRA_CA_CERTS).toBe("/etc/ssl/proxy.pem");
     expect(env.DATABASE_PATH).toBe(join(dataDir, "agent.sqlite"));
@@ -139,7 +148,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
       dataDir,
       readOnlyDirs: [roDir],
       storeDir,
-      habitatSqlitePath: sqlitePath,
+      agentSqlitePath: sqlitePath,
       homeDir: fakeHome,
     });
     expect(bwrapArgs).toContain("--clearenv");
@@ -181,12 +190,12 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     ]);
     const [actualPwd, actualHome, actualKey] = stdout.split("|");
     expect(actualPwd).toMatch(/repo$/);
-    expect(actualHome).toBe("/tmp/habitat-home");
+    expect(actualHome).toBe("/tmp/agent-home");
     expect(actualKey).toBe("unset");
   });
 
   it("enforces Bearer SHA-256 auth on /ask and serves /health, /readyz, /a2a, /api/*, and /shell/*", async () => {
-    const ws = join(rootDir, "habitat-ws");
+    const ws = join(rootDir, "agent-ws");
     await mkdir(join(ws, "notes"), { recursive: true });
     await mkdir(join(ws, "custom-ui"), { recursive: true });
     await writeFile(join(ws, "notes", "findings.md"), "# Findings\n\nEverything works.");
@@ -195,11 +204,11 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
       'export default { name: "hello", apply() { return () => {}; } };',
     );
     await writeFile(
-      join(ws, "habitat.json"),
+      join(ws, "agent.json"),
       JSON.stringify({
-        id: "test-hab",
-        name: "Test Habitat",
-        instructions: "You are a helpful test habitat.",
+        id: "test-agent",
+        name: "Test Agent",
+        instructions: "You are a helpful test agent.",
         shell: {
           components: ["chat", "beats", "connections", "workspace", "traces"],
           customDir: "custom-ui",
@@ -211,8 +220,8 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     await execFileAsync("git", ["init", "-b", "main"], { cwd: ws });
     await execFileAsync("git", ["config", "user.email", "test@thefocus.ai"], { cwd: ws });
     await execFileAsync("git", ["config", "user.name", "TheFocus.AI Test"], { cwd: ws });
-    await execFileAsync("git", ["add", "habitat.json"], { cwd: ws });
-    await execFileAsync("git", ["commit", "-m", "initial habitat"], { cwd: ws });
+    await execFileAsync("git", ["add", "agent.json"], { cwd: ws });
+    await execFileAsync("git", ["commit", "-m", "initial agent"], { cwd: ws });
 
     // Audit JSONL file
     const auditFile = join(rootDir, "audit.jsonl");
@@ -266,9 +275,9 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
       fauxAssistantMessage("A2A reply two."),
     ]);
 
-    const habitat = await DurableHabitat.open({
-      id: "test-hab",
-      name: "Test Habitat",
+    const agent = await DurableAgent.open({
+      id: "test-agent",
+      name: "Test Agent",
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },
       tools: {
@@ -277,14 +286,14 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
           inputSchema: z.object({}),
           execute: () =>
             withUIResources({ ok: true }, [
-              buildHabitatUIResource({ uri: "ui://test/card", html: "<p>Card UI</p>" }),
+              buildAgentUIResource({ uri: "ui://test/card", html: "<p>Card UI</p>" }),
             ]),
         }),
       },
     });
 
-    const srv = await serveHabitat({
-      habitat,
+    const srv = await serveAgent({
+      agent,
       workspaceDir: ws,
       model: { provider: "faux", modelId: "faux-1" },
       bearerToken: "secret-bearer-123",
@@ -298,8 +307,8 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({
       status: "ok",
-      id: "test-hab",
-      name: "Test Habitat",
+      id: "test-agent",
+      name: "Test Agent",
     });
     const readyz = await fetch(`${srv.url}/readyz`);
     expect(readyz.status).toBe(200);
@@ -417,7 +426,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     expect(wsJson.configured).toBe(true);
     expect(wsJson.branch).toBe("main");
     expect(wsJson.dirty).toBe(true); // notes/findings.md + custom-ui/hello.js are untracked
-    expect(wsJson.commits[0]?.subject).toBe("initial habitat");
+    expect(wsJson.commits[0]?.subject).toBe("initial agent");
     expect(wsJson.findings).toContain("Everything works.");
 
     // 7. /api/audit & /api/traces
@@ -435,7 +444,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     };
     expect(tracesJson.available).toBe(true);
     expect(tracesJson.traces[0]?.id).toBe("tr-1");
-    expect(tracesJson.traces[0]?.endUser).toBe("test-hab");
+    expect(tracesJson.traces[0]?.endUser).toBe("test-agent");
 
     // 8. /.well-known/agent-card.json & /a2a (protected by bearerToken)
     const cardDenied = await fetch(`${srv.url}/.well-known/agent-card.json`);
@@ -446,7 +455,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     });
     expect(cardRes.status).toBe(200);
     const card = (await cardRes.json()) as { name: string };
-    expect(card.name).toBe("Test Habitat");
+    expect(card.name).toBe("Test Agent");
 
     const a2aDenied = await fetch(`${srv.url}/a2a`, {
       method: "POST",
@@ -509,6 +518,228 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     expect(await customJs.text()).toContain('name: "hello"');
   });
 
+  it("serves jailed /api/workspace/files, /api/workspace/file, git diff/commit/push, readOnlyWorkspace, extraApiHandler, and onUpgrade", async () => {
+    const ws = join(rootDir, "ws-edit");
+    const bareRemote = join(rootDir, "remote.git");
+    const outsideSecret = join(rootDir, "outside-secret.txt");
+    await mkdir(join(ws, "src"), { recursive: true });
+    await mkdir(join(ws, "node_modules", "pkg"), { recursive: true });
+    await writeFile(outsideSecret, "TOP_SECRET");
+    await writeFile(join(ws, "README.md"), "# Initial\n");
+    await writeFile(join(ws, "src", "index.ts"), "export const x = 1;\n");
+    await writeFile(join(ws, "node_modules", "pkg", "index.js"), "ignored");
+    await writeFile(join(ws, "big.txt"), "a".repeat(512 * 1024 + 1));
+
+    await execFileAsync("git", ["init", "--bare", bareRemote]);
+    await execFileAsync("git", ["init", "-b", "main"], { cwd: ws });
+    await execFileAsync("git", ["config", "user.email", "test@thefocus.ai"], { cwd: ws });
+    await execFileAsync("git", ["config", "user.name", "TheFocus.AI Test"], { cwd: ws });
+    await execFileAsync("git", ["remote", "add", "origin", bareRemote], { cwd: ws });
+    await execFileAsync("git", ["add", "README.md", "src/index.ts"], { cwd: ws });
+    await execFileAsync("git", ["commit", "-m", "init"], { cwd: ws });
+
+    // Create symlink escaping workspace root
+    await symlink(outsideSecret, join(ws, "escape-link.txt"));
+
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    faux.setResponses([fauxAssistantMessage("ok")]);
+
+    let upgradeSeenPath = "";
+    const srv = await serveAgent({
+      id: "ws-edit-agent",
+      workspaceDir: ws,
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+      sandbox: false,
+      extraApiHandler: async (_req, res, pathname) => {
+        if (pathname === "/api/custom/ping") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ pong: true }));
+          return true;
+        }
+        return false;
+      },
+      onUpgrade: (req, socket) => {
+        upgradeSeenPath = req.url ?? "";
+        if (upgradeSeenPath === "/api/terminal") {
+          socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n");
+          socket.end("hello-upgrade");
+          return true;
+        }
+        return false;
+      },
+    });
+    serversToClose.push(srv);
+    expect(srv.server).toBe(srv.httpServer);
+
+    // 1. GET /api/workspace/files skips .git and node_modules
+    const filesRes = await fetch(`${srv.url}/api/workspace/files`);
+    expect(filesRes.status).toBe(200);
+    const filesJson = (await filesRes.json()) as {
+      configured: boolean;
+      files: Array<{ path: string; size: number }>;
+    };
+    expect(filesJson.configured).toBe(true);
+    const paths = filesJson.files.map((f) => f.path);
+    expect(paths).toContain("README.md");
+    expect(paths).toContain("src/index.ts");
+    expect(paths.some((p) => p.startsWith(".git") || p.startsWith("node_modules"))).toBe(false);
+
+    // 2. GET /api/workspace/file reads UTF-8 text and rejects >512KB, missing, traversal, symlink escape
+    const readOk = await fetch(`${srv.url}/api/workspace/file?path=src/index.ts`);
+    expect(readOk.status).toBe(200);
+    expect(await readOk.json()).toEqual({ path: "src/index.ts", content: "export const x = 1;\n" });
+
+    expect((await fetch(`${srv.url}/api/workspace/file?path=big.txt`)).status).toBe(413);
+    expect((await fetch(`${srv.url}/api/workspace/file?path=missing.txt`)).status).toBe(404);
+    expect((await fetch(`${srv.url}/api/workspace/file?path=../outside-secret.txt`)).status).toBe(403);
+    expect((await fetch(`${srv.url}/api/workspace/file?path=escape-link.txt`)).status).toBe(403);
+
+    // 3. PUT /api/workspace/file writes file and rejects traversal, symlink escape, and .git/ writes
+    const putOk = await fetch(`${srv.url}/api/workspace/file`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "src/index.ts", content: "export const x = 2;\n" }),
+    });
+    expect(putOk.status).toBe(200);
+    expect(await readFile(join(ws, "src", "index.ts"), "utf8")).toBe("export const x = 2;\n");
+
+    const putTrav = await fetch(`${srv.url}/api/workspace/file`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "../outside-secret.txt", content: "pwned" }),
+    });
+    expect(putTrav.status).toBe(403);
+    expect(await readFile(outsideSecret, "utf8")).toBe("TOP_SECRET");
+
+    const putSym = await fetch(`${srv.url}/api/workspace/file`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "escape-link.txt", content: "pwned" }),
+    });
+    expect(putSym.status).toBe(403);
+    expect(await readFile(outsideSecret, "utf8")).toBe("TOP_SECRET");
+
+    const putGit = await fetch(`${srv.url}/api/workspace/file`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: ".git/hooks/pre-commit", content: "#!/bin/sh\necho pwn\n" }),
+    });
+    expect(putGit.status).toBe(403);
+
+    // 4. GET /api/workspace/git/diff + POST /api/workspace/git/commit + POST /api/workspace/git/push
+    const diffRes = await fetch(`${srv.url}/api/workspace/git/diff`);
+    expect(diffRes.status).toBe(200);
+    const diffJson = (await diffRes.json()) as { diff: string };
+    expect(diffJson.diff).toContain("-export const x = 1;");
+    expect(diffJson.diff).toContain("+export const x = 2;");
+
+    await rm(join(ws, "big.txt"));
+    await rm(join(ws, "escape-link.txt"));
+    const commitRes = await fetch(`${srv.url}/api/workspace/git/commit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "bump x to 2" }),
+    });
+    expect(commitRes.status).toBe(200);
+    expect((await commitRes.json()) as { ok: boolean; message: string }).toMatchObject({
+      ok: true,
+      message: "bump x to 2",
+    });
+
+    const pushRes = await fetch(`${srv.url}/api/workspace/git/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(pushRes.status).toBe(200);
+    expect((await pushRes.json()) as { ok: boolean; branch: string }).toMatchObject({
+      ok: true,
+      branch: "main",
+    });
+
+    // 5. extraApiHandler
+    const customRes = await fetch(`${srv.url}/api/custom/ping`);
+    expect(customRes.status).toBe(200);
+    expect(await customRes.json()).toEqual({ pong: true });
+
+    // 6. onUpgrade
+    const upgradeData = await new Promise<string>((resolveUpgrade, rejectUpgrade) => {
+      const req = httpRequest(`${srv.url}/api/terminal`, {
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "test",
+        },
+      });
+      req.on("upgrade", (_res, socket, head) => {
+        const chunks: Buffer[] = [head];
+        socket.on("data", (d) => chunks.push(Buffer.from(d)));
+        socket.on("end", () => resolveUpgrade(Buffer.concat(chunks).toString("utf8")));
+      });
+      req.on("error", rejectUpgrade);
+      req.end();
+    });
+    expect(upgradeSeenPath).toBe("/api/terminal");
+    expect(upgradeData).toBe("hello-upgrade");
+
+    // 6b. Default shell manifest includes workbench-layout and terminal; custom:layout disables workbench-layout (ADR 0034)
+    const defaultManifest = (await (await fetch(`${srv.url}/shell/manifest.json`)).json()) as {
+      entries: Array<{ id: string; disabled?: boolean }>;
+    };
+    expect(defaultManifest.entries.map((e) => e.id)).toContain("workbench-layout");
+    expect(defaultManifest.entries.map((e) => e.id)).toContain("terminal");
+
+    const customLayoutDir = join(rootDir, "custom-layout");
+    await mkdir(customLayoutDir, { recursive: true });
+    await writeFile(join(customLayoutDir, "layout.js"), 'export default { name: "layout", apply() {} };');
+
+    // 7. readOnlyWorkspace blocks PUT /api/workspace/file and git commit/push
+    const roSrv = await serveAgent({
+      id: "ro-agent",
+      workspaceDir: ws,
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+      sandbox: false,
+      readOnlyWorkspace: true,
+      shell: { customDir: customLayoutDir },
+    });
+    serversToClose.push(roSrv);
+
+    const roManifest = (await (await fetch(`${roSrv.url}/shell/manifest.json`)).json()) as {
+      entries: Array<{ id: string; disabled?: boolean }>;
+    };
+    expect(roManifest.entries.find((e) => e.id === "workbench-layout")?.disabled).toBe(true);
+    expect(roManifest.entries.find((e) => e.id === "custom:layout")).toBeDefined();
+
+    expect(
+      (
+        await fetch(`${roSrv.url}/api/workspace/file`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ path: "README.md", content: "blocked" }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(`${roSrv.url}/api/workspace/git/commit`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ message: "blocked" }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(`${roSrv.url}/api/workspace/git/push`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("reverse-proxies / to a managed app subprocess ($PORT) when app is configured", async () => {
     const ws = join(rootDir, "app-ws");
     await mkdir(ws, { recursive: true });
@@ -527,7 +758,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
     const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
     faux.setResponses([fauxAssistantMessage("hi")]);
 
-    const srv = await serveHabitat({
+    const srv = await serveAgent({
       id: "with-app",
       workspaceDir: ws,
       models: modelsWithFaux(faux),
@@ -584,7 +815,7 @@ describe("Habitat runtime (manifest, sandbox, beats, serveHabitat)", () => {
       fauxAssistantMessage("Release notes skill loaded."),
     ]);
 
-    const srv = await serveHabitat({
+    const srv = await serveAgent({
       id: "no-mycel",
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },

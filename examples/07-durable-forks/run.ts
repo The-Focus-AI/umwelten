@@ -29,7 +29,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { type Conversation, type Cursor, type EntryRecord, type ModelRef } from "@earendil-works/pi-durable";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const CTX = BACKGROUND_CONTEXT;
@@ -94,7 +94,7 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, ver
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
 
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: "fork-lab",
     workDir,
     env: "local",

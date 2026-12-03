@@ -29,7 +29,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "vitest --reporter=verbose",
+    "test": "vitest run --reporter=verbose",
     "test:run": "vitest run --reporter=verbose",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "example": "tsx examples/basic.ts"

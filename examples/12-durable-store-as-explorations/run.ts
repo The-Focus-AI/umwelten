@@ -20,7 +20,7 @@ import { chmod, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, createModels } from "@earendil-works/pi-ai";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import { getAdapterRegistry, projectSessions } from "@umwelten/sessions";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -51,7 +51,7 @@ try {
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: "repo-assistant",
     workDir: workspace,
     models,

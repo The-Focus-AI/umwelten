@@ -31,7 +31,7 @@ import {
   fauxProvider,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import {
   parseModelSpecString,
   resolvePiModel,
@@ -43,7 +43,7 @@ interface RunningAgentServer {
   id: string;
   url: string;
   token: string;
-  habitat: DurableHabitat;
+  habitat: DurableAgent;
   server: Server;
   /** A2A JSON-RPC POSTs this agent answered with 200, to see whether a model delegated to it. */
   counter: { a2aPosts: number };
@@ -131,7 +131,7 @@ async function startA2AAgentServer(opts: {
   const workDir = join(opts.baseWorkDir, opts.id);
   await mkdir(workDir, { recursive: true });
 
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: opts.id,
     name: opts.name,
     description: opts.description,

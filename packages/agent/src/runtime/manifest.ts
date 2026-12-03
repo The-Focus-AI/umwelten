@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { z } from "zod";
-import type { HabitatConfig } from "../types.js";
+import type { AgentConfig } from "../types.js";
 
-const HABITAT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const AGENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const AgentIdentityScopeSchema = z.object({
   env: z.array(z.string()).optional(),
@@ -33,7 +33,7 @@ export const McpEndpointConfigSchema = z.union([
   }),
 ]);
 
-export const HabitatAppConfigSchema = z.union([
+export const AgentAppConfigSchema = z.union([
   z.string().min(1),
   z.object({
     command: z.string().min(1),
@@ -44,20 +44,20 @@ export const HabitatAppConfigSchema = z.union([
   }),
 ]);
 
-export const HabitatShellConfigSchema = z.object({
+export const AgentShellConfigSchema = z.object({
   components: z.array(z.string()).optional(),
   customDir: z.string().optional(),
 });
 
 /**
- * Zod schema for `habitat.json`, compatible with `HabitatConfig`.
+ * Zod schema for `agent.json` (or custom manifest files), compatible with `AgentConfig`.
  */
-export const HabitatManifestSchema = z
+export const AgentManifestSchema = z
   .object({
     $schema: z.string().optional(),
     id: z
       .string()
-      .regex(HABITAT_ID_RE, "Habitat id must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/")
+      .regex(AGENT_ID_RE, "Agent id must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/")
       .optional(),
     name: z.string().optional(),
     description: z.string().optional(),
@@ -75,10 +75,10 @@ export const HabitatManifestSchema = z
     readOnly: z.array(z.string()).optional(),
     keys: z.array(z.string()).optional(),
     mcp: z.array(McpEndpointConfigSchema).optional(),
-    shell: HabitatShellConfigSchema.optional(),
-    app: HabitatAppConfigSchema.optional(),
+    shell: AgentShellConfigSchema.optional(),
+    app: AgentAppConfigSchema.optional(),
     autostart: z.boolean().optional(),
-    // HabitatConfig compatibility fields
+    // AgentConfig compatibility fields
     defaultProvider: z.string().optional(),
     defaultModel: z.string().optional(),
     projectDir: z.string().optional(),
@@ -89,9 +89,9 @@ export const HabitatManifestSchema = z
   })
   .passthrough();
 
-export type HabitatManifest = z.infer<typeof HabitatManifestSchema> & HabitatConfig;
+export type AgentManifest = z.infer<typeof AgentManifestSchema> & AgentConfig;
 
-export interface ResolvedHabitatManifest extends HabitatManifest {
+export interface ResolvedAgentManifest extends AgentManifest {
   id: string;
   rootDir: string;
   manifestPath: string;
@@ -101,10 +101,10 @@ export interface ResolvedHabitatManifest extends HabitatManifest {
   shellCustomDir?: string;
 }
 
-function sanitizeHabitatId(raw: string): string {
+function sanitizeAgentId(raw: string): string {
   const cleaned = raw.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[^A-Za-z0-9]+/, "");
   const sliced = cleaned.slice(0, 128);
-  return HABITAT_ID_RE.test(sliced) ? sliced : "habitat";
+  return AGENT_ID_RE.test(sliced) ? sliced : "agent";
 }
 
 function isWithinDir(target: string, rootDir: string): boolean {
@@ -112,24 +112,29 @@ function isWithinDir(target: string, rootDir: string): boolean {
 }
 
 /**
- * Load and validate `habitat.json` from a workspace directory (or a direct
- * `.json` manifest path), resolving `.md` instruction paths and workspace-relative
- * `readOnly`, `skills`, and `shell.customDir` paths.
+ * Load and validate `agent.json` (or `options.manifestFile`) from a workspace
+ * directory (or a direct `.json` manifest path), resolving `.md` instruction
+ * paths and workspace-relative `readOnly`, `skills`, and `shell.customDir` paths.
  */
-export async function loadHabitatManifest(
+export async function loadAgentManifest(
   dirOrManifestPath: string,
-): Promise<ResolvedHabitatManifest> {
+  options?: { manifestFile?: string } | string,
+): Promise<ResolvedAgentManifest> {
+  const manifestFile =
+    typeof options === "string"
+      ? options
+      : (options?.manifestFile ?? "agent.json");
   const resolvedInput = resolve(dirOrManifestPath);
   const manifestPath = resolvedInput.endsWith(".json")
     ? resolvedInput
-    : join(resolvedInput, "habitat.json");
+    : join(resolvedInput, manifestFile);
   const rootDir = resolvedInput.endsWith(".json")
     ? dirname(resolvedInput)
     : resolvedInput;
 
   const rawText = await readFile(manifestPath, "utf8");
   const parsedJson = JSON.parse(rawText) as unknown;
-  const parsed = HabitatManifestSchema.parse(parsedJson) as HabitatManifest;
+  const parsed = AgentManifestSchema.parse(parsedJson) as AgentManifest;
 
   let resolvedInstructions = parsed.instructions;
   if (
@@ -160,7 +165,7 @@ export async function loadHabitatManifest(
 
   return {
     ...parsed,
-    id: parsed.id ?? sanitizeHabitatId(basename(rootDir)),
+    id: parsed.id ?? sanitizeAgentId(basename(rootDir)),
     rootDir,
     manifestPath,
     resolvedInstructions,

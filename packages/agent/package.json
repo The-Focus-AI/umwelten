@@ -1,5 +1,5 @@
 {
-  "name": "@umwelten/habitat",
+  "name": "@umwelten/agent",
   "version": "0.6.0",
   "type": "module",
   "main": "./src/index.ts",
@@ -14,7 +14,7 @@
       "import": "./src/*.ts"
     }
   },
-  "description": "Host-agnostic DurableHabitat & HabitatHost on @earendil-works/pi-durable + A2A 1.0 + repo scope & UI extensions",
+  "description": "Pure durable agent runtime on @earendil-works/pi-durable + A2A 1.0 + repo scope & UI extensions",
   "license": "MIT",
   "engines": {
     "node": ">=22.19.0"

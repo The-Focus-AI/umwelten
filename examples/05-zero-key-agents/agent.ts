@@ -71,7 +71,7 @@ async function runOp(op: AgentOp): Promise<AgentResult> {
     }
     case "habitat": {
       const { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } = await import("@earendil-works/pi-ai");
-      const { DurableHabitat } = await import("@umwelten/habitat");
+      const { DurableAgent } = await import("@umwelten/agent");
       const workDir = await mkdtemp(join(tmpdir(), "lab03-habitat-"));
       const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
       faux.setResponses([
@@ -80,7 +80,7 @@ async function runOp(op: AgentOp): Promise<AgentResult> {
       ]);
       const models = createModels();
       models.setProvider(faux.provider);
-      const habitat = await DurableHabitat.open({
+      const habitat = await DurableAgent.open({
         id: "lab03-researcher",
         workDir,
         models,

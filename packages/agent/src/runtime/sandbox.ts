@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 
 /**
- * Env vars permitted inside a sandboxed Habitat shell.
+ * Env vars permitted inside a sandboxed agent shell.
  * Vendor secrets (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, GITHUB_TOKEN, …)
- * are deliberately excluded — credentials travel only via `habitats-auth-proxy`.
+ * are deliberately excluded — credentials travel only via an auth proxy.
  */
 const DEFAULT_SANDBOX_ENV_KEYS = [
   "PATH",
@@ -35,10 +35,10 @@ export interface SandboxOptions {
   readOnlyDirs?: string[];
   /** Additional read/write paths beyond `workspaceDir` and `dataDir`. */
   extraWritableDirs?: string[];
-  /** Habitat state store dir (e.g. `store/`) hidden from the sandbox via `--tmpfs`. */
+  /** Agent state store dir (e.g. `store/`) hidden from the sandbox via `--tmpfs`. */
   storeDir?: string;
-  /** Path to `habitat.sqlite` hidden from the sandbox (`--ro-bind /dev/null ...` + WAL/SHM). */
-  habitatSqlitePath?: string;
+  /** Path to `agent.sqlite` hidden from the sandbox (`--ro-bind /dev/null ...` + WAL/SHM). */
+  agentSqlitePath?: string;
   /** Real `$HOME` directory to obscure with an empty tmpfs (defaults to `env.HOME`). */
   homeDir?: string;
   /** Explicit `DATABASE_PATH` value exposed in the allow-listed env. */
@@ -77,15 +77,15 @@ function isWithin(candidate: string, parent: string): boolean {
 }
 
 /**
- * Build the allow-listed environment for a sandboxed Habitat shell.
- * Replaces `HOME` with `/tmp/habitat-home` and sets `TMPDIR=/tmp` so the real
+ * Build the allow-listed environment for a sandboxed agent shell.
+ * Replaces `HOME` with `/tmp/agent-home` and sets `TMPDIR=/tmp` so the real
  * `$HOME` is never exposed.
  */
 export function buildSandboxEnv(options: SandboxOptions): Record<string, string> {
   const source = options.inheritEnv ?? process.env;
   const out: Record<string, string> = {
     PATH: source.PATH || "/usr/local/bin:/usr/bin:/bin",
-    HOME: "/tmp/habitat-home",
+    HOME: "/tmp/agent-home",
     TMPDIR: "/tmp",
     LANG: source.LANG || "C.UTF-8",
     TERM: source.TERM || "xterm-256color",
@@ -120,13 +120,13 @@ export function buildSandboxEnv(options: SandboxOptions): Record<string, string>
 }
 
 /**
- * Build bubblewrap (`bwrap`) arguments implementing the Habitat isolation contract:
+ * Build bubblewrap (`bwrap`) arguments implementing the agent isolation contract:
  * - read-only `/` root
  * - isolated `/dev`, `/proc`, and rw `/tmp`
  * - hidden `$HOME` (mounted before workspace so workspace inside `$HOME` still binds)
  * - read-write `workspaceDir`, `dataDir`, and `extraWritableDirs`
  * - read-only `readOnlyDirs` overlays
- * - hidden `store/` and `habitat.sqlite` (`-wal`, `-shm`)
+ * - hidden `store/` and `agent.sqlite` (`-wal`, `-shm`)
  * - PID namespace + die-with-parent + new-session hygiene + `--clearenv` + allow-listed env
  */
 export function buildBwrapArgs(options: SandboxOptions): string[] {
@@ -179,8 +179,8 @@ export function buildBwrapArgs(options: SandboxOptions): string[] {
     args.push("--ro-bind", abs, abs);
   }
 
-  // Hide store/ and habitat.sqlite last so they cannot be read even if inside workspaceDir.
-  const sqlitePath = options.habitatSqlitePath ? resolve(options.habitatSqlitePath) : undefined;
+  // Hide store/ and agent.sqlite last so they cannot be read even if inside workspaceDir.
+  const sqlitePath = options.agentSqlitePath ? resolve(options.agentSqlitePath) : undefined;
   const storeDir = options.storeDir
     ? resolve(options.storeDir)
     : sqlitePath && isWithin(sqlitePath, workspaceDir)
@@ -208,10 +208,10 @@ export function buildBwrapArgs(options: SandboxOptions): string[] {
 }
 
 /**
- * Build command + args + env for executing a shell command under the Habitat
+ * Build command + args + env for executing a shell command under the agent
  * sandbox contract. Uses `bwrap` + `env -i` on Linux when available, and falls
  * back cleanly on non-Linux dev hosts with allow-listed env hygiene (paired
- * with `createRepoScopeExtension` in `DurableHabitat`).
+ * with `createRepoScopeExtension` in `DurableAgent`).
  */
 export function buildSandboxShellArgs(
   shellCommand: string,

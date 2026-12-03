@@ -30,7 +30,7 @@
 import { join } from "node:path";
 import { normalizeAgents } from "./plan.js";
 import { staleMarkerPath } from "./stale.js";
-import type { HabitatConfig } from "../types.js";
+import type { AgentConfig } from "../types.js";
 
 export type RepoRole = "owned" | "mounted";
 
@@ -79,7 +79,7 @@ export interface ProvenanceProbe {
 
 export interface ReadProvenanceInput {
 	workDir: string;
-	config: HabitatConfig;
+	config: AgentConfig;
 	probe: ProvenanceProbe;
 	now?: () => Date;
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { commandFor, executeProvisionPlan } from "./execute.js";
 import { planProvision } from "./plan.js";
 import type { ProvisionExecutorDeps, ProvisionResult } from "./execute.js";
-import type { HabitatConfig } from "../types.js";
+import type { AgentConfig } from "../types.js";
 import type { ProvisionPlan, ProvisionStep, VolumeState } from "./types.js";
 
 /** The habitat boot-token passthrough every scoped git command carries. */
@@ -66,7 +66,7 @@ const VOLUME: VolumeState = {
 };
 
 function planFor(
-  config: HabitatConfig,
+  config: AgentConfig,
   volume: Partial<VolumeState> = {},
   intent: "start" | "refresh" = "refresh",
 ): ProvisionPlan {
@@ -275,7 +275,7 @@ describe("commandFor", () => {
 });
 
 describe("executeProvisionPlan", () => {
-  const fullConfig: HabitatConfig = {
+  const fullConfig: AgentConfig = {
     gitUrl: "https://example.com/ops.git",
     agents: [
       { id: "web", name: "web", projectPath: "", gitRemote: "git@github.com:acme/web.git" },

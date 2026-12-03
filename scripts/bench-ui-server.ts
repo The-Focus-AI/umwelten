@@ -13,7 +13,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
   BUILTIN_CODING_EXTENSIONS,
@@ -294,7 +294,10 @@ export async function createBenchUiServer(
 ): Promise<BenchUiServerHandle> {
   const host = options.host ?? DEFAULT_HOST;
   const requestedPort = options.port ?? DEFAULT_PORT;
-  const rootDir = path.resolve(options.rootDir ?? process.cwd());
+  const defaultRoot = fs.existsSync(path.resolve(process.cwd(), "benchmarks", "coding-fixtures"))
+    ? process.cwd()
+    : fileURLToPath(new URL("..", import.meta.url));
+  const rootDir = path.resolve(options.rootDir ?? defaultRoot);
 
   const sessions = new Map<string, ManagedSession>();
   const laneQueue = new LaneQueue();

@@ -15,7 +15,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
 
@@ -39,7 +39,7 @@ export interface TracedAskResult {
 
 export interface ClientHabitatRuntime {
   habitatId: string;
-  habitat: DurableHabitat;
+  habitat: DurableAgent;
   askWithTrace: (input: {
     speakerId: string;
     prompt: string;
@@ -125,7 +125,7 @@ export async function startClientHabitatRuntime(
     return text;
   };
 
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: options.habitatId,
     name: options.name,
     description: options.description,

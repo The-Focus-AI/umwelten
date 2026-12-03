@@ -32,7 +32,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { AssistantEntry, ToolResultEntry, UserEntry, type Conversation, type JsonObject } from "@earendil-works/pi-durable";
-import { buildHabitatUIResource, DurableHabitat, withUIResources } from "@umwelten/habitat";
+import { buildAgentUIResource, DurableAgent, withUIResources } from "@umwelten/agent";
 import { getPiModels, parseModelSpecString, registerMycelProviderOn, tool } from "@umwelten/pi";
 import { z } from "zod";
 import { chooseView, ONTOLOGY, QUERY_NAMES, runQuery, type QueryName } from "./ontology.js";
@@ -65,7 +65,7 @@ export const queryOntology = tool({
     const view = renderResultView(result, chooseView(result), randomBytes(3).toString("hex"));
     return withUIResources(
       { summary: result.summary, shownAs: `${view.uri} (${view.defaultView} view)` },
-      [buildHabitatUIResource({ uri: view.uri, html: view.html })],
+      [buildAgentUIResource({ uri: view.uri, html: view.html })],
     );
   },
 });
@@ -134,7 +134,7 @@ export interface TranscriptMessage {
 
 export interface RunningAgent {
   url: string;
-  habitat: DurableHabitat;
+  habitat: DurableAgent;
   modelLabel: string;
   transcript(): Promise<TranscriptMessage[]>;
   close(): Promise<void>;
@@ -168,7 +168,7 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
     topUp = demo.topUp;
   }
 
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: name,
     name,
     description: `Answers Acme finance questions from the ${ONTOLOGY.name} ontology and shows the facts as a ui:// view.`,

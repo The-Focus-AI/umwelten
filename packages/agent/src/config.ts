@@ -1,5 +1,5 @@
 import { access, readFile } from "node:fs/promises";
-import type { HabitatConfig } from "./types.js";
+import type { AgentConfig } from "./types.js";
 
 export async function fileExists(path: string): Promise<boolean> {
   try {
@@ -10,10 +10,10 @@ export async function fileExists(path: string): Promise<boolean> {
   }
 }
 
-export async function loadConfig(configPath: string): Promise<HabitatConfig> {
+export async function loadConfig(configPath: string): Promise<AgentConfig> {
   if (!(await fileExists(configPath))) return {};
   try {
-    return JSON.parse(await readFile(configPath, "utf8")) as HabitatConfig;
+    return JSON.parse(await readFile(configPath, "utf8")) as AgentConfig;
   } catch {
     return {};
   }

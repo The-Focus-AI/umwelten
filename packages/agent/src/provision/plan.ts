@@ -22,7 +22,7 @@
  */
 
 import { join } from "node:path";
-import type { AgentEntry, HabitatConfig } from "../types.js";
+import type { AgentConfig, AgentEntry } from "../types.js";
 import { provisionedMarkerPath, staleMarkerPath } from "./stale.js";
 import type {
   FileCondition,
@@ -44,7 +44,7 @@ const REPOLESS_KINDS = new Set(["credential-only", "remote-habitat"]);
 
 export interface PlanProvisionInput {
   workDir: string;
-  config: HabitatConfig;
+  config: AgentConfig;
   volume: VolumeState;
   /** Defaults to `start` — the boot path. */
   intent?: ProvisionIntent;

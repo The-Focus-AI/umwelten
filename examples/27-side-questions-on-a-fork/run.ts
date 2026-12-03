@@ -31,7 +31,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { type Conversation, type Cursor, type EntryRecord, type ModelRef } from "@earendil-works/pi-durable";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const CTX = BACKGROUND_CONTEXT;
@@ -152,7 +152,7 @@ async function drill(root: string, models: MutableModels, ref: ModelRef, request
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
   const requestsIn = (p: string) => requests.filter((r) => r.phase === p);
 
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: "side-questions",
     workDir: join(root, "habitat"),
     env: "local",
