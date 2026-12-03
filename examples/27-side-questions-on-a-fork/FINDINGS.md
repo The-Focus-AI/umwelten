@@ -2,7 +2,7 @@
 
 ## The answer
 
-A tool-less fork is enough to ask questions about a session without the agent acting. `habitat.fork(answerEntryId, { tools: [] })` stores an empty tool filter on the fork. Every request on it offered no tools, its entries held no tool calls, and the workspace was unchanged, even with a model that calls `write` whenever it can. The main conversation's entries were identical before and after, and its next turn didn't see the questions.
+A tool-less fork is enough to ask questions about a session without the agent acting. `agent.fork(answerEntryId, { tools: [] })` stores an empty tool filter on the fork. Every request on it offered no tools, its entries held no tool calls, and the workspace was unchanged, even with a model that calls `write` whenever it can. The main conversation's entries were identical before and after, and its next turn didn't see the questions.
 
 Live on DeepSeek V4.1 Flash through Mycel (2026-12-01), asked about beat 1 after beat 2 had run:
 
@@ -14,7 +14,7 @@ None of the answers mentioned the README from beat 2, which the fork can't see.
 
 ## Findings
 
-- **`DurableHabitat.fork` needed a `tools` option.** It passed only `model` and `instructions` into the fork's agent. It now passes `tools` through (pi-durable `AgentChange.tools`), with a unit test in `durable-habitat.test.ts` that fails without it.
+- **`DurableAgent.fork` needed a `tools` option.** It passed only `model` and `instructions` into the fork's agent. It now passes `tools` through (pi-durable `AgentChange.tools`), with a unit test in `durable-agent.test.ts` that fails without it.
 - **The filter removes tools; it doesn't hide the old ones.** The fork's requests still carry the parent's `toolsAdded` system messages, followed by a `toolsRemoved`. The offered set is the replay of both, so check that, not `toolsAdded` alone. Keeping the parent's prefix intact is also what lets a provider reuse its prompt cache.
 - **The fork takes `AgentChange` types, not `AgentState`.** `AgentState.tools` is a list of names, but `ConversationCreateOptions.agent` is an `AgentChange`, whose `tools` are registrations. `[]` is valid for both.
 - **The model answers in the agent's voice.** Live, the lens said "The user asked me…", because the fork is the agent's own conversation. The reviewer instructions don't change that.

@@ -2,7 +2,7 @@
 /**
  * Lab 23: an A2A task carries the ui:// views its turn produced.
  *
- * One DurableHabitat with one plain tool that returns a summary plus a
+ * One DurableAgent with one plain tool that returns a summary plus a
  * `ui://` view (`withUIResources`), driven by an offline faux model, served
  * over A2A twice: with `createA2ASurface({ uiResources: true })` and, as a
  * control, without it. Both surfaces require a bearer token.
@@ -40,7 +40,7 @@ interface Agent {
   close(): Promise<void>;
 }
 
-/** A habitat whose faux model calls show_status once, then answers from the summary. */
+/** An agent whose faux model calls show_status once, then answers from the summary. */
 async function startAgent(workDir: string, uiResources: boolean): Promise<Agent> {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "lab23" }] });
   faux.setResponses([
@@ -49,7 +49,7 @@ async function startAgent(workDir: string, uiResources: boolean): Promise<Agent>
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: "build-agent",
     name: "build-agent",
     description: "Shows build status as a view.",
@@ -67,13 +67,13 @@ async function startAgent(workDir: string, uiResources: boolean): Promise<Agent>
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const address = server.address();
   const url = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
-  handler = habitat.createA2ASurface({ endpointUrl: `${url}/a2a`, bearerToken: TOKEN, uiResources }).httpHandler;
+  handler = agent.createA2ASurface({ endpointUrl: `${url}/a2a`, bearerToken: TOKEN, uiResources }).httpHandler;
   return {
     url,
     async close() {
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
-      await habitat.close();
+      await agent.close();
     },
   };
 }
@@ -125,7 +125,7 @@ try {
   const forged = forgedUrl ? await fetch(forgedUrl, { headers: { authorization: `Bearer ${TOKEN}` } }) : undefined;
   check("wrong-mac-refused", forged?.status === 404, `one changed character in the URL → ${forged?.status ?? "none"}`);
 
-  // Control: the same habitat and turn without uiResources carries no view.
+  // Control: the same agent and turn without uiResources carries no view.
   const plain = await startAgent(join(root, "plain"), false);
   agents.push(plain);
   const plainReply = await send(plain);

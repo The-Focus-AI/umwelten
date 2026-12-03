@@ -1,6 +1,6 @@
 /**
  * End-to-end check of the MCP skills chat example on one host, three processes' worth:
- * skill server (MCP 2026-07-28 + Skills ext) ← agent (DurableHabitat, A2A + host API) ← chat UI (web client).
+ * skill server (MCP 2026-07-28 + Skills ext) ← agent (DurableAgent, A2A + host API) ← chat UI (web client).
  *
  *   pnpm tsx examples/_chat/e2e.ts
  *

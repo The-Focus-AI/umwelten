@@ -92,7 +92,7 @@ async function allEntries(conv: Conversation): Promise<EntryRecord[]> {
   return out;
 }
 
-export function createBeatLens(habitat: DurableAgent) {
+export function createBeatLens(agent: DurableAgent) {
   /** Lens forks, keyed by the beat's answer entry id. In memory: a restarted agent starts new forks. */
   const lenses = new Map<string, Lens>();
 
@@ -173,7 +173,7 @@ export function createBeatLens(habitat: DurableAgent) {
       lens = { asking: true, qa: [] };
       lenses.set(answerEntryId, lens);
       try {
-        lens.fork = await habitat.fork(at, { from: conv, tools: [], instructions: LENS_INSTRUCTIONS });
+        lens.fork = await agent.fork(at, { from: conv, tools: [], instructions: LENS_INSTRUCTIONS });
       } catch (error) {
         lenses.delete(answerEntryId);
         throw error;
@@ -184,7 +184,7 @@ export function createBeatLens(habitat: DurableAgent) {
     if (!fork) throw new Error("Lens fork missing");
     current.asking = true;
     current.qa.push(qa);
-    void habitat
+    void agent
       .ask(question, { conversation: fork })
       .then(async (res) => {
         if (res.text.trim()) return void (qa.answer = res.text.trim());

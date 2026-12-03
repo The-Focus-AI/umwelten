@@ -14,7 +14,7 @@ smoke: pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke
 pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke
 ```
 
-[Lab 13](../13-ui-views-from-tools/) shows a tool's view reaching the person in the chat client. This lab asks whether another agent gets it too. One `DurableHabitat` with one plain tool (`show_status`, returning `withUIResources(summary, view)`) runs an offline faux model and is served over A2A with a bearer token. A second copy is served without `uiResources` as a control.
+[Lab 13](../13-ui-views-from-tools/) shows a tool's view reaching the person in the chat client. This lab asks whether another agent gets it too. One `DurableAgent` with one plain tool (`show_status`, returning `withUIResources(summary, view)`) runs an offline faux model and is served over A2A with a bearer token. A second copy is served without `uiResources` as a control.
 
 | Check | What it shows |
 | --- | --- |
@@ -27,6 +27,6 @@ pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke
 
 ## Break it
 
-In `packages/habitat/src/durable/durable-habitat.ts`, make `serveUIView` accept a missing identity (`identity = (await identify()) ?? "bypass"`). `view-needs-token` fails and the smoke exits 1.
+In `packages/agent/src/durable/durable-agent.ts`, make `serveUIView` accept a missing identity (`identity = (await identify()) ?? "bypass"`). `view-needs-token` fails and the smoke exits 1.
 
 Split out of Lab 13, whose smoke used to include these checks with authentication turned off for loopback.

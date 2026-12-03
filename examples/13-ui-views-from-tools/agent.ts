@@ -1,5 +1,5 @@
 /**
- * Lab 04 agent: a pi-durable `DurableHabitat` that answers questions from the
+ * Lab 13 agent: a pi-durable `DurableAgent` that answers questions from the
  * Acme FinOps ontology and returns each answer twice.
  *
  * - The model gets one summary line (the tool's text output), so follow-up
@@ -51,7 +51,7 @@ export const INSTRUCTIONS = [
 
 /**
  * A plain `@umwelten/pi` tool. `withUIResources` attaches the view; the
- * Habitat's tool bridge gives the model the rest of the result and sends the
+ * Agent's tool bridge gives the model the rest of the result and sends the
  * view to the client (`details.uiResources`, `ConversationUIResourcesDoc`).
  */
 export const queryOntology = tool({
@@ -118,7 +118,7 @@ export interface AgentOptions {
   port?: number;
   /** `provider:model`, e.g. `mycel:z-ai/glm-5.3-flash`; default is the offline demo model. */
   model?: string;
-  /** Keep the Habitat in `<workDir>/habitat.sqlite`; default is in memory. */
+  /** Keep the Agent in `<workDir>/agent.sqlite`; default is in memory. */
   workDir?: string;
 }
 
@@ -134,7 +134,7 @@ export interface TranscriptMessage {
 
 export interface RunningAgent {
   url: string;
-  habitat: DurableAgent;
+  agent: DurableAgent;
   modelLabel: string;
   transcript(): Promise<TranscriptMessage[]>;
   close(): Promise<void>;
@@ -168,7 +168,7 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
     topUp = demo.topUp;
   }
 
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: name,
     name,
     description: `Answers Acme finance questions from the ${ONTOLOGY.name} ontology and shows the facts as a ui:// view.`,
@@ -178,7 +178,7 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
     tools: { query_ontology: queryOntology },
     ...(options.workDir ? { workDir: options.workDir } : {}),
   });
-  let current: Conversation = await habitat.root(ctx);
+  let current: Conversation = await agent.root(ctx);
   let busy = false;
   let lastError: string | undefined;
 
@@ -256,7 +256,7 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
         }
         if (req.method === "POST" && url.pathname === "/api/chat/new") {
           if (busy) return send(res, 409, { error: "Wait for the current answer first." });
-          current = await habitat.harness.createConversation(
+          current = await agent.harness.createConversation(
             { ownership: { kind: "ownerless" }, agent: { model: modelRef, instructions: INSTRUCTIONS } },
             ctx,
           );
@@ -272,17 +272,17 @@ export async function startAgent(options: AgentOptions = {}): Promise<RunningAge
   await new Promise<void>((r) => http.listen(options.port ?? 7704, "127.0.0.1", r));
   const address = http.address();
   origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : options.port}`;
-  a2a = habitat.createA2ASurface({ endpointUrl: `${origin}/a2a`, allowUnauthenticatedLoopback: true, uiResources: true }).httpHandler;
+  a2a = agent.createA2ASurface({ endpointUrl: `${origin}/a2a`, allowUnauthenticatedLoopback: true, uiResources: true }).httpHandler;
 
   return {
     url: origin,
-    habitat,
+    agent,
     modelLabel: `${modelRef.provider}/${modelRef.modelId}`,
     transcript,
     async close() {
       http.closeAllConnections();
       await new Promise<void>((r) => http.close(() => r()));
-      await habitat.close();
+      await agent.close();
     },
   };
 }

@@ -23,7 +23,7 @@ The checks the build should end with: per-turn prompt tokens drop by a large mar
 
 ## Known going in
 
-- **The MCP bridge can't defer tools yet.** `bridgeMcpClientToExtension` (`packages/habitat/src/durable/extensions.ts`) registers every model-visible tool as always offered. pi-durable's `ToolRegistration` has `deferred?: true`; the bridge needs an option to set it. That change is part of building this lab.
+- **The MCP bridge can't defer tools yet.** `bridgeMcpClientToExtension` (`packages/agent/src/durable/extensions.ts`) registers every model-visible tool as always offered. pi-durable's `ToolRegistration` has `deferred?: true`; the bridge needs an option to set it. That change is part of building this lab.
 - `tool_search` comes from `@earendil-works/pi-durable/tool-search` (`createToolSearchExtension`); `packages/evaluation/src/coding/extensions.ts` shows it installed.
 
 ## Moved out

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Lab 08 — Durable cron survives HabitatHost eviction.
+ * Lab 08 — Durable cron survives AgentHost eviction.
  *
- * A `HabitatHost`-managed Habitat has a `* * * * *` durable schedule. Its
- * `HabitatCronTask` goes to sleep, the host evicts it (`idleEvictMs`), and a
+ * An `AgentHost`-managed Agent has a `* * * * *` durable schedule. Its
+ * `AgentCronTask` goes to sleep, the host evicts it (`idleEvictMs`), and a
  * reopen shows `wake().at` came back from SQLite. The clock is then warped past
  * the cron boundary; a transparent reload fires the schedule and re-arms it.
  *
@@ -30,7 +30,7 @@ import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const CTX = BACKGROUND_CONTEXT;
 const FAUX_REF: ModelRef = { provider: "faux", modelId: "cron-lab" };
-const HABITAT = "cron-agent";
+const AGENT_ID = "cron-agent";
 const SCHEDULE = "tick";
 const IDLE_EVICT_MS = 150;
 
@@ -103,9 +103,9 @@ class ClockWarp {
 
 type Result = [name: string, ok: boolean, detail: string];
 
-async function waitForSleep(habitat: DurableAgent): Promise<number> {
+async function waitForSleep(agent: DurableAgent): Promise<number> {
   for (let i = 0; i < 100; i++) {
-    const wake = habitat.harness.wake();
+    const wake = agent.harness.wake();
     if (!wake.active && wake.at !== undefined) return wake.at;
     await sleep(50);
   }
@@ -117,37 +117,37 @@ async function cronDrill(host: AgentHost, ref: ModelRef, clock: ClockWarp, verbo
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
 
-  host.register(HABITAT, {
+  host.register(AGENT_ID, {
     model: ref,
     instructions: "You acknowledge cron ticks in one sentence.",
     schedules: [{ id: SCHEDULE, cron: "* * * * *", prompt: "[cron] tick from the durable schedule" }],
   });
 
-  // 1. Open, wait for the HabitatCronTask to sleep until the next minute.
-  const first = await host.get(HABITAT);
+  // 1. Open, wait for the AgentCronTask to sleep until the next minute.
+  const first = await host.get(AGENT_ID);
   const firedBefore = (await first.harness.snapshot(AgentSchedulesDoc, CTX))?.lastFiredAt[SCHEDULE];
   const sleepingAt = await waitForSleep(first);
   const cronTask = (await first.harness.inspect(CTX)).tasks.find((t) => t.record.kind === "umwelten.cron");
-  log(`${HABITAT}: HabitatCronTask ${cronTask?.state.kind ?? "?"}; wake at=${secondsFromNow(sleepingAt)}`);
-  check("asleep", cronTask !== undefined, `HabitatCronTask ${cronTask?.state.kind ?? "missing"}, wake at ${secondsFromNow(sleepingAt)}`);
+  log(`${AGENT_ID}: AgentCronTask ${cronTask?.state.kind ?? "?"}; wake at=${secondsFromNow(sleepingAt)}`);
+  check("asleep", cronTask !== undefined, `AgentCronTask ${cronTask?.state.kind ?? "missing"}, wake at ${secondsFromNow(sleepingAt)}`);
 
   // 2. Idle past idleEvictMs; the host drops the Harness from RAM.
   await sleep(IDLE_EVICT_MS + 50);
   const evicted = await host.evictIdle();
-  const evictedOk = evicted.includes(HABITAT) && !host.listOpenIds().includes(HABITAT);
+  const evictedOk = evicted.includes(AGENT_ID) && !host.listOpenIds().includes(AGENT_ID);
   check("evicted", evictedOk, `evictIdle() (idleEvictMs=${IDLE_EVICT_MS}) -> [${evicted.join(", ")}]; open [${host.listOpenIds().join(", ")}]`);
 
   // 3. Reopen without the warp: the deadline is read back from the task row.
-  const peek = await host.get(HABITAT);
+  const peek = await host.get(AGENT_ID);
   const peekAt = await waitForSleep(peek);
   check("wake-at-survives", peek !== first && peekAt === sleepingAt, `reopened wake at ${secondsFromNow(peekAt)} (same deadline: ${peekAt === sleepingAt})`);
   await sleep(IDLE_EVICT_MS + 50);
-  if (!(await host.evictIdle()).includes(HABITAT)) throw new Error("second eviction did not happen");
+  if (!(await host.evictIdle()).includes(AGENT_ID)) throw new Error("second eviction did not happen");
 
   // 4. Warp past the boundary, then simulate the host's alarm: host.get() + resume().
   clock.to(sleepingAt + 500);
   log(`warped clock +${Math.round(clock.offsetMs / 1000)}s; alarm -> host.get() + resume()`);
-  const reloaded = await host.get(HABITAT);
+  const reloaded = await host.get(AGENT_ID);
   reloaded.harness.resume();
   let firedAt: number | undefined;
   for (let i = 0; i < 200; i++) {
@@ -159,7 +159,7 @@ async function cronDrill(host: AgentHost, ref: ModelRef, clock: ClockWarp, verbo
   await conv.waitForIdle(CTX);
   const reply = [...(await allEntries(conv))].reverse().map(assistantText).find(Boolean) ?? "";
   const fired = firedAt !== undefined && firedAt !== firedBefore && reply.length > 0;
-  check("fired", fired, `schedule fired a turn on the reloaded Habitat; reply="${oneLine(reply, 60)}"`);
+  check("fired", fired, `schedule fired a turn on the reloaded Agent; reply="${oneLine(reply, 60)}"`);
 
   // 5. Re-armed for the next minute.
   const next = await waitForSleep(reloaded);

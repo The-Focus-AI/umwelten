@@ -12,7 +12,7 @@ smoke: pnpm exec tsx examples/27-side-questions-on-a-fork/run.ts --smoke
 
 A durable coding agent with its own git workspace finishes a beat: one user message and everything the agent does until it waits for you again. While it waits, you want to ask *about* the session ("what was the intent?", "is this finished?", "what should I check?") without the agent doing anything.
 
-This lab asks those questions on a fork of the session, made at the beat's answer with `habitat.fork(entryId, { tools: [] })`. The fork shares everything up to the beat (Lab 07: it copies nothing), its model is offered no tools, and follow-up questions go to the same fork. It's the mechanism under the planned chat-sidebar lab (28).
+This lab asks those questions on a fork of the session, made at the beat's answer with `agent.fork(entryId, { tools: [] })`. The fork shares everything up to the beat (Lab 07: it copies nothing), its model is offered no tools, and follow-up questions go to the same fork. It's the mechanism under the planned chat-sidebar lab (28).
 
 ```zsh
 pnpm exec tsx examples/27-side-questions-on-a-fork/run.ts            # narrated, offline faux model
@@ -40,7 +40,7 @@ Live mode can't see the requests, so it runs only the two checks marked live.
 
 ## Break it
 
-In `DurableHabitat.fork` ([durable-habitat.ts](../../packages/habitat/src/durable/durable-habitat.ts)), drop the line that passes `tools` into the fork's agent. The fork keeps the parent's six tools, the lens writes `lens-leak.txt` into the workspace, `lens-never-reaches-a-tool` and `lens-offered-no-tools` fail, and the smoke exits 1.
+In `DurableAgent.fork` ([durable-agent.ts](../../packages/agent/src/durable/durable-agent.ts)), drop the line that passes `tools` into the fork's agent. The fork keeps the parent's six tools, the lens writes `lens-leak.txt` into the workspace, `lens-never-reaches-a-tool` and `lens-offered-no-tools` fail, and the smoke exits 1.
 
 ## Files
 

@@ -18,7 +18,7 @@ None of the answers mentioned beat 2's README, which the fork can't see. The wor
 
 - **`busy` alone marks the wrong beat.** Between `POST /api/chat` and the user entry being committed, the newest beat in the store is the previous, finished one. The agent now records the turn in flight (`beatsBefore` and the prompt) when it submits, and `beats()` shows a placeholder running beat until the entry appears.
 - **A running beat already has answer-like entries.** The live agent and the faux model both write text before their tool calls ("Writing src/slug.ts."), so a running beat has a real assistant entry id that a client may hold. `ask` refuses by the beat's status, not by failing to find the id. A finished beat whose last text was followed by a tool result or a failed call has no answer, so it can't be asked about.
-- **Claim the lens before awaiting the fork.** Two quick clicks could both pass the "no lens yet" check while the first `habitat.fork` was still running, which would make two forks. `ask` now registers the lens, marked as answering, before its first `await` after the checks.
+- **Claim the lens before awaiting the fork.** Two quick clicks could both pass the "no lens yet" check while the first `agent.fork` was still running, which would make two forks. `ask` now registers the lens, marked as answering, before its first `await` after the checks.
 - **Lens forks run beside the main turn.** With beat 3 held mid-turn, a lens question on beat 2 was answered on its own fork. The fork and the main conversation are separate conversations in one harness, and neither waited for the other.
 - **Keep the question box out of the re-rendered HTML.** The page re-renders on every state change (it polls every 700 ms), so a box inside the re-rendered region would lose what you're typing. The box and footer are static, and only enabled or disabled.
 - **Live answers are long.** "A short list" got eight bullets for Decisions. In a 320 px sidebar that is a lot of scrolling; a length limit in `LENS_INSTRUCTIONS`, or folding long answers, is the next step.
@@ -27,7 +27,7 @@ None of the answers mentioned beat 2's README, which the fork can't see. The wor
 
 ## Not tested
 
-- **Lens state across a restart.** Fork ids and Q&A live in the agent's memory. After a restart the forks stay in `habitat.sqlite`, but the tab starts empty and a new question makes a new fork.
+- **Lens state across a restart.** Fork ids and Q&A live in the agent's memory. After a restart the forks stay in `agent.sqlite`, but the tab starts empty and a new question makes a new fork.
 - **"New chat" while a lens is answering.** Lenses are keyed by entry id, so they should survive switching conversations, but this wasn't exercised.
 - **An active MCP skill during a lens.** `tools: []` should remove skill tools too; the smoke has no skill server connected.
 - **Prompt-cache hits on lens forks** (as in Lab 27).

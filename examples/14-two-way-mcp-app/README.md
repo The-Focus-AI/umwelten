@@ -22,7 +22,7 @@ A small MCP server whose `ui://home-lights/panel` view is a light panel you can 
 ![Round trip: flip a switch, ask in chat, evening scene](./round-trip.svg)
 
 1. **Flip a switch.** The panel runs in an iframe and can only talk to the chat page, so it posts a JSON-RPC `tools/call` with an id. The page knows which MCP server the view came from (`data-server="home"`) and sends `POST /api/apps/tools/call` to the agent. The agent calls `RemoteMcpClient.callToolForApp`, which refuses tools the server didn't list or didn't mark visible to apps, and sends a normal MCP `tools/call` to this server. The result comes back the same way, and the page posts it only to the iframe that asked, under the same id. The model is never called.
-2. **Ask in chat.** A normal model turn. The model sees `show_lights` and `set_light`, but not `get_lights`, because the habitat tool bridge skips app-only tools. The panel finds out on its next `get_lights` poll, which goes through the same path as step 1.
+2. **Ask in chat.** A normal model turn. The model sees `show_lights` and `set_light`, but not `get_lights`, because the agent tool bridge skips app-only tools. The panel finds out on its next `get_lights` poll, which goes through the same path as step 1.
 3. **Evening scene.** The panel sends `ui/message`. The page sends its text to `POST /api/chat` as your next message, so the model does the work.
 
 The call goes through the agent rather than from the browser straight to the MCP server. That keeps the MCP connection and its credentials on the server side, where the visibility check runs.

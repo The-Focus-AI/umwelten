@@ -94,12 +94,12 @@ async function smoke(model: string | undefined): Promise<Check[]> {
     }
 
     // The views belong to the conversation: kept in ConversationUIResourcesDoc and in the transcript after reopening the store.
-    const stored = (await agent.habitat.getUIResources())?.resources.length ?? 0;
+    const stored = (await agent.agent.getUIResources())?.resources.length ?? 0;
     await agent.close();
     agent = await startAgent({ port: 0, model, workDir });
     const reopened = (await agent.transcript()).filter((m) => (m.ui?.length ?? 0) > 0).length;
     check("views-kept", splits === 3 && stored === 3 && reopened === 3,
-      `${stored} view(s) in ConversationUIResourcesDoc, ${reopened} in the transcript after reopening habitat.sqlite`);
+      `${stored} view(s) in ConversationUIResourcesDoc, ${reopened} in the transcript after reopening agent.sqlite`);
   } finally {
     await agent?.close();
     await rm(workDir, { recursive: true, force: true });

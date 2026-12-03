@@ -2,10 +2,10 @@
 /**
  * Lab 07 — Forks copy nothing.
  *
- * Runs two turns on a SQLite-backed `DurableHabitat` root, forks at the first
+ * Runs two turns on a SQLite-backed `DurableAgent` root, forks at the first
  * answer, and runs a different turn on the fork. Checks that the fork sees
  * exactly the parent's entries up to the fork point, that the parent's
- * entries are unchanged record for record, and, reading `habitat.sqlite`,
+ * entries are unchanged record for record, and, reading `agent.sqlite`,
  * that the fork is one `conversations` row with a parent that stores only its
  * own new entries.
  *
@@ -90,11 +90,11 @@ type Result = [name: string, ok: boolean, detail: string];
 async function forkDrill(root: string, models: MutableModels, ref: ModelRef, verbose: boolean): Promise<Result[]> {
   const log = (s: string) => verbose && console.log(s);
   const owned = join(root, "owned-app");
-  const workDir = join(root, "habitat");
+  const workDir = join(root, "agent");
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
 
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: "fork-lab",
     workDir,
     env: "local",
@@ -107,10 +107,10 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, ver
   let rootId: number;
   let branchNew: number;
   try {
-    const main = await habitat.root();
+    const main = await agent.root();
     rootId = main.id;
     const ask = async (conv: Conversation, label: string, prompt: string) => {
-      const res = await habitat.ask(prompt, { conversation: conv });
+      const res = await agent.ask(prompt, { conversation: conv });
       log(`\n[${label}] ${prompt}\n  assistant #${res.answerEntryId ?? "?"}: ${oneLine(res.text) || "(no text)"}`);
       return res;
     };
@@ -122,7 +122,7 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, ver
     if (t1.answerEntryId === undefined) throw new Error("no first answer to fork from");
     const forkAt = Number(t1.answerEntryId);
     const parentBefore = await allEntries(main);
-    const branch = await habitat.fork(t1.answerEntryId, { from: main });
+    const branch = await agent.fork(t1.answerEntryId, { from: main });
     forkId = branch.id;
 
     const inherited = await allEntries(branch);
@@ -141,7 +141,7 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, ver
       `parent's ${parentBefore.length} entry records identical before and after; fork added ${branchNew} of its own`,
     );
   } finally {
-    await habitat.close();
+    await agent.close();
   }
 
   // 3. Look at the SQLite file: the fork is one row with a parent, and owns only its new entries.

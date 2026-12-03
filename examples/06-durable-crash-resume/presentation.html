@@ -558,7 +558,7 @@
 
   <main class="deck-viewport" id="deck">
     <!-- SLIDE 1: COVER -->
-    <section class="slide dark active" data-title="Cover: Crash Mid-Turn, Resume Cleanly" data-notes="Lab 06 tests one claim: after SIGKILL mid-turn, reopening habitat.sqlite keeps every committed entry and resume() finishes the turn without re-running a tool call that already finished. Every number on these slides comes from a real run of examples/06-durable-crash-resume/run.ts.">
+    <section class="slide dark active" data-title="Cover: Crash Mid-Turn, Resume Cleanly" data-notes="Lab 06 tests one claim: after SIGKILL mid-turn, reopening agent.sqlite keeps every committed entry and resume() finishes the turn without re-running a tool call that already finished. Every number on these slides comes from a real run of examples/06-durable-crash-resume/run.ts.">
       <div class="topbar">
         <span class="slide-kicker">Umwelten Labs · Lab 06</span>
         <span class="slide-num">01 / 07</span>
@@ -568,7 +568,7 @@
           <span class="pill red" style="margin-bottom: 14px;">Durable Agents · Crash + Resume</span>
           <h1 class="display" style="margin-top: 8px; max-width: 22ch;">Lab 06: Crash Mid-Turn, Resume Cleanly</h1>
           <p class="lead" style="margin-top: 16px;">
-            A worker process commits a <code>write</code> tool result, then hangs waiting for the model. The parent kills it with <code>SIGKILL</code>, reopens the same <code>habitat.sqlite</code>, and calls <code>resume()</code>. Does every committed entry survive, and does the <code>write</code> stay done?
+            A worker process commits a <code>write</code> tool result, then hangs waiting for the model. The parent kills it with <code>SIGKILL</code>, reopens the same <code>agent.sqlite</code>, and calls <code>resume()</code>. Does every committed entry survive, and does the <code>write</code> stay done?
           </p>
         </div>
         <div class="grid-3">
@@ -593,22 +593,22 @@
     </section>
 
     <!-- SLIDE 2: BUILDING BLOCKS -->
-    <section class="slide" data-title="Building Blocks: DurableHabitat, Worker, Inspect/Resume" data-notes="Three pieces. DurableHabitat.open with a workDir stores the Harness in habitat.sqlite. The script forks itself as a worker so it can be killed for real with SIGKILL. The parent reopens the file and uses harness.inspect() and harness.resume(). The model is a faux provider so the stall point is exact.">
+    <section class="slide" data-title="Building Blocks: DurableAgent, Worker, Inspect/Resume" data-notes="Three pieces. DurableAgent.open with a workDir stores the Harness in agent.sqlite. The script forks itself as a worker so it can be killed for real with SIGKILL. The parent reopens the file and uses harness.inspect() and harness.resume(). The model is a faux provider so the stall point is exact.">
       <div class="topbar">
         <span class="slide-kicker">Building Blocks</span>
         <span class="slide-num">02 / 07</span>
       </div>
       <div class="slide-body">
         <div>
-          <h2 class="title">Three Pieces: a SQLite Habitat, a Killable Worker, Inspect + Resume</h2>
-          <p class="lead" style="margin-top: 6px;">One file, <code>run.ts</code>. No change to pi-durable 1.6.0 or <code>@umwelten/habitat</code>.</p>
+          <h2 class="title">Three Pieces: a SQLite Agent, a Killable Worker, Inspect + Resume</h2>
+          <p class="lead" style="margin-top: 6px;">One file, <code>run.ts</code>. No change to pi-durable 1.6.0 or <code>@umwelten/agent</code>.</p>
         </div>
         <div class="grid-3">
           <div class="card accent-blue">
-            <span class="pill blue">@umwelten/habitat</span>
-            <h3 class="card-head" style="margin-top: 10px;"><code>DurableHabitat</code> on SQLite</h3>
+            <span class="pill blue">@umwelten/agent</span>
+            <h3 class="card-head" style="margin-top: 10px;"><code>DurableAgent</code> on SQLite</h3>
             <ul class="tight" style="margin-top: 8px;">
-              <li><code>workDir</code> → <code>habitat/habitat.sqlite</code>.</li>
+              <li><code>workDir</code> → <code>agent/agent.sqlite</code>.</li>
               <li><code>env: "local"</code> installs <code>CodingTools</code> (<code>write</code>).</li>
               <li><code>ownedRepoRoot</code> = <code>owned-app/</code>, where the marker goes.</li>
               <li>Every entry and task state is a committed row.</li>
@@ -629,7 +629,7 @@
             <h3 class="card-head" style="margin-top: 10px;"><code>inspect()</code> / <code>resume()</code></h3>
             <ul class="tight" style="margin-top: 8px;">
               <li>Parent waits for the worker's <code>exit</code>: one writer per file.</li>
-              <li><code>DurableHabitat.open()</code> on the same <code>workDir</code>.</li>
+              <li><code>DurableAgent.open()</code> on the same <code>workDir</code>.</li>
               <li><code>harness.inspect()</code> lists unfinished tasks.</li>
               <li><code>harness.resume()</code> + <code>waitForIdle()</code> finish the turn.</li>
             </ul>
@@ -694,13 +694,13 @@
             </div>
             <div class="card">
               <h3 class="card-head">One Writer per File</h3>
-              <p class="copy">The parent opens <code>habitat.sqlite</code> only after the worker's <code>exit</code> event.</p>
+              <p class="copy">The parent opens <code>agent.sqlite</code> only after the worker's <code>exit</code> event.</p>
             </div>
           </div>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: packages/habitat/src/durable/durable-habitat.ts · pi-durable Harness.inspect()</span>
+        <span>Ref: packages/agent/src/durable/durable-agent.ts · pi-durable Harness.inspect()</span>
         <span>03 / 07</span>
       </div>
     </section>
@@ -764,7 +764,7 @@ check("no-rerun", toolResults === 1 &amp;&amp; marker === TAMPERED, …);</pre>
           <p class="lead" style="margin-top: 6px;"><code>pnpm exec tsx examples/06-durable-crash-resume/run.ts</code>, offline faux model.</p>
         </div>
         <div class="svg-frame" style="padding: 14px 16px;">
-<pre style="font-family: var(--mono); font-size: 12px; line-height: 1.42; white-space: pre-wrap;">reopened …/habitat/habitat.sqlite; inspect(): scheduling=paused
+<pre style="font-family: var(--mono); font-size: 12px; line-height: 1.42; white-space: pre-wrap;">reopened …/agent/agent.sqlite; inspect(): scheduling=paused
   task #18 pi.generation -&gt; pending
 entries after resume (✓ pre-crash, + new):
   ✓ #7 pi.user · user: [crash] warm-up turn that fully commits
@@ -801,7 +801,7 @@ PASS no-rerun: write tool results=1, marker still holds the post-crash edit=true
         <div class="grid-2">
           <div class="card accent-red">
             <ul class="tight">
-              <li><strong>One writer per <code>habitat.sqlite</code>.</strong> Reopen only after the killed worker's <code>exit</code> event.</li>
+              <li><strong>One writer per <code>agent.sqlite</code>.</strong> Reopen only after the killed worker's <code>exit</code> event.</li>
               <li><strong><code>inspect()</code> lists only unfinished tasks.</strong> Its state type has no <code>terminal</code> kind; a finished tool is absent.</li>
               <li><strong>The worker must stay alive until killed.</strong> A <code>setInterval</code> keeps the event loop busy while the faux model hangs.</li>
             </ul>

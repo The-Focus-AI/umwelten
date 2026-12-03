@@ -2,7 +2,7 @@
 /**
  * End-to-End Multi-A2A Pi Verification Script.
  *
- * Boots two independent A2A 1.0 `DurableHabitat` servers on loopback ports
+ * Boots two independent A2A 1.0 `DurableAgent` servers on loopback ports
  * (with separate bearer tokens), writes an isolated temporary `agents.json`,
  * verifies endpoint discovery + fail-closed 401 auth, and drives both agents
  * through the real `pi` CLI using `@leocavalcante/pi-a2a/extension`.
@@ -43,7 +43,7 @@ interface RunningAgentServer {
   id: string;
   url: string;
   token: string;
-  habitat: DurableAgent;
+  agent: DurableAgent;
   server: Server;
   /** A2A JSON-RPC POSTs this agent answered with 200, to see whether a model delegated to it. */
   counter: { a2aPosts: number };
@@ -131,7 +131,7 @@ async function startA2AAgentServer(opts: {
   const workDir = join(opts.baseWorkDir, opts.id);
   await mkdir(workDir, { recursive: true });
 
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: opts.id,
     name: opts.name,
     description: opts.description,
@@ -177,12 +177,12 @@ async function startA2AAgentServer(opts: {
   const port = typeof addr === "object" && addr ? addr.port : 0;
   if (!port) {
     server.close();
-    await habitat.close();
+    await agent.close();
     throw new Error(`Failed to bind loopback port for ${opts.id}`);
   }
 
   const url = `http://127.0.0.1:${port}`;
-  const surface = habitat.createA2ASurface({
+  const surface = agent.createA2ASurface({
     endpointUrl: `${url}/a2a`,
     bearerToken: opts.token,
   });
@@ -192,7 +192,7 @@ async function startA2AAgentServer(opts: {
     id: opts.id,
     url,
     token: opts.token,
-    habitat,
+    agent,
     server,
     counter,
     async close() {
@@ -200,7 +200,7 @@ async function startA2AAgentServer(opts: {
       await new Promise<void>((resolveClose) => {
         server.close(() => resolveClose());
       });
-      await habitat.close();
+      await agent.close();
     },
   };
 }
@@ -321,7 +321,7 @@ async function runPiA2aCommand(
 function printUsage(): void {
   console.log(`Usage: pnpm run demo:multi-a2a [-- [options]]
 
-Starts two isolated A2A 1.0 DurableHabitat servers (researcher + reviewer),
+Starts two isolated A2A 1.0 DurableAgent servers (researcher + reviewer),
 verifies endpoint discovery + 401 auth fail-closed checks, and drives both
 agents from the Pi CLI using @leocavalcante/pi-a2a.
 
@@ -398,7 +398,7 @@ async function main(): Promise<void> {
       liveTarget,
     });
 
-    console.log(`\n1. Started two isolated A2A 1.0 DurableHabitat servers:`);
+    console.log(`\n1. Started two isolated A2A 1.0 DurableAgent servers:`);
     console.log(`   - researcher -> ${researcherServer.url}`);
     console.log(`   - reviewer   -> ${reviewerServer.url}`);
 
@@ -508,7 +508,7 @@ async function main(): Promise<void> {
 
     console.log("\n4. Driving both A2A agents via real `pi` CLI:");
 
-    // A live habitat turn under load can exceed 60 s; match the coordinator turn.
+    // A live agent turn under load can exceed 60 s; match the coordinator turn.
     const sendTimeoutMs = values.live ? 120_000 : 60_000;
     const listReply = await runPiA2aCommand("/a2a list", childEnv, extPath, sendTimeoutMs);
     assert.equal(listReply.ok, true, "Expected /a2a list ok=true");
@@ -579,7 +579,7 @@ async function main(): Promise<void> {
 
     if (values.live) {
       console.log("\n5. Running LLM-orchestrated multi-agent turn via Pi model tools:");
-      // The coordinating pi uses the same --model as the habitats. pi has no
+      // The coordinating pi uses the same --model as the agents. pi has no
       // built-in Mycel provider, so an isolated agent dir defines it; nothing
       // touches ~/.pi/agent.
       const spec = parseModelSpecString(values.model);

@@ -22,7 +22,6 @@
     "bench:ui": "tsx scripts/bench-ui-server.ts",
     "bench:models": "tsx scripts/bench-models.ts",
     "demo:multi-a2a": "tsx examples/11-a2a-coordinator/e2e.ts",
-    "demo:client-env": "tsx examples/_client-env/run.ts",
     "demo:mcp-skills": "tsx examples/_chat/e2e.ts",
     "demo:focus-skills": "tsx examples/_chat/focus-skills-e2e.ts",
     "demo:mcp-skills:conformance": "bash examples/_chat/conformance.sh",

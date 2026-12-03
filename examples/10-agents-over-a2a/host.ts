@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * One `HabitatHost` serves many SQLite-backed `DurableHabitat`s as A2A 1.0
- * agents on a single Node HTTP server, opening each `habitat.sqlite` only when
+ * One `AgentHost` serves many SQLite-backed `DurableAgent`s as A2A 1.0
+ * agents on a single Node HTTP server, opening each `agent.sqlite` only when
  * a request for it arrives.
  *
- * Run: pnpm exec tsx examples/10-habitats-over-a2a/host.ts [--smoke]
+ * Run: pnpm exec tsx examples/10-agents-over-a2a/host.ts [--smoke]
  *
  * Every check prints PASS or FAIL; the process exits 1 if any check fails.
  */
@@ -23,16 +23,16 @@ function check(name: string, ok: boolean, detail: string): void {
 }
 
 const root = await mkdtemp(join(tmpdir(), "umwelten-lab10-"));
-const dataDir = join(root, "habitats");
-const faux = fauxProvider({ provider: "faux", models: [{ id: "habitat-v1" }] });
+const dataDir = join(root, "agents");
+const faux = fauxProvider({ provider: "faux", models: [{ id: "agent-v1" }] });
 faux.setResponses(
-  Array.from({ length: 8 }, (_, i) => fauxAssistantMessage(`Answer ${i + 1} from a SQLite-backed habitat.`)),
+  Array.from({ length: 8 }, (_, i) => fauxAssistantMessage(`Answer ${i + 1} from a SQLite-backed agent.`)),
 );
 
 let opens = 0;
 const host = new AgentHost({
   dataDir,
-  defaultModel: { provider: "faux", modelId: "habitat-v1" },
+  defaultModel: { provider: "faux", modelId: "agent-v1" },
   modelsFactory: () => {
     opens++;
     const m = createModels();
@@ -42,7 +42,7 @@ const host = new AgentHost({
 });
 
 // No publicOrigin: the card advertises the address the request came in on.
-const handler = host.createHttpHandler((id) => ({ name: `Habitat ${id}` }));
+const handler = host.createHttpHandler((id) => ({ name: `Agent ${id}` }));
 const server = createServer((req, res) => void handler(req, res));
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;

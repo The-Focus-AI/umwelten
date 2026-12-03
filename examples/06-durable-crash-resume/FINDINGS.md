@@ -6,7 +6,7 @@ After `SIGKILL` mid-generation, every committed entry survived. On reopen, `insp
 
 ## Gotchas
 
-- **One writer per `habitat.sqlite`.** The parent opens the file only after the worker's `exit` event.
+- **One writer per `agent.sqlite`.** The parent opens the file only after the worker's `exit` event.
 - **`inspect()` lists only unfinished tasks.** Its state type has no `terminal` kind. A finished tool shows up as absent, not as `terminal`.
 - **The worker must stay alive until killed.** A `setInterval` keeps the event loop busy while the faux model hangs.
 - **Live resume needs `configure({ model })`.** The worker stored the faux model on the conversation. To have the live model finish the turn, the parent sets the live model on root before `resume()`.
@@ -20,7 +20,7 @@ After `SIGKILL` mid-generation, every committed entry survived. On reopen, `insp
 
 ## Changes from the torture box
 
-- The crash drill now stands alone and has its own SQLite file under `habitat/`. There is no Mounted repo, REPL, or other drill.
+- The crash drill now stands alone and has its own SQLite file under `agent/`. There is no Mounted repo, REPL, or other drill.
 - New `no-rerun` evidence: the parent edits the marker after the crash and checks the edit survives. The old drill only checked the marker existed.
 - With `--live`, the resumed generation now uses the live model. The old drill always resumed on faux.
 
