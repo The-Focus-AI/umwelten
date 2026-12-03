@@ -9,9 +9,11 @@ Shared domain vocabulary for Umwelten on Pi and Pi Durable.
 - **Conversation Beat**: A deterministic turn boundary (`user` prompt → tool calls → `assistant` answer) extracted without an LLM call.
 - **Promotion (`PromotionRouter`)**: Routing distilled session insights into durable repository files: declarative truths → `FACTS.md`, imperative guidance → `AGENTS.md` (`<!-- umwelten:reflections:start/end -->`), and dated notes → `.umwelten/reflections/`.
 
-## Durable Habitats (`@umwelten/habitat`)
+## Durable Habitats & Self-Contained Runtime (`@umwelten/habitat`, `@umwelten/substrate`)
 
 - **DurableHabitat**: A stateful agent backed by `@earendil-works/pi-durable`'s transactional `Harness` over generic `Storage` (`openNodeSqliteStorage`, `MemoryStorage`, or Postgres) and optional `ExecutionEnv` (`undefined` for zero-container API Habitats, `NodeExecutionEnv` or `pi-env` for coding Habitats).
+- **Self-Contained Habitat Runtime (`serveHabitat`)**: Loads a repository's `habitat.json`, attaches the git workspace and SQLite stores (`store/habitat.sqlite` + `data/agent.sqlite`), optionally wraps shell execution in `bwrap` with zero-key proxy env vars (`habitats-auth-proxy`), and serves one canonical HTTP surface (`/health`, `/readyz`, `/a2a`, `/ask`, `/api/*`, `/shell/*` via `@umwelten/substrate/serve`).
+- **Umwelten Shell (`@umwelten/substrate`)**: Zero-build plain-ESM component/service runtime and standard reusable panels (`chat`, `beats`, `connections`, `workspace`, `traces`, `fleet-connections`) shared across self-contained Habitats, `habitats-gaia`, and `habitats-mycel`.
 - **HabitatHost**: A single Node process multiplexing many `DurableHabitat` SQLite stores on demand (`/habitats/:id/a2a`), evicting idle Harnesses from RAM while keeping scheduled wake timers armed.
 - **Owned vs. Mounted Repository**: Each coding Habitat has at most one **Owned** read/write repository and zero or more **Mounted** read-only repositories, enforced by `createRepoScopeExtension` (`ToolTask` `beforeTool` hook).
 - **MCP Skill**: A `SKILL.md` instruction package served by an MCP server through the Skills extension (`io.modelcontextprotocol/skills`), with a complete file manifest of `{uri, digest, size}`. Identified by `(serverLabel, uri)`; `name` is only a label. Content is untrusted third-party text, loaded lazily and only after **Skill Approval**.
@@ -27,8 +29,8 @@ Shared domain vocabulary for Umwelten on Pi and Pi Durable.
 - **PairwiseRanker**: Head-to-head Swiss or round-robin LLM judge comparisons producing rating-conserving Elo standings.
 - **Judgment (`Jev`)**: Bounded probability estimation (`binary`, `choice`, `ordinal`) evaluated on calibration and proper scoring rules (Brier score, Ranked Probability Score, reliability bins, selective risk).
 
-## The Exchange (`@umwelten/mycel`, `@umwelten/supplier`)
+## Extracted Operational Services (Outside `umwelten`)
 
-- **Mycel (the Exchange)**: Buys inference wholesale from Vendors and GPU **Suppliers** and resells it retail to **Applications** on behalf of **Clients** and **End Users**.
-- **Offer / Guarantee / Capability**: What a Supplier serves. Dispatch hard-filters on required **Guarantees** (e.g. `on-premise`, `no-training`) and probed **Capabilities** (`chat`, `streaming`, `tool-calling`) before ranking by price and **Headroom**.
-- **Micro-dollar**: Exact integer currency unit (`$1.00 = 1_000_000` micro-dollars) used for every **Cost**, **Charge**, and **Balance**.
+- **Mycel & GPU Suppliers (`habitats-mycel`)**: The Mycel Token Exchange (`mycel`), wire-level LLM trace ledger, and outbound WebSocket GPU **Suppliers** (`supplier`) moved to `The-Focus-AI/habitats-mycel`. `@umwelten/pi` connects to Mycel exclusively over OpenAI-compatible HTTP (`X-Mycel-End-User`, integer **Micro-dollar** `$1.00 = 1_000_000` billing on the Exchange side).
+- **Zero-Key Auth Proxy (`habitats-auth-proxy`)**: MITM HTTPS egress credential injection and audit logging moved to `The-Focus-AI/habitats-auth-proxy`.
+- **Gaia Fleet Manager (`habitats-gaia`)**: Multi-host Habitat fleet hub and node connectors moved to `The-Focus-AI/habitats-gaia`.

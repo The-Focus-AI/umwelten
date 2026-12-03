@@ -1,11 +1,17 @@
+import { cp, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "tsup";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const substrateDir = join(here, "..", "substrate");
 
 /**
  * Build the one published package.
  *
- * The workspace is ten packages because that is a useful way to *write* this
- * code — the dependency DAG is enforced, and `@umwelten/supplier` deliberately
- * cannot reach `@umwelten/mycel`, so a Postgres driver never lands on a GPU box.
+ * The workspace splits the codebase into focused packages so the dependency DAG
+ * stays clean (`@umwelten/substrate` has zero internal dependencies,
+ * `@umwelten/sessions` and `@umwelten/protocols` are independent roots).
  * None of that has to be true on npm. `umwelten` has shipped as a single
  * self-contained package for nineteen versions, and this keeps it that way:
  * the split stays an implementation detail we can rearrange without a release.
@@ -22,6 +28,8 @@ export default defineConfig({
     index: "src/index.ts",
     "cli/entry": "../cli/src/entry.ts",
     "mcp-serve": "src/mcp-serve.ts",
+    substrate: "src/substrate.ts",
+    "substrate-serve": "src/substrate-serve.ts",
   },
   outDir: "dist",
   format: ["esm"],
@@ -36,4 +44,17 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
   shims: false,
+  async onSuccess() {
+    // Copy @umwelten/substrate static shell assets + TS sources into dist/substrate/
+    // so the bundled package serves /shell/* standalone without workspace paths.
+    const targetRoot = join(here, "dist", "substrate");
+    await mkdir(targetRoot, { recursive: true });
+    await cp(join(substrateDir, "shell"), join(targetRoot, "shell"), {
+      recursive: true,
+    });
+    await cp(join(substrateDir, "src"), join(targetRoot, "src"), {
+      recursive: true,
+      filter: (src) => !src.endsWith(".test.ts"),
+    });
+  },
 });

@@ -34,7 +34,12 @@ const pkgDir = fileURLToPath(new URL("..", import.meta.url));
 const packagesDir = join(pkgDir, "..");
 const work = join(pkgDir, ".dts-build");
 const typesDir = join(work, "types");
-const entries = { index: "src/index.ts", "mcp-serve": "src/mcp-serve.ts" };
+const entries = {
+  index: "src/index.ts",
+  "mcp-serve": "src/mcp-serve.ts",
+  substrate: "src/substrate.ts",
+  "substrate-serve": "src/substrate-serve.ts",
+};
 
 // ── 1. Declarations for the entries and the workspace sources they reach ──
 /** `@umwelten/<pkg><subpath>` → its source file, from each package's `exports`. */

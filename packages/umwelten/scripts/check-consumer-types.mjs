@@ -30,16 +30,23 @@ const typesNodeVersion = require("@types/node/package.json").version;
 const CONSUMER = `\
 import { createMcpServer, NeonStore } from "umwelten/mcp-serve";
 import type { McpServeConfig, McpServeStore, UpstreamOAuthProvider } from "umwelten/mcp-serve";
+import { createContext, serviceKey } from "umwelten/substrate";
+import { createShellHandler } from "umwelten/substrate/serve";
 import { loadSkills, RemoteMcpClient } from "umwelten";
 import {
+  buildBwrapArgs,
   buildHabitatUIResource,
   ConversationUIResourcesDoc,
+  createBeatLens,
   DurableHabitat,
   extractUIResources,
+  loadHabitatManifest,
   parseModelSpecString,
+  serveHabitat,
   tool,
   withUIResources,
   type HabitatUIResource,
+  type ServeHabitatOptions,
 } from "umwelten";
 import { z } from "zod";
 
@@ -75,6 +82,13 @@ const habitat: DurableHabitat = await DurableHabitat.open({ id: "lab", tools: { 
 const surface = habitat.createA2ASurface({ endpointUrl: "http://127.0.0.1:1/a2a", uiResources: true });
 const views = await habitat.getUIResources();
 const viewUris: string[] = extractUIResources(withUIResources({}, [view])).map((r) => r.uri);
+const shellCtx = createContext();
+const shellHandler = createShellHandler({ builtInComponents: ["chat", "beats"] });
+const bwrapArgs: string[] = buildBwrapArgs({ workspaceDir: "/tmp/ws" });
+const beatLens = createBeatLens(habitat);
+const manifestLoader = loadHabitatManifest;
+const serveOpts: ServeHabitatOptions = { habitat, port: 0 };
+const servedPromise = serveHabitat(serveOpts);
 
 // Each line below must fail to typecheck; under \`any\` they would not.
 // @ts-expect-error McpServeConfig.name is a string
@@ -96,7 +110,7 @@ buildHabitatUIResource({ html: "<p>hi</p>" });
 // @ts-expect-error parseModelSpecString returns a ModelSpec, whose provider is a string
 const badProvider: number = spec.provider;
 
-export { badConfig, badStore, badUpstream, badNames, badProvider, names, surface, views, viewUris, ConversationUIResourcesDoc };
+export { badConfig, badStore, badUpstream, badNames, badProvider, names, surface, views, viewUris, ConversationUIResourcesDoc, shellCtx, shellHandler, bwrapArgs, beatLens, manifestLoader, servedPromise, serviceKey };
 `;
 
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });

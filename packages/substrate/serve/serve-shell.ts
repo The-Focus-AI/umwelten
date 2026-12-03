@@ -15,6 +15,7 @@
  * importing one — each host brings its own (esbuild, today).
  */
 
+import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,12 +43,29 @@ export interface ShellManifestEntry {
 /** TypeScript source in, browser ESM out. Hosts inject esbuild here. */
 export type TranspileFn = (source: string) => Promise<string>;
 
+/** Reference to a built-in shell component under `shell/components/<id>.js`. */
+export type BuiltInComponentRef =
+  | string
+  | {
+      id: string;
+      config?: unknown;
+      disabled?: boolean;
+      provides?: boolean;
+    };
+
 export interface ShellServeOptions {
   /** Manifest entries. Default: none — the host names its surface. */
   entries?: ShellManifestEntry[];
+  /**
+   * Allowlist of built-in component ids from `@umwelten/substrate/shell/components/*.js`
+   * (e.g. `["chat", "beats", "connections", "workspace", "traces"]`, or objects
+   * carrying `config` like `{ id: "fleet-connections", config: { endpoint: "/api/fleet" } }`).
+   * Included in `manifest.json` and served under `./components/<id>.js`.
+   */
+  builtInComponents?: BuiltInComponentRef[];
   /** Root of the @umwelten/substrate package. Default: this package. */
   substrateRoot?: string;
-  /** Directory of this host's built-in component modules (plain ESM). */
+  /** Directory of this host's own/custom component modules served under `./components/*.js`. */
   componentsDir?: string;
   /**
    * Directory of host-authored components (a habitat's
@@ -98,8 +116,37 @@ const SAFE_MODULE = /^[a-zA-Z0-9_-]+\.js$/;
 const SAFE_FONT = /^[a-zA-Z0-9_.-]+\.(woff2|txt)$/;
 
 function ownPackageRoot(): string {
-  // serve/ sits directly under the package root.
-  return resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const here = dirname(fileURLToPath(import.meta.url));
+  // Standalone bundled dist (e.g. `umwelten` dist/index.js -> dist/substrate/)
+  if (existsSync(join(here, "substrate", "shell"))) {
+    return join(here, "substrate");
+  }
+  if (existsSync(join(here, "..", "substrate", "shell"))) {
+    return resolve(here, "..", "substrate");
+  }
+  // Workspace layout: serve/ sits directly under packages/substrate.
+  return resolve(here, "..");
+}
+
+function normalizeBuiltInRef(ref: BuiltInComponentRef): {
+  id: string;
+  config?: unknown;
+  disabled?: boolean;
+  provides?: boolean;
+} {
+  const raw = typeof ref === "string" ? ref : ref.id;
+  const id = raw.replace(/\.js$/, "");
+  if (!SAFE_MODULE.test(`${id}.js`)) {
+    throw new Error(`Invalid built-in component id: ${JSON.stringify(raw)}`);
+  }
+  return typeof ref === "string"
+    ? { id }
+    : {
+        id,
+        ...(ref.config !== undefined ? { config: ref.config } : {}),
+        ...(ref.disabled !== undefined ? { disabled: ref.disabled } : {}),
+        ...(ref.provides !== undefined ? { provides: ref.provides } : {}),
+      };
 }
 
 /** Scan the host-authored components dir into manifest entries. */
@@ -138,6 +185,19 @@ export async function listShellComponents(
   options?: ShellServeOptions,
 ): Promise<ShellManifestEntry[]> {
   const entries = [...(options?.entries ?? [])];
+  const seenIds = new Set(entries.map((e) => e.id));
+  for (const ref of options?.builtInComponents ?? []) {
+    const norm = normalizeBuiltInRef(ref);
+    if (seenIds.has(norm.id)) continue;
+    seenIds.add(norm.id);
+    entries.push({
+      id: norm.id,
+      url: `./components/${norm.id}.js`,
+      ...(norm.config !== undefined ? { config: norm.config } : {}),
+      ...(norm.disabled !== undefined ? { disabled: norm.disabled } : {}),
+      ...(norm.provides !== undefined ? { provides: norm.provides } : {}),
+    });
+  }
   const extra = options?.extraEntries;
   if (typeof extra === "function") entries.push(...(await extra()));
   else if (extra) entries.push(...extra);
@@ -409,12 +469,43 @@ export async function resolveShellRequest(
     }
     if (rel.startsWith("components/")) {
       const name = rel.slice("components/".length);
-      if (!SAFE_MODULE.test(name) || !options?.componentsDir) return notFound;
-      return {
-        status: 200,
-        contentType: JS,
-        body: await readFile(join(options.componentsDir, name)),
-      };
+      if (!SAFE_MODULE.test(name)) return notFound;
+      if (options?.componentsDir) {
+        const hostPath = join(options.componentsDir, name);
+        if (existsSync(hostPath)) {
+          return {
+            status: 200,
+            contentType: JS,
+            body: await readFile(hostPath),
+          };
+        }
+      }
+      const baseId = name.replace(/\.js$/, "");
+      const allowedBuiltIns = options?.builtInComponents
+        ? new Set(
+            options.builtInComponents.map((ref) => normalizeBuiltInRef(ref).id),
+          )
+        : undefined;
+      const referencedInEntries = [
+        ...(options?.entries ?? []),
+        ...(Array.isArray(options?.extraEntries) ? options.extraEntries : []),
+      ].some(
+        (e) => e.url === `./components/${name}` || e.url === `components/${name}`,
+      );
+      const canServeBuiltIn = allowedBuiltIns
+        ? allowedBuiltIns.has(baseId) || referencedInEntries
+        : referencedInEntries || !options?.componentsDir;
+      if (canServeBuiltIn) {
+        const builtInPath = join(shellDir, "components", name);
+        if (existsSync(builtInPath)) {
+          return {
+            status: 200,
+            contentType: JS,
+            body: await readFile(builtInPath),
+          };
+        }
+      }
+      return notFound;
     }
     if (rel.startsWith("custom/")) {
       const name = rel.slice("custom/".length);

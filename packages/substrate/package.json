@@ -31,6 +31,7 @@
   "scripts": {
     "test": "vitest --reporter=verbose",
     "test:run": "vitest run --reporter=verbose",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "example": "tsx examples/basic.ts"
   },
   "devDependencies": {

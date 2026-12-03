@@ -1,6 +1,8 @@
 # Umwelten — Modular Specifications & Verification Index
 
-Multi-model evaluation suites, cross-harness **Explorations** and knowledge promotion, host-agnostic **Durable Habitats**, composable **Substrate** interfaces, and the **Mycel** token Exchange — built strictly on top of `@earendil-works/pi-*` and `@earendil-works/pi-durable`.
+Multi-model evaluation suites, cross-harness **Explorations** and knowledge promotion, host-agnostic **Durable Habitats** & self-contained **`serveHabitat` runtime**, and the composable **Umwelten Shell** (`@umwelten/substrate`) — built strictly on top of `@earendil-works/pi-*` and `@earendil-works/pi-durable`.
+
+The operational services have moved to dedicated repositories: Mycel Exchange + GPU Suppliers → `The-Focus-AI/habitats-mycel`, zero-key MITM egress proxy → `The-Focus-AI/habitats-auth-proxy`, and Gaia fleet manager → `The-Focus-AI/habitats-gaia`.
 
 Historical VitePress documentation and numbered ADRs (`0001–0036`) are preserved in [`../docs-archive/`](../docs-archive/).
 
@@ -11,8 +13,9 @@ Historical VitePress documentation and numbered ADRs (`0001–0036`) are preserv
 | Surface / Setting | Default | Contract |
 | :--- | :--- | :--- |
 | **Node.js / Package Manager** | `Node.js >= 22.19` (`24 LTS` in CI), `pnpm@11.0.8` | Required for `@earendil-works/pi-*` (`node:sqlite`) and `--experimental-strip-types` |
-| **Mycel (the Exchange)** | Port `7438` (`MYCEL_URL`) | `POST /v1/chat/completions`, `GET /v1/models`, `WSS /suppliers/connect` |
-| **Supplier Managed Runtime** | Port `7439` | `llama-swap` supervised local GGUF serving |
+| **Self-Contained Habitat (`umwelten habitat up`)** | Port `7460` (configurable) | `serveHabitat()` HTTP/A2A/Host-API + `/shell/*` (`@umwelten/habitat`, `@umwelten/substrate`) |
+| **Mycel Exchange (external: `habitats-mycel`)** | Port `7438` (`MYCEL_URL`) | `POST /v1/chat/completions`, `GET /v1/models`, `GET /api/traces` |
+| **Auth Proxy (external: `habitats-auth-proxy`)** | Port `7453` / `7454` | Zero-key MITM egress proxy + JSONL audit log (`AUTH_PROXY_AUDIT_FILE`) |
 | **Project Working Data** | `.umwelten/` | `explorations/`, `reflections/`, `artifacts/` |
 
 ---
@@ -38,8 +41,8 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 - [`orchestration/explorations-and-reflection`](./specs/orchestration/explorations-and-reflection.md) — Cross-harness `SourceSession` adapters (Pi JSONL v3, `pi-durable` SQLite, Claude Code, Cursor), ripgrep `searchSessions`, `Exploration` projection, deterministic beats, and knowledge promotion (`@umwelten/sessions`).
 - [`orchestration/evaluation-and-ranking`](./specs/orchestration/evaluation-and-ranking.md) — `EvalSuite` (`VerifyTask`, `JudgeTask`), `PairwiseRanker` Elo tournaments, calibrated `Jev` probability judgments, caching, and multi-dimension scorecards (`@umwelten/evaluation`).
 
-### Exchange Layer
-- [`exchange/mycel-and-suppliers`](./specs/exchange/mycel-and-suppliers.md) — Closed-membership Mycel Exchange, integer micro-dollar boundary metering, Guarantee/Capability hard-filtered dispatch, and outbound WebSocket GPU Supplier dial-in (`@umwelten/mycel`, `@umwelten/supplier`).
+### Exchange Layer (Extracted to `The-Focus-AI/habitats-mycel`)
+- [`exchange/mycel-and-suppliers`](./specs/exchange/mycel-and-suppliers.md) — Historical spec for the Mycel Exchange and dial-in GPU Supplier agent (extracted from `umwelten` into `The-Focus-AI/habitats-mycel`; `@umwelten/pi` retains the HTTP Mycel client).
 
 ### Interfaces Layer
 - [`interfaces/protocols-and-extensions`](./specs/interfaces/protocols-and-extensions.md) — A2A v1.0 (`@leocavalcante/pi-a2a`), MCP client/server on the official SDK 2.x (protocol `2026-07-28`) preserving `ui://` resources, the MCP Skills extension (server catalog, host approval/verification, pi-durable `skill_load`), A2A↔MCP skill mapping, `mcp-serve` OAuth 2.1 server, published `umwelten` CLI bundle, and installable `@umwelten/pi` extensions (`@umwelten/protocols`, `@umwelten/pi`, `@umwelten/cli`, `umwelten`).

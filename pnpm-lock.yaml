@@ -47,9 +47,6 @@ importers:
       '@umwelten/habitat':
         specifier: workspace:*
         version: link:packages/habitat
-      '@umwelten/mycel':
-        specifier: workspace:*
-        version: link:packages/mycel
       '@umwelten/pi':
         specifier: workspace:*
         version: link:packages/pi
@@ -62,9 +59,6 @@ importers:
       '@umwelten/substrate':
         specifier: workspace:*
         version: link:packages/substrate
-      '@umwelten/supplier':
-        specifier: workspace:*
-        version: link:packages/supplier
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
@@ -129,18 +123,15 @@ importers:
 
   packages/cli:
     dependencies:
-      '@umwelten/mycel':
+      '@umwelten/habitat':
         specifier: workspace:*
-        version: link:../mycel
+        version: link:../habitat
       '@umwelten/pi':
         specifier: workspace:*
         version: link:../pi
       '@umwelten/sessions':
         specifier: workspace:*
         version: link:../sessions
-      '@umwelten/supplier':
-        specifier: workspace:*
-        version: link:../supplier
       commander:
         specifier: ^15.1.0
         version: 15.1.0
@@ -230,6 +221,12 @@ importers:
       '@umwelten/protocols':
         specifier: workspace:*
         version: link:../protocols
+      '@umwelten/substrate':
+        specifier: workspace:*
+        version: link:../substrate
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -237,46 +234,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(vite@8.1.5(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0))
-
-  packages/mycel:
-    dependencies:
-      '@neondatabase/serverless':
-        specifier: ^1.2.1
-        version: 1.2.2
-      '@umwelten/substrate':
-        specifier: workspace:*
-        version: link:../substrate
-      commander:
-        specifier: ^15.1.0
-        version: 15.1.0
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
-      jose:
-        specifier: ^6.2.18
-        version: 6.2.18
-      ws:
-        specifier: ^8.23.0
-        version: 8.23.1
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
-      playwright-core:
-        specifier: ^1.65.1
-        version: 1.65.1
-      tsup:
-        specifier: ^9.0.0
-        version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.0)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -407,34 +364,6 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(vite@8.1.5(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0))
 
-  packages/supplier:
-    dependencies:
-      '@umwelten/pi':
-        specifier: workspace:*
-        version: link:../pi
-      commander:
-        specifier: ^15.1.0
-        version: 15.1.0
-      ws:
-        specifier: ^8.23.0
-        version: 8.23.1
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(vite@8.1.5(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0))
-
   packages/umwelten:
     dependencies:
       '@a2a-js/sdk':
@@ -522,9 +451,6 @@ importers:
       '@umwelten/habitat':
         specifier: workspace:*
         version: link:../habitat
-      '@umwelten/mycel':
-        specifier: workspace:*
-        version: link:../mycel
       '@umwelten/pi':
         specifier: workspace:*
         version: link:../pi
@@ -537,9 +463,6 @@ importers:
       '@umwelten/substrate':
         specifier: workspace:*
         version: link:../substrate
-      '@umwelten/supplier':
-        specifier: workspace:*
-        version: link:../supplier
       rollup:
         specifier: ^4.68.8
         version: 4.68.8
@@ -1703,9 +1626,6 @@ packages:
   '@types/retry@0.12.0':
     resolution: {integrity: sha512-wWKOClTTiizcZhXnPY4wikVAwmdYHp8q6DmC+EJUzAMsycb7HB32Kh9RN4+0gExjmPmZSAQjgURXIGATPegAvA==}
 
-  '@types/ws@8.18.2':
-    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
-
   '@typescript-eslint/eslint-plugin@8.74.0':
     resolution: {integrity: sha512-z3KXk1+Vm+d82ZRplOoC89ho4Rf1da5ju6sx8//92GnN532U62DGPjECXkkVqtYzIv0zoJlpO39SX2Z9tk6LVw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
@@ -2639,11 +2559,6 @@ packages:
 
   pkg-types@1.3.1:
     resolution: {integrity: sha512-/Jm5M4RvtBFVkKWRu2BLUTNP8/M2a+UwuAX+ae4770q1qVGtfjG+WTCupoZixokjmHiry8uI+dlY8KXYV5HVVQ==}
-
-  playwright-core@1.65.1:
-    resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
-    engines: {node: '>=20'}
-    hasBin: true
 
   postcss-load-config@6.0.1:
     resolution: {integrity: sha512-oPtTM4oerL+UXmx+93ytZVN82RrlY/wPUV8IeDxFrzIjXOLF1pN+EmKPLbubvKHT2HC20xXsCAH2Z+CKV6Oz/g==}
@@ -4186,10 +4101,6 @@ snapshots:
 
   '@types/retry@0.12.0': {}
 
-  '@types/ws@8.18.2':
-    dependencies:
-      '@types/node': 26.1.2
-
   '@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3))(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.2
@@ -5137,8 +5048,6 @@ snapshots:
       confbox: 0.1.8
       mlly: 1.8.2
       pathe: 2.0.3
-
-  playwright-core@1.65.1: {}
 
   postcss-load-config@6.0.1(jiti@2.7.0)(postcss@8.5.33)(tsx@4.23.1)(yaml@2.9.0):
     dependencies:
