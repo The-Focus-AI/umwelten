@@ -32,13 +32,14 @@ MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/24-agent-distils-spec
 ```
 
 - [`fixture/inputs/`](./fixture/inputs/) is what the agent gets to read: `session.jsonl`, a short prototype session for a link shortener, and `change.diff`, the `server.mjs` it produced. The code establishes three behaviors; the person decides two things (no dedupe, 302 not 301); the agent makes one choice of its own (an in-memory store).
-- [`expected.json`](./expected.json) is the answer key: keyword groups per behavior and decision. It never enters the agent's checkout.
+- [`fixture/expected.json`](./fixture/expected.json) is the answer key: keyword groups per behavior and decision. [`fixture/known-good/`](./fixture/known-good/) is what the offline agent writes. Neither enters the agent's checkout.
+- `--fixture <dir>` runs the lab on another session with the same layout (`inputs/`, `expected.json`, `known-good/`). The [skill bench](../_skill-bench/)'s attribution-trap case uses it.
 - `run.ts` copies the inputs and `.agents/skills/spec-distill/` into a temp repo, bootstraps `docs/` with `check-specs.ts init`, and runs umwelten's own pi-durable coding agent (`InteractiveCodingSession` from `@umwelten/evaluation`) told to follow the skill. Then it scores `docs/specs/` (through `check-specs.ts effective --json`) and `docs/decisions.jsonl` against the answer key.
 - Offline, a scripted faux agent reads the skill and inputs and writes a known-good result, so the smoke checks the bootstrap, the validator and the scorer, not a model. `--live` hands the same task to a Mycel model.
 
 ## Break it
 
-Credit the agent's choice to the person: in `run.ts`, change D-3's `author: { role: "coding_agent", harness: "umwelten" }` to `author: { role: "person" }`. The smoke exits 1:
+Credit the agent's choice to the person: in `fixture/known-good/docs/decisions.jsonl`, change D-3's `"author":{"role":"coding_agent","harness":"umwelten"}` to `"author":{"role":"person"}`. The smoke exits 1:
 
 ```text
   FAIL  agent-choice-not-credited-to-person: credited to person: in-memory-store→D-3

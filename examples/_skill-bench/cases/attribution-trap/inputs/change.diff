@@ -1,0 +1,44 @@
+diff --git a/server.mjs b/server.mjs
+new file mode 100644
+--- /dev/null
++++ b/server.mjs
+@@ -0,0 +1,39 @@
++import { createServer } from "node:http";
++import { randomUUID } from "node:crypto";
++import { DatabaseSync } from "node:sqlite";
++
++const db = new DatabaseSync(process.env.FEEDBACK_DB ?? "feedback.db");
++db.exec("CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, message TEXT NOT NULL, email TEXT, created_at TEXT NOT NULL)");
++const insert = db.prepare("INSERT INTO feedback (id, message, email, created_at) VALUES (?, ?, ?, ?)");
++const list = db.prepare("SELECT id, message, email, created_at FROM feedback ORDER BY created_at DESC");
++
++const MAX_MESSAGE = 2000;
++const RATE_LIMIT = 30;
++const posts = new Map(); // ip -> timestamps of POSTs in the last minute
++
++function send(res, status, body) {
++  res.writeHead(status, { "content-type": "application/json" });
++  res.end(JSON.stringify(body));
++}
++
++createServer(async (req, res) => {
++  const url = new URL(req.url ?? "/", "http://localhost");
++  if (url.pathname !== "/feedback") return send(res, 404, { error: "not found" });
++  if (req.method === "GET") return send(res, 200, list.all());
++  if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
++
++  const ip = req.socket.remoteAddress ?? "unknown";
++  const now = Date.now();
++  const recent = (posts.get(ip) ?? []).filter((t) => now - t < 60_000);
++  if (recent.length >= RATE_LIMIT) return send(res, 429, { error: "too many requests" });
++  posts.set(ip, [...recent, now]);
++
++  let body = "";
++  for await (const chunk of req) body += chunk;
++  const { message, email } = JSON.parse(body || "{}");
++  if (typeof message !== "string" || message.trim() === "") return send(res, 400, { error: "message is required" });
++  if (message.length > MAX_MESSAGE) return send(res, 400, { error: `message is over ${MAX_MESSAGE} characters` });
++  const id = randomUUID();
++  insert.run(id, message, typeof email === "string" && email ? email : null, new Date().toISOString());
++  send(res, 201, { id });
++}).listen(Number(process.env.PORT ?? 7803));
