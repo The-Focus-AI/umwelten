@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileExists } from "../config.js";
 import { normalizeAgents } from "./plan.js";
 import { provisionedMarkerPath, staleMarkerPath } from "./stale.js";
-import type { HabitatConfig } from "../types.js";
+import type { AgentConfig } from "../types.js";
 import type { AgentVolumeState, VolumeState } from "./types.js";
 
 export interface VolumeProbe {
@@ -21,7 +21,7 @@ const realProbe: VolumeProbe = { exists: fileExists };
 
 export interface ReadVolumeStateInput {
   workDir: string;
-  config: HabitatConfig;
+  config: AgentConfig;
   probe?: VolumeProbe;
 }
 

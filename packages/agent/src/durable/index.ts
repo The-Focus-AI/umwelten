@@ -1,9 +1,9 @@
 export {
-  DurableHabitat,
-  HabitatHost,
-  type DurableHabitatOptions,
-  type HabitatHostOptions,
-} from "./durable-habitat.js";
+  DurableAgent,
+  AgentHost,
+  type DurableAgentOptions,
+  type AgentHostOptions,
+} from "./durable-agent.js";
 
 export {
   bridgeMcpClientToExtension,
@@ -16,8 +16,8 @@ export {
   createRepoScopeExtension,
   createTurnFanoutExtension,
   createUiResourcesExtension,
-  HabitatCronTask,
-  HabitatSchedulesDoc,
+  AgentCronTask,
+  AgentSchedulesDoc,
   type AnnotationRecord,
   type DurableScheduleSpec,
   type RepoScopeExtensionOptions,

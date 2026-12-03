@@ -18,7 +18,7 @@ import {
   type Cursor,
   type EntryRecord,
 } from "@earendil-works/pi-durable";
-import type { DurableHabitat } from "@umwelten/habitat";
+import type { DurableAgent } from "@umwelten/agent";
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -92,7 +92,7 @@ async function allEntries(conv: Conversation): Promise<EntryRecord[]> {
   return out;
 }
 
-export function createBeatLens(habitat: DurableHabitat) {
+export function createBeatLens(habitat: DurableAgent) {
   /** Lens forks, keyed by the beat's answer entry id. In memory: a restarted agent starts new forks. */
   const lenses = new Map<string, Lens>();
 

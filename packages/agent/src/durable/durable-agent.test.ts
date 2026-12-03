@@ -11,19 +11,19 @@ import {
 } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import { tool } from "@umwelten/pi";
-import { buildHabitatUIResource, withUIResources } from "../ui-resources.js";
+import { buildAgentUIResource, withUIResources } from "../ui-resources.js";
 import {
   bridgeMcpClientToExtension,
-  DurableHabitat,
-  HabitatHost,
+  DurableAgent,
+  AgentHost,
 } from "./index.js";
 
-describe("DurableHabitat & HabitatHost (pi-durable)", () => {
+describe("DurableAgent & AgentHost (pi-durable)", () => {
   let rootDir: string;
   let httpServer: Server | undefined;
 
   beforeEach(async () => {
-    rootDir = await mkdtemp(join(tmpdir(), "umwelten-durable-habitat-"));
+    rootDir = await mkdtemp(join(tmpdir(), "umwelten-durable-agent-"));
   });
 
   afterEach(async () => {
@@ -55,7 +55,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       return fauxAssistantMessage("ok");
     };
     faux.setResponses([record]);
-    const habitat = await DurableHabitat.open({
+    const agent = await DurableAgent.open({
       id: "tool-less-fork",
       workDir: join(rootDir, "tool-less-fork"),
       env: "local",
@@ -63,15 +63,15 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       model: { provider: "faux", modelId: "faux-1" },
     });
     try {
-      const first = await habitat.ask("Hello.");
-      const lens = await habitat.fork(first.answerEntryId!, { tools: [] });
-      await habitat.ask("What happened?", { conversation: lens });
-      await habitat.ask("And next?");
+      const first = await agent.ask("Hello.");
+      const lens = await agent.fork(first.answerEntryId!, { tools: [] });
+      await agent.ask("What happened?", { conversation: lens });
+      await agent.ask("And next?");
       expect(offered[0]).toContain("write");
       expect(offered[1]).toEqual([]);
       expect(offered[2]).toContain("write");
     } finally {
-      await habitat.close();
+      await agent.close();
     }
   });
 
@@ -84,7 +84,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     ]);
 
     const workDir = join(rootDir, "agent-a");
-    const habitat1 = await DurableHabitat.open({
+    const agent1 = await DurableAgent.open({
       id: "agent-a",
       workDir,
       models: modelsWithFaux(faux),
@@ -92,29 +92,29 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       instructions: "You are a durable test agent.",
     });
 
-    const first = await habitat1.ask("Remember alpha.");
+    const first = await agent1.ask("Remember alpha.");
     expect(first.text).toBe("First committed answer.");
     expect(first.answerEntryId).toBeDefined();
-    await habitat1.close();
+    await agent1.close();
 
     // Reopen from the same SQLite file and fork from the first answer
-    const habitat2 = await DurableHabitat.open({
+    const agent2 = await DurableAgent.open({
       id: "agent-a",
       workDir,
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },
     });
 
-    const forkedConv = await habitat2.fork(first.answerEntryId!);
-    const branchTurn = await habitat2.ask("Go down branch B.", {
+    const forkedConv = await agent2.fork(first.answerEntryId!);
+    const branchTurn = await agent2.ask("Go down branch B.", {
       conversation: forkedConv,
     });
     expect(branchTurn.text).toBe("Branch B answer.");
 
-    const parentTurn = await habitat2.ask("Continue on main branch.");
+    const parentTurn = await agent2.ask("Continue on main branch.");
     expect(parentTurn.text).toBe("Parent second answer.");
 
-    const rootConv = await habitat2.root();
+    const rootConv = await agent2.root();
     const rootPage = await rootConv.entries(
       { order: "ascending" },
       50,
@@ -125,7 +125,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     expect(serializedRoot).toContain("Parent second answer.");
     expect(serializedRoot).not.toContain("Branch B answer.");
 
-    await habitat2.close();
+    await agent2.close();
   });
 
   it("enforces Owned read/write vs Mounted read-only repository scopes on CodingTools", async () => {
@@ -167,7 +167,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       },
     ]);
 
-    const habitat = await DurableHabitat.open({
+    const agent = await DurableAgent.open({
       id: "scoped-coder",
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },
@@ -176,11 +176,11 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       mountedReadOnlyRoots: [mountedDir],
     });
 
-    const res = await habitat.ask("Test repository boundaries");
+    const res = await agent.ask("Test repository boundaries");
     expect(res.text).toBe("c1:OK,c2:OK,c3:ERR,c4:ERR");
     expect(await readFile(join(ownedDir, "notes.txt"), "utf8")).toBe("written ok");
 
-    await habitat.close();
+    await agent.close();
   });
 
   it("runs Turn Fan-out Annotation probes and UI resource tools durably", async () => {
@@ -200,7 +200,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       fauxAssistantMessage("Published the card; 21 doubled is 42."),
     ]);
 
-    const habitat = await DurableHabitat.open({
+    const agent = await DurableAgent.open({
       id: "fanout-ui-agent",
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },
@@ -222,20 +222,20 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       },
     });
 
-    const reply = await habitat.ask("Show metrics card");
+    const reply = await agent.ask("Show metrics card");
     expect(reply.text).toContain("42");
 
-    const annotations = await habitat.getAnnotations("intent-tag");
+    const annotations = await agent.getAnnotations("intent-tag");
     expect(annotations?.items).toHaveLength(1);
     expect(annotations?.items[0].value).toBe("user=17;asst=true");
 
-    const uiDoc = await habitat.getUIResources();
+    const uiDoc = await agent.getUIResources();
     expect(uiDoc?.resources).toHaveLength(1);
     expect((uiDoc?.resources[0] as { uri?: string }).uri).toBe(
       "ui://metrics/card",
     );
 
-    await habitat.close();
+    await agent.close();
   });
 
   it("keeps a tool's ui:// view out of the model and serves it as an A2A artifact", async () => {
@@ -250,7 +250,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       },
     ];
     faux.setResponses([...turn(), ...turn()]);
-    const habitat = await DurableHabitat.open({
+    const agent = await DurableAgent.open({
       id: "ui-agent",
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },
@@ -260,19 +260,19 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
           inputSchema: z.object({}),
           execute: () =>
             withUIResources({ summary: "42% lift" }, [
-              buildHabitatUIResource({ uri: "ui://metrics/card", html: "<div id=lift>42% lift</div>" }),
+              buildAgentUIResource({ uri: "ui://metrics/card", html: "<div id=lift>42% lift</div>" }),
             ]),
         }),
       },
     });
 
-    await habitat.ask("Show the card");
+    await agent.ask("Show the card");
     expect(seenByModel[0]).toContain("42% lift");
     expect(seenByModel[0]).not.toContain("<div");
     expect(seenByModel[0]).not.toContain("_uiResources");
-    expect((await habitat.getUIResources())?.resources.map((r) => (r as { uri?: string }).uri)).toEqual(["ui://metrics/card"]);
+    expect((await agent.getUIResources())?.resources.map((r) => (r as { uri?: string }).uri)).toEqual(["ui://metrics/card"]);
 
-    const surface = habitat.createA2ASurface({ endpointUrl: "http://127.0.0.1/a2a", allowUnauthenticatedLoopback: true, uiResources: true });
+    const surface = agent.createA2ASurface({ endpointUrl: "http://127.0.0.1/a2a", allowUnauthenticatedLoopback: true, uiResources: true });
     httpServer = createServer(async (req, res) => {
       if (!(await surface.httpHandler(req, res))) res.writeHead(404).end();
     });
@@ -299,7 +299,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     const forged = await fetch(viewUrl!.replace("http://127.0.0.1", baseUrl).replace(/.$/, (c) => (c === "0" ? "1" : "0")));
     expect(forged.status).toBe(404);
 
-    await habitat.close();
+    await agent.close();
   });
 
   it("does not offer MCP Apps app-only tools to the model", () => {
@@ -316,14 +316,14 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     expect(names.sort()).toEqual(["mcp__board__legacy", "mcp__board__open_board"]);
   });
 
-  it("multiplexes Habitats in HabitatHost, evicts idle instances, and serves A2A 1.0 over HTTP", async () => {
+  it("multiplexes agents in AgentHost, evicts idle instances, and serves A2A 1.0 over HTTP", async () => {
     const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
     faux.setResponses([
-      fauxAssistantMessage("Pong from A2A Habitat!"),
+      fauxAssistantMessage("Pong from A2A Agent!"),
       fauxAssistantMessage("Still alive after eviction!"),
     ]);
 
-    const host = new HabitatHost({
+    const host = new AgentHost({
       dataDir: join(rootDir, "fleet"),
       idleEvictMs: 10,
       modelsFactory: () => modelsWithFaux(faux),
@@ -331,7 +331,7 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
 
     host.register("twitter-agent", {
       name: "Twitter Agent",
-      description: "Zero-container API Habitat",
+      description: "Zero-container API agent",
       model: { provider: "faux", modelId: "faux-1" },
     });
 
@@ -407,19 +407,19 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
       });
       const getBody = await getRes.json();
       const serialized = JSON.stringify(getBody);
-      if (serialized.includes("Pong from A2A Habitat!")) {
+      if (serialized.includes("Pong from A2A Agent!")) {
         taskText = serialized;
         break;
       }
       await new Promise((r) => setTimeout(r, 25));
     }
-    expect(taskText).toContain("Pong from A2A Habitat!");
+    expect(taskText).toContain("Pong from A2A Agent!");
 
     await surface.adapter.close();
     await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
     httpServer = undefined;
 
-    // 3. Evict idle Habitat from RAM, then reopen transparently on next request
+    // 3. Evict idle agent from RAM, then reopen transparently on next request
     const evicted = await host.evictIdle(Date.now() + 1_000);
     expect(evicted).toEqual(["twitter-agent"]);
     expect(host.listOpenIds()).toEqual([]);
@@ -431,12 +431,12 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     await host.closeAll();
   });
 
-  it("serves only safe habitat ids over HTTP, opens each habitat once, and advertises a reachable endpoint", async () => {
+  it("serves only safe agent ids over HTTP, opens each agent once, and advertises a reachable endpoint", async () => {
     const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
     faux.setResponses([fauxAssistantMessage("one"), fauxAssistantMessage("two")]);
     let opens = 0;
     const dataDir = join(rootDir, "fleet");
-    const host = new HabitatHost({
+    const host = new AgentHost({
       dataDir,
       defaultModel: { provider: "faux", modelId: "faux-1" },
       modelsFactory: () => {
@@ -444,20 +444,20 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
         return modelsWithFaux(faux);
       },
     });
-    const handler = host.createHttpHandler((id) => ({ name: `Habitat ${id}` }));
+    const handler = host.createHttpHandler((id) => ({ name: `Agent ${id}` }));
     httpServer = createServer((req, res) => void handler(req, res));
     await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", resolve));
     const addr = httpServer.address();
     const baseUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
 
     // An id that decodes to a path outside dataDir is refused and creates nothing.
-    const escape = await fetch(`${baseUrl}/habitats/..%2Fescaped/.well-known/agent-card.json`);
+    const escape = await fetch(`${baseUrl}/agents/..%2Fescaped/.well-known/agent-card.json`);
     expect(escape.status).toBe(400);
     expect((await readdir(rootDir)).sort()).toEqual([]);
 
-    // Two first requests at once share one open habitat.sqlite.
+    // Two first requests at once share one open agent.sqlite.
     const send = (messageId: string) =>
-      fetch(`${baseUrl}/habitats/research/a2a`, {
+      fetch(`${baseUrl}/agents/research/a2a`, {
         method: "POST",
         headers: { "content-type": "application/json", "a2a-version": "1.0" },
         body: JSON.stringify({
@@ -472,10 +472,10 @@ describe("DurableHabitat & HabitatHost (pi-durable)", () => {
     expect(opens).toBe(1);
 
     // Without a configured publicOrigin the card points at the server that answered.
-    const card = (await (await fetch(`${baseUrl}/habitats/research/.well-known/agent-card.json`)).json()) as {
+    const card = (await (await fetch(`${baseUrl}/agents/research/.well-known/agent-card.json`)).json()) as {
       supportedInterfaces: Array<{ url: string }>;
     };
-    expect(card.supportedInterfaces[0]?.url).toBe(`${baseUrl}/habitats/research/a2a`);
+    expect(card.supportedInterfaces[0]?.url).toBe(`${baseUrl}/agents/research/a2a`);
 
     await host.closeAll();
   });

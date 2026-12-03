@@ -29,7 +29,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { type Conversation, type Cursor, type EntryRecord, type ModelRef } from "@earendil-works/pi-durable";
-import { DurableHabitat } from "@umwelten/habitat";
+import { DurableAgent } from "@umwelten/agent";
 import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const CTX = BACKGROUND_CONTEXT;
@@ -133,7 +133,7 @@ function isWorkerMessage(v: unknown): v is WorkerMessage {
 async function runWorker(root: string): Promise<void> {
   const send = (msg: WorkerMessage) => process.send?.(msg);
   setInterval(() => undefined, 1_000); // stay alive until SIGKILL
-  let habitat: DurableHabitat | undefined;
+  let habitat: DurableAgent | undefined;
   const models = fauxModels(join(root, "owned-app"), () => {
     void (async () => {
       if (!habitat) return;
@@ -141,7 +141,7 @@ async function runWorker(root: string): Promise<void> {
     })();
   });
   try {
-    habitat = await DurableHabitat.open({
+    habitat = await DurableAgent.open({
       id: "crash-lab",
       workDir: join(root, "habitat"),
       env: "local",
@@ -192,7 +192,7 @@ async function crashDrill(root: string, live: { models: MutableModels; ref: Mode
     await writeFile(join(owned, MARKER), TAMPERED);
 
     // 3. Reopen the same file, inspect, resume.
-    const habitat = await DurableHabitat.open({
+    const habitat = await DurableAgent.open({
       id: "crash-lab",
       workDir: join(root, "habitat"),
       env: "local",

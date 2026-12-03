@@ -1,12 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { CodingTaskSpec } from "@umwelten/evaluation";
 
-const DEFAULT_FIXTURES_DIR = path.resolve(
+const CWD_FIXTURES_DIR = path.resolve(
   process.cwd(),
   "benchmarks",
   "coding-fixtures",
 );
+const REPO_FIXTURES_DIR = fileURLToPath(
+  new URL("../../benchmarks/coding-fixtures", import.meta.url),
+);
+const DEFAULT_FIXTURES_DIR = fs.existsSync(CWD_FIXTURES_DIR)
+  ? CWD_FIXTURES_DIR
+  : REPO_FIXTURES_DIR;
 
 interface RawTaskJson {
   id: string;

@@ -1,6 +1,6 @@
 /**
  * `umwelten` — Meta-package re-exporting Umwelten's Pi extensions,
- * multi-model evaluations, session sensemaking, DurableHabitats, and protocols.
+ * multi-model evaluations, session sensemaking, DurableAgents, and protocols.
  */
 
 // ── @umwelten/pi (Pi extension + direct @earendil-works/pi-ai helpers) ──
@@ -82,10 +82,10 @@ export type {
   PromotionResult,
 } from "@umwelten/sessions";
 
-// ── @umwelten/habitat (DurableHabitat & HabitatHost on pi-durable) ──────
+// ── @umwelten/agent (DurableAgent & AgentHost on pi-durable) ────────────
 export {
-  DurableHabitat,
-  HabitatHost,
+  DurableAgent,
+  AgentHost,
   bridgeUmweltenToolsToExtension,
   bridgeMcpClientToExtension,
   ConversationAnnotationsDoc,
@@ -94,13 +94,13 @@ export {
   createRepoScopeExtension,
   createTurnFanoutExtension,
   createUiResourcesExtension,
-  HabitatCronTask,
-  HabitatSchedulesDoc,
+  AgentCronTask,
+  AgentSchedulesDoc,
   planProvision,
   executeProvisionPlan,
-  // `ui://` views: a tool returns `withUIResources(result, [buildHabitatUIResource(...)])`
+  // `ui://` views: a tool returns `withUIResources(result, [buildAgentUIResource(...)])`
   withUIResources,
-  buildHabitatUIResource,
+  buildAgentUIResource,
   extractUIResources,
   stripUIResources,
   uiResourceToMcpContent,
@@ -114,12 +114,12 @@ export {
   getActiveMcpSkills,
   ActiveMcpSkillsDoc,
   McpSkillApprovalSignal,
-  // Self-contained Habitat Runtime (manifest, bwrap sandbox, Beat Lens, HTTP server)
-  HabitatManifestSchema,
-  HabitatAppConfigSchema,
-  HabitatShellConfigSchema,
+  // Self-contained Agent Runtime (manifest, bwrap sandbox, Beat Lens, HTTP server)
+  AgentManifestSchema,
+  AgentAppConfigSchema,
+  AgentShellConfigSchema,
   McpEndpointConfigSchema,
-  loadHabitatManifest,
+  loadAgentManifest,
   isBwrapAvailable,
   buildSandboxEnv,
   buildBwrapArgs,
@@ -129,12 +129,12 @@ export {
   LENS_INSTRUCTIONS,
   createBeatLens,
   DEFAULT_SHELL_COMPONENTS,
-  serveHabitat,
-} from "@umwelten/habitat";
+  serveAgent,
+} from "@umwelten/agent";
 export type {
-  DurableHabitatOptions,
-  HabitatHostOptions,
-  HabitatUIResource,
+  DurableAgentOptions,
+  AgentHostOptions,
+  AgentUIResource,
   BuildUIResourceInput,
   McpEmbeddedResource,
   McpToolSource,
@@ -147,13 +147,13 @@ export type {
   ScheduleDocState,
   TurnAnnotationProbe,
   TurnFanoutExtensionOptions,
-  HabitatConfig,
+  AgentConfig,
   AgentEntry,
   ProvisionIntent,
   ProvisionMode,
   ProvisionPlan,
-  HabitatManifest,
-  ResolvedHabitatManifest,
+  AgentManifest,
+  ResolvedAgentManifest,
   SandboxOptions,
   SandboxShellArgs,
   BeatLens,
@@ -162,9 +162,9 @@ export type {
   LensQa,
   RunningTurn,
   ConnectedEndpoint,
-  ServeHabitatOptions,
-  RunningHabitatServer,
-} from "@umwelten/habitat";
+  ServeAgentOptions,
+  RunningAgentServer,
+} from "@umwelten/agent";
 
 // ── @umwelten/substrate (Composability runtime & Shell serving contract) ─
 export {

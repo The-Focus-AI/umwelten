@@ -25,7 +25,7 @@
   "bin": {
     "umwelten": "src/entry.ts"
   },
-  "description": "Multi-model evaluations, cross-harness session sensemaking, self-contained DurableHabitats, and the Umwelten Shell — built on Pi and Pi Durable",
+  "description": "Multi-model evaluations, cross-harness session sensemaking, DurableAgents, and the Umwelten Shell — built on Pi and Pi Durable",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -66,9 +66,9 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@umwelten/agent": "workspace:*",
     "@umwelten/cli": "workspace:*",
     "@umwelten/evaluation": "workspace:*",
-    "@umwelten/habitat": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/protocols": "workspace:*",
     "@umwelten/sessions": "workspace:*",

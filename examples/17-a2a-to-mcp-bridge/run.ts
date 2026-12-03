@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { connectAgent, isTask, newMessageId, sendText, terminal, textOf, waitForTask, type Task } from "@leocavalcante/pi-a2a/client";
-import { buildHabitatUIResource, DurableHabitat, withUIResources } from "@umwelten/habitat";
+import { buildAgentUIResource, DurableAgent, withUIResources } from "@umwelten/agent";
 import { RemoteMcpClient } from "@umwelten/protocols/mcp/client/remote.js";
 import { createTestMcpServer, type TestMcpServer } from "@umwelten/protocols/mcp/testing.js";
 import { tool } from "@umwelten/pi";
@@ -40,7 +40,7 @@ const showStatus = tool({
   inputSchema: z.object({ build: z.number() }),
   execute: ({ build }) =>
     withUIResources({ summary: `Build ${build} is green: 214 tests passed.` }, [
-      buildHabitatUIResource({
+      buildAgentUIResource({
         uri: `ui://builds/${build}`,
         html: `<!doctype html><html><body><h1 id="${MARKER}">Build ${build}</h1><p>214 passed</p></body></html>`,
       }),
@@ -66,7 +66,7 @@ async function startHabitat(workDir: string): Promise<Running> {
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: "build-agent",
     name: "build-agent",
     description: "Shows build status as a view.",

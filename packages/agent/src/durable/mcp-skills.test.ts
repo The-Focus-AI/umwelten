@@ -13,7 +13,7 @@ import { createTestMcpServer, type TestMcpServer } from "@umwelten/protocols/mcp
 import {
   answerMcpSkillApproval,
   createMcpSkillsExtension,
-  DurableHabitat,
+  DurableAgent,
   getActiveMcpSkills,
   type PendingMcpSkillApproval,
 } from "./index.js";
@@ -68,7 +68,7 @@ async function setup() {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableHabitat.open({
+  const agent = await DurableAgent.open({
     id: "skills-test",
     models,
     model: { provider: "faux", modelId: "faux-1" },
@@ -81,13 +81,13 @@ async function setup() {
       fakeBash,
     ],
   });
-  cleanups.push(() => habitat.close());
-  return { catalog: catalog as SkillCatalog, host, habitat, faux, pending, bashRuns };
+  cleanups.push(() => agent.close());
+  return { catalog: catalog as SkillCatalog, host, agent, faux, pending, bashRuns };
 }
 
 describe("MCP Skills in a pi-durable Harness", () => {
   it("lists lazily, parks skill_load on approval, tags origin, gates code execution, and forks active skills", async () => {
-    const { host, habitat, faux, pending, bashRuns } = await setup();
+    const { host, agent, faux, pending, bashRuns } = await setup();
     let firstPrompt = "";
     let loadResult = "";
     faux.setResponses([
@@ -107,7 +107,7 @@ describe("MCP Skills in a pi-durable Harness", () => {
       fauxAssistantMessage("Deployed."),
     ]);
 
-    const conv = await habitat.root(ctx);
+    const conv = await agent.root(ctx);
     const sub = await conv.submit({ type: "input", content: "Deploy please", whenBusy: "followUp" }, ctx);
 
     const loadAsk = await waitFor(() => [...pending.values()].find((p) => p.kind === "skill-load"));
@@ -118,12 +118,12 @@ describe("MCP Skills in a pi-durable Harness", () => {
       manifestHash: host.resolve("docs/deploy").manifestHash,
       ignoredFields: ["allowed-tools"],
     });
-    expect(await answerMcpSkillApproval(habitat.harness, loadAsk, true, ctx)).toBe("delivered");
+    expect(await answerMcpSkillApproval(agent.harness, loadAsk, true, ctx)).toBe("delivered");
 
     const execAsk = await waitFor(() => [...pending.values()].find((p) => p.kind === "code-execution"));
     expect(execAsk).toMatchObject({ toolName: "bash", activeSkills: ["mcp:docs/deploy"] });
     expect(bashRuns).toEqual([]);
-    await answerMcpSkillApproval(habitat.harness, execAsk, true, ctx);
+    await answerMcpSkillApproval(agent.harness, execAsk, true, ctx);
 
     await sub.wait(ctx);
     await conv.waitForIdle(ctx);
@@ -132,17 +132,17 @@ describe("MCP Skills in a pi-durable Harness", () => {
     expect(loadResult).toContain("Run ./deploy.sh");
     expect(await host.isApproved(host.resolve("docs/deploy"))).toBe(true);
 
-    const active = await getActiveMcpSkills(habitat.harness, conv.id, ctx);
+    const active = await getActiveMcpSkills(agent.harness, conv.id, ctx);
     expect(active.map((a) => a.qualifiedName)).toEqual(["docs/deploy"]);
     const page = await conv.entries({ order: "descending" }, 1, undefined, ctx);
-    const forked = await habitat.fork(page.items[0]!.id, { from: conv });
-    expect((await getActiveMcpSkills(habitat.harness, forked.id, ctx)).map((a) => a.qualifiedName)).toEqual([
+    const forked = await agent.fork(page.items[0]!.id, { from: conv });
+    expect((await getActiveMcpSkills(agent.harness, forked.id, ctx)).map((a) => a.qualifiedName)).toEqual([
       "docs/deploy",
     ]);
   });
 
   it("asks again after the server's manifest changes, and blocks a declined load", async () => {
-    const { catalog, host, habitat, faux, pending } = await setup();
+    const { catalog, host, agent, faux, pending } = await setup();
     const rec = host.resolve("docs/deploy");
     await host.approve(rec, rec.manifestHash);
 
@@ -159,15 +159,15 @@ describe("MCP Skills in a pi-durable Harness", () => {
         return fauxAssistantMessage("Okay, not loading it.");
       },
     ]);
-    const conv = await habitat.root(ctx);
+    const conv = await agent.root(ctx);
     const sub = await conv.submit({ type: "input", content: "Deploy", whenBusy: "followUp" }, ctx);
     const ask = await waitFor(() => [...pending.values()].find((p) => p.kind === "skill-load"));
     expect(ask.skill?.manifestHash).toBe(host.resolve("docs/deploy").manifestHash);
     expect(ask.skill?.manifestHash).not.toBe(rec.manifestHash);
-    await answerMcpSkillApproval(habitat.harness, ask, false, ctx);
+    await answerMcpSkillApproval(agent.harness, ask, false, ctx);
     await sub.wait(ctx);
     await conv.waitForIdle(ctx);
     expect(loadResult).toContain("declined");
-    expect(await getActiveMcpSkills(habitat.harness, conv.id, ctx)).toEqual([]);
+    expect(await getActiveMcpSkills(agent.harness, conv.id, ctx)).toEqual([]);
   });
 });

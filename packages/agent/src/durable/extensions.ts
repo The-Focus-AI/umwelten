@@ -26,10 +26,10 @@ import {
 } from "@umwelten/pi";
 import { parseCron, nextCronDate } from "../schedule/cron.js";
 import {
-  buildHabitatUIResource,
+  buildAgentUIResource,
   extractUIResources,
   stripUIResources,
-  type HabitatUIResource,
+  type AgentUIResource,
 } from "../ui-resources.js";
 
 // ── 1. Repo Scope Guard Extension (Owned read/write vs Mounted read-only) ─
@@ -85,7 +85,7 @@ export function createRepoScopeExtension(
             !allAllowedRoots.some((root) => isWithinRoot(resolved, root))
           ) {
             return {
-              block: `Path "${rawPath}" is outside this Habitat's allowed Owned and Mounted repository roots.`,
+              block: `Path "${rawPath}" is outside this agent's allowed Owned and Mounted repository roots.`,
             };
           }
 
@@ -127,7 +127,7 @@ export type ScheduleDocState = {
   lastFiredAt: Record<string, number>;
 };
 
-export const HabitatSchedulesDoc = defineDoc<ScheduleDocState>({
+export const AgentSchedulesDoc = defineDoc<ScheduleDocState>({
   kind: "umwelten.schedules",
   version: 1,
   scope: "session",
@@ -145,7 +145,7 @@ type CronTaskCheckpoint =
   | { phase: "arm"; nextAt?: number }
   | { phase: "fire"; scheduledFor: number };
 
-export const HabitatCronTask = defineTask<
+export const AgentCronTask = defineTask<
   CronTaskInput,
   CronTaskCheckpoint,
   void
@@ -187,7 +187,7 @@ export const HabitatCronTask = defineTask<
             requestId: `cron:${task.input.scheduleId}:${task.state.checkpoint.scheduledFor}`,
           });
         }
-        const doc = await tx.doc(HabitatSchedulesDoc);
+        const doc = await tx.doc(AgentSchedulesDoc);
         doc.lastFiredAt[task.input.scheduleId] = firedAt;
         const parsed = parseCron(task.input.cron);
         const nextDate = nextCronDate(parsed, new Date(firedAt + 1000));
@@ -220,7 +220,7 @@ export const HabitatCronTask = defineTask<
 export function createCronScheduleExtension(): Extension {
   return defineExtension({
     name: "umwelten.schedules",
-    tasks: [HabitatCronTask],
+    tasks: [AgentCronTask],
   });
 }
 
@@ -435,7 +435,7 @@ export function createUiResourcesExtension(options?: {
         html?: string;
         externalUrl?: string;
       };
-      const built: HabitatUIResource = buildHabitatUIResource({
+      const built: AgentUIResource = buildAgentUIResource({
         uri: typedArgs.uri,
         html: typedArgs.html,
         externalUrl: typedArgs.externalUrl,

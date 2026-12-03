@@ -35,18 +35,18 @@ import { createShellHandler } from "umwelten/substrate/serve";
 import { loadSkills, RemoteMcpClient } from "umwelten";
 import {
   buildBwrapArgs,
-  buildHabitatUIResource,
+  buildAgentUIResource,
   ConversationUIResourcesDoc,
   createBeatLens,
-  DurableHabitat,
+  DurableAgent,
   extractUIResources,
-  loadHabitatManifest,
+  loadAgentManifest,
   parseModelSpecString,
-  serveHabitat,
+  serveAgent,
   tool,
   withUIResources,
-  type HabitatUIResource,
-  type ServeHabitatOptions,
+  type AgentUIResource,
+  type ServeAgentOptions,
 } from "umwelten";
 import { z } from "zod";
 
@@ -71,24 +71,24 @@ await client.connect();
 const names: string[] = client.getToolNames();
 
 // The Lab 04 pattern: a tool returns a ui:// view alongside its summary.
-const view: HabitatUIResource = buildHabitatUIResource({ uri: "ui://lab/view", html: "<p>hi</p>" });
+const view: AgentUIResource = buildAgentUIResource({ uri: "ui://lab/view", html: "<p>hi</p>" });
 const showView = tool({
   description: "Show a view",
   inputSchema: z.object({}),
   execute: () => withUIResources({ summary: "one view" }, [view]),
 });
 const spec = parseModelSpecString("mycel:z-ai/glm-5.3-flash");
-const habitat: DurableHabitat = await DurableHabitat.open({ id: "lab", tools: { show_view: showView } });
-const surface = habitat.createA2ASurface({ endpointUrl: "http://127.0.0.1:1/a2a", uiResources: true });
-const views = await habitat.getUIResources();
+const agent: DurableAgent = await DurableAgent.open({ id: "lab", tools: { show_view: showView } });
+const surface = agent.createA2ASurface({ endpointUrl: "http://127.0.0.1:1/a2a", uiResources: true });
+const views = await agent.getUIResources();
 const viewUris: string[] = extractUIResources(withUIResources({}, [view])).map((r) => r.uri);
 const shellCtx = createContext();
 const shellHandler = createShellHandler({ builtInComponents: ["chat", "beats"] });
 const bwrapArgs: string[] = buildBwrapArgs({ workspaceDir: "/tmp/ws" });
-const beatLens = createBeatLens(habitat);
-const manifestLoader = loadHabitatManifest;
-const serveOpts: ServeHabitatOptions = { habitat, port: 0 };
-const servedPromise = serveHabitat(serveOpts);
+const beatLens = createBeatLens(agent);
+const manifestLoader = loadAgentManifest;
+const serveOpts: ServeAgentOptions = { agent, port: 0 };
+const servedPromise = serveAgent(serveOpts);
 
 // Each line below must fail to typecheck; under \`any\` they would not.
 // @ts-expect-error McpServeConfig.name is a string
@@ -105,8 +105,8 @@ await loadSkills(42);
 new RemoteMcpClient({ serverUrl: 1 });
 // @ts-expect-error getToolNames returns string[]
 const badNames: number[] = client.getToolNames();
-// @ts-expect-error buildHabitatUIResource needs a uri
-buildHabitatUIResource({ html: "<p>hi</p>" });
+// @ts-expect-error buildAgentUIResource needs a uri
+buildAgentUIResource({ html: "<p>hi</p>" });
 // @ts-expect-error parseModelSpecString returns a ModelSpec, whose provider is a string
 const badProvider: number = spec.provider;
 

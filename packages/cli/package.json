@@ -7,17 +7,18 @@
   "bin": {
     "umwelten": "src/entry.ts"
   },
-  "description": "Focused CLI for Umwelten sessions and self-contained DurableHabitats",
+  "description": "Focused CLI for Umwelten sessions and DurableAgents",
   "license": "MIT",
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
     "cli": "NODE_OPTIONS='--no-deprecation' tsx src/entry.ts",
+    "test": "vitest run --reporter=verbose",
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@umwelten/habitat": "workspace:*",
+    "@umwelten/agent": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/sessions": "workspace:*",
     "commander": "^15.1.0"

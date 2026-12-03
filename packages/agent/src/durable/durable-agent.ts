@@ -1,12 +1,12 @@
 /**
- * Host-agnostic `pi-durable` Habitat runtime (`DurableHabitat` & `HabitatHost`).
+ * Host-agnostic `pi-durable` Agent runtime (`DurableAgent` & `AgentHost`).
  *
- * Replaces bespoke `HabitatSessionManager`, `FileTaskStore`, `HabitatScheduler`,
- * and per-Habitat Docker container overhead with `@earendil-works/pi-durable`'s
- * transactional `Harness` over generic `Storage` (`openNodeSqliteStorage`,
- * `MemoryStorage`, Chord `StoreStorage`, or Postgres) and optional `ExecutionEnv`
- * (`NodeExecutionEnv`, `@earendil-works/pi-env` SSH, Gondolin, or Sprites),
- * plus native A2A 1.0 serving via `@leocavalcante/pi-a2a/durable`.
+ * Replaces bespoke session/task/scheduler managers and per-agent container
+ * overhead with `@earendil-works/pi-durable`'s transactional `Harness` over
+ * generic `Storage` (`openNodeSqliteStorage`, `MemoryStorage`, Chord `StoreStorage`,
+ * or Postgres) and optional `ExecutionEnv` (`NodeExecutionEnv`,
+ * `@earendil-works/pi-env` SSH, Gondolin, or Sprites), plus native A2A 1.0
+ * serving via `@leocavalcante/pi-a2a/durable`.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -59,8 +59,8 @@ import {
   createRepoScopeExtension,
   createTurnFanoutExtension,
   createUiResourcesExtension,
-  HabitatCronTask,
-  HabitatSchedulesDoc,
+  AgentCronTask,
+  AgentSchedulesDoc,
   type DurableScheduleSpec,
   type TurnFanoutExtensionOptions,
 } from "./extensions.js";
@@ -87,11 +87,11 @@ function isPrivateOrForwardedTls(req: IncomingMessage): boolean {
   return false;
 }
 
-export interface DurableHabitatOptions {
+export interface DurableAgentOptions {
   id: string;
   name?: string;
   description?: string;
-  /** Directory storing `habitat.sqlite` when `storage` is omitted. */
+  /** Directory storing `agent.sqlite` when `storage` is omitted. */
   workDir?: string;
   /** Pluggable `pi-durable` Storage (`openNodeSqliteStorage`, `MemoryStorage`, Postgres, etc.). */
   storage?: Storage;
@@ -99,12 +99,12 @@ export interface DurableHabitatOptions {
   models?: MutableModels;
   /** Default model for conversations (`{ provider, modelId }`). */
   model?: ModelRef;
-  /** System instructions for the Habitat's conversations. */
+  /** System instructions for the agent's conversations. */
   instructions?: string;
   /**
-   * Optional POSIX `ExecutionEnv`. Omit (`undefined`) for API/MCP-only Habitats
+   * Optional POSIX `ExecutionEnv`. Omit (`undefined`) for API/MCP-only agents
    * so they run with zero container/filesystem privileges; pass `"local"` or an
-   * `ExecutionEnv` (`NodeExecutionEnv`, `RemoteExecutionEnv`, Sprite) for coding Habitats.
+   * `ExecutionEnv` (`NodeExecutionEnv`, `RemoteExecutionEnv`, Sprite) for coding agents.
    */
   env?: ExecutionEnv | "local";
   ownedRepoRoot?: string;
@@ -117,7 +117,7 @@ export interface DurableHabitatOptions {
   onWake?: (wake: Wake) => void;
 }
 
-export class DurableHabitat {
+export class DurableAgent {
   readonly id: string;
   readonly name: string;
   readonly description: string;
@@ -152,16 +152,16 @@ export class DurableHabitat {
   }
 
   static async open(
-    options: DurableHabitatOptions,
+    options: DurableAgentOptions,
     ctx: Context = BACKGROUND_CONTEXT,
-  ): Promise<DurableHabitat> {
+  ): Promise<DurableAgent> {
     let sqlitePath: string | undefined;
     let storage = options.storage;
     if (!storage) {
       if (options.workDir) {
         const dir = resolve(options.workDir);
         await mkdir(dir, { recursive: true });
-        sqlitePath = join(dir, "habitat.sqlite");
+        sqlitePath = join(dir, "agent.sqlite");
         storage = await openNodeSqliteStorage(sqlitePath);
       } else {
         storage = new MemoryStorage();
@@ -198,7 +198,7 @@ export class DurableHabitat {
 
     if (options.tools && Object.keys(options.tools).length > 0) {
       registry.install(
-        bridgeUmweltenToolsToExtension("umwelten.habitat-tools", options.tools),
+        bridgeUmweltenToolsToExtension("umwelten.agent-tools", options.tools),
       );
     }
 
@@ -226,13 +226,13 @@ export class DurableHabitat {
 
     if (options.schedules?.length) {
       await rootConv.commit(async (tx) => {
-        const doc = await tx.doc(HabitatSchedulesDoc);
+        const doc = await tx.doc(AgentSchedulesDoc);
         const existingIds = new Set(doc.schedules.map((s) => s.id));
         for (const sched of options.schedules ?? []) {
           if (sched.enabled === false || existingIds.has(sched.id)) continue;
           doc.schedules.push(sched);
           await tx.createTask(
-            HabitatCronTask,
+            AgentCronTask,
             {
               scheduleId: sched.id,
               cron: sched.cron,
@@ -249,11 +249,11 @@ export class DurableHabitat {
       harness.resume();
     }
 
-    return new DurableHabitat({
+    return new DurableAgent({
       id: options.id,
       name: options.name ?? options.id,
       description:
-        options.description ?? `Durable Habitat agent (${options.id})`,
+        options.description ?? `Durable agent (${options.id})`,
       harness,
       registry,
       models,
@@ -373,11 +373,11 @@ export class DurableHabitat {
   }
 
   /**
-   * Expose this `DurableHabitat` over A2A v1.0 using `@leocavalcante/pi-a2a/durable`,
+   * Expose this `DurableAgent` over A2A v1.0 using `@leocavalcante/pi-a2a/durable`,
    * isolating conversations per `(tenant, userId)` speaker identity.
    *
-   * The card always advertises the Habitat itself as one A2A agent skill. MCP
-   * skills the Habitat *serves* on its own MCP surface may be advertised too
+   * The card always advertises the agent itself as one A2A agent skill. MCP
+   * skills the agent *serves* on its own MCP surface may be advertised too
    * (`servedMcpSkills`, as `mcp-skill:<uri>` agent skills tagged `mcp-skill`);
    * MCP skills it has *loaded* from other servers never are.
    *
@@ -437,7 +437,7 @@ export class DurableHabitat {
           id: this.id,
           name: this.name,
           description: this.description,
-          tags: ["habitat", "pi-durable"],
+          tags: ["agent", "pi-durable"],
         },
         ...a2aSkillsForServedMcpSkills(options.servedMcpSkills ?? []),
       ],
@@ -619,43 +619,43 @@ export class DurableHabitat {
   }
 }
 
-// ── Multi-Habitat Host Process (replaces 50 separate Docker containers) ──
+// ── Multi-Agent Host Process (replaces separate container runtimes) ──
 
-export interface HabitatHostOptions {
-  /** Base directory containing `<habitatId>/habitat.sqlite` directories. */
+export interface AgentHostOptions {
+  /** Base directory containing `<agentId>/agent.sqlite` directories. */
   dataDir: string;
-  /** Default model for newly opened Habitats when not overridden per Habitat. */
+  /** Default model for newly opened agents when not overridden per agent. */
   defaultModel?: ModelRef;
-  /** Evict idle Habitat Harnesses from RAM after this many milliseconds (default: 10 min). */
+  /** Evict idle agent Harnesses from RAM after this many milliseconds (default: 10 min). */
   idleEvictMs?: number;
-  modelsFactory?: (habitatId: string) => MutableModels;
+  modelsFactory?: (agentId: string) => MutableModels;
 }
 
-/** Habitat ids name a directory under `dataDir`, so they must not contain path syntax. */
-const HABITAT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** Agent ids name a directory under `dataDir`, so they must not contain path syntax. */
+const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 interface HostedEntry {
-  habitat: DurableHabitat;
+  agent: DurableAgent;
   lastTouchedAt: number;
   wakeTimer?: ReturnType<typeof setTimeout>;
   httpHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean | void>;
 }
 
-export class HabitatHost {
+export class AgentHost {
   private readonly dataDir: string;
   private readonly defaultModel?: ModelRef;
   private readonly idleEvictMs: number;
-  private readonly modelsFactory?: (habitatId: string) => MutableModels;
-  private readonly openHabitats = new Map<string, HostedEntry>();
-  /** First opens in flight, so concurrent requests share one `habitat.sqlite` handle. */
-  private readonly opening = new Map<string, Promise<DurableHabitat>>();
+  private readonly modelsFactory?: (agentId: string) => MutableModels;
+  private readonly openAgents = new Map<string, HostedEntry>();
+  /** First opens in flight, so concurrent requests share one `agent.sqlite` handle. */
+  private readonly opening = new Map<string, Promise<DurableAgent>>();
   private readonly configs = new Map<
     string,
-    Omit<DurableHabitatOptions, "id" | "workDir" | "onWake">
+    Omit<DurableAgentOptions, "id" | "workDir" | "onWake">
   >();
   private closed = false;
 
-  constructor(options: HabitatHostOptions) {
+  constructor(options: AgentHostOptions) {
     this.dataDir = resolve(options.dataDir);
     this.defaultModel = options.defaultModel;
     this.idleEvictMs = options.idleEvictMs ?? 10 * 60_000;
@@ -664,7 +664,7 @@ export class HabitatHost {
 
   register(
     id: string,
-    config: Omit<DurableHabitatOptions, "id" | "workDir" | "onWake"> = {},
+    config: Omit<DurableAgentOptions, "id" | "workDir" | "onWake"> = {},
   ): void {
     this.configs.set(id, config);
   }
@@ -674,27 +674,27 @@ export class HabitatHost {
   }
 
   async closeOne(id: string, ctx: Context = BACKGROUND_CONTEXT): Promise<void> {
-    const existing = this.openHabitats.get(id);
+    const existing = this.openAgents.get(id);
     if (!existing) return;
-    this.openHabitats.delete(id);
+    this.openAgents.delete(id);
     if (existing.wakeTimer) clearTimeout(existing.wakeTimer);
-    await existing.habitat.close(ctx);
+    await existing.agent.close(ctx);
   }
 
   listOpenIds(): string[] {
-    return Array.from(this.openHabitats.keys());
+    return Array.from(this.openAgents.keys());
   }
 
   async get(
     id: string,
     ctx: Context = BACKGROUND_CONTEXT,
-  ): Promise<DurableHabitat> {
-    if (this.closed) throw new Error("HabitatHost is closed");
-    if (!HABITAT_ID.test(id)) throw new Error(`Invalid habitat id: ${JSON.stringify(id)}`);
-    const existing = this.openHabitats.get(id);
+  ): Promise<DurableAgent> {
+    if (this.closed) throw new Error("AgentHost is closed");
+    if (!AGENT_ID.test(id)) throw new Error(`Invalid agent id: ${JSON.stringify(id)}`);
+    const existing = this.openAgents.get(id);
     if (existing) {
       existing.lastTouchedAt = Date.now();
-      return existing.habitat;
+      return existing.agent;
     }
     const pending = this.opening.get(id);
     if (pending) return pending;
@@ -703,7 +703,7 @@ export class HabitatHost {
     return opened;
   }
 
-  private async open(id: string, ctx: Context): Promise<DurableHabitat> {
+  private async open(id: string, ctx: Context): Promise<DurableAgent> {
     const cfg = this.configs.get(id) ?? {};
     const workDir = join(this.dataDir, id);
 
@@ -718,14 +718,14 @@ export class HabitatHost {
         const delay = Math.max(0, wake.at - Date.now());
         entryRef.wakeTimer = setTimeout(() => {
           void this.get(id)
-            .then((h) => h.harness.resume())
+            .then((a) => a.harness.resume())
             .catch(() => undefined);
         }, delay);
         entryRef.wakeTimer.unref?.();
       }
     };
 
-    const habitat = await DurableHabitat.open(
+    const agent = await DurableAgent.open(
       {
         ...cfg,
         id,
@@ -737,14 +737,14 @@ export class HabitatHost {
       ctx,
     );
 
-    entryRef = { habitat, lastTouchedAt: Date.now() };
-    this.openHabitats.set(id, entryRef);
-    armWake(habitat.harness.wake());
-    return habitat;
+    entryRef = { agent, lastTouchedAt: Date.now() };
+    this.openAgents.set(id, entryRef);
+    armWake(agent.harness.wake());
+    return agent;
   }
 
   /**
-   * Evict open Habitats that have no active running tasks and have been idle
+   * Evict open agents that have no active running tasks and have been idle
    * past `idleEvictMs`. Any sleeping schedule/alarm re-opens the `.sqlite` file
    * automatically when its timer fires.
    */
@@ -753,18 +753,18 @@ export class HabitatHost {
     ctx: Context = BACKGROUND_CONTEXT,
   ): Promise<string[]> {
     const evicted: string[] = [];
-    for (const [id, entry] of this.openHabitats.entries()) {
+    for (const [id, entry] of this.openAgents.entries()) {
       if (now - entry.lastTouchedAt < this.idleEvictMs) continue;
-      const wake = entry.habitat.harness.wake();
+      const wake = entry.agent.harness.wake();
       if (wake.active) continue;
-      this.openHabitats.delete(id);
-      await entry.habitat.close(ctx);
+      this.openAgents.delete(id);
+      await entry.agent.close(ctx);
       // Keep `wakeTimer` armed if `wake.at` is set so sleeping cron tasks wake it!
       if (wake.at !== undefined) {
         const delay = Math.max(0, wake.at - Date.now());
         const timer = setTimeout(() => {
           void this.get(id)
-            .then((h) => h.harness.resume())
+            .then((a) => a.harness.resume())
             .catch(() => undefined);
         }, delay);
         timer.unref?.();
@@ -775,8 +775,8 @@ export class HabitatHost {
   }
 
   /**
-   * Multiplex `/health` and `/habitats/:id/{.well-known/agent-card.json,a2a}`
-   * across lazy-opened SQLite `DurableHabitat` instances on a single Node server.
+   * Multiplex `/health` and `/agents/:id/{.well-known/agent-card.json,a2a}`
+   * across lazy-opened SQLite `DurableAgent` instances on a single Node server.
    */
   createHttpHandler(
     configure?: (
@@ -788,12 +788,12 @@ export class HabitatHost {
       if (url.pathname === "/health") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
-          JSON.stringify({ status: "ok", openHabitats: this.listOpenIds() }),
+          JSON.stringify({ status: "ok", openAgents: this.listOpenIds() }),
         );
         return;
       }
 
-      const match = url.pathname.match(/^\/habitats\/([^/]+)(\/.*)?$/);
+      const match = url.pathname.match(/^\/agents\/([^/]+)(\/.*)?$/);
       if (!match) {
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Not found" }));
@@ -806,9 +806,9 @@ export class HabitatHost {
       } catch {
         // Malformed percent-encoding falls through to the id check below.
       }
-      if (!HABITAT_ID.test(id)) {
+      if (!AGENT_ID.test(id)) {
         res.writeHead(400, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "Invalid habitat id" }));
+        res.end(JSON.stringify({ error: "Invalid agent id" }));
         return;
       }
       const subpath = match[2] || "/";
@@ -820,14 +820,14 @@ export class HabitatHost {
         });
       }
 
-      const habitat = await this.get(id);
-      const entry = this.openHabitats.get(id)!;
+      const agent = await this.get(id);
+      const entry = this.openAgents.get(id)!;
       if (!entry.httpHandler) {
         const origin = (
           extra?.publicOrigin ??
-          `http://${req.headers.host ?? "127.0.0.1"}/habitats/${encodeURIComponent(id)}`
+          `http://${req.headers.host ?? "127.0.0.1"}/agents/${encodeURIComponent(id)}`
         ).replace(/\/$/, "");
-        entry.httpHandler = habitat.createA2ASurface({
+        entry.httpHandler = agent.createA2ASurface({
           endpointUrl: `${origin}/a2a`,
           bearerToken: extra?.bearerToken,
           allowUnauthenticatedLoopback: !extra?.bearerToken,
@@ -841,11 +841,11 @@ export class HabitatHost {
 
   async closeAll(ctx: Context = BACKGROUND_CONTEXT): Promise<void> {
     this.closed = true;
-    const entries = Array.from(this.openHabitats.values());
-    this.openHabitats.clear();
+    const entries = Array.from(this.openAgents.values());
+    this.openAgents.clear();
     for (const entry of entries) {
       if (entry.wakeTimer) clearTimeout(entry.wakeTimer);
-      await entry.habitat.close(ctx);
+      await entry.agent.close(ctx);
     }
   }
 }

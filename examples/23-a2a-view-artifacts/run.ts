@@ -16,7 +16,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { buildHabitatUIResource, DurableHabitat, withUIResources } from "@umwelten/habitat";
+import { buildAgentUIResource, DurableAgent, withUIResources } from "@umwelten/agent";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
 
@@ -28,7 +28,7 @@ const showStatus = tool({
   inputSchema: z.object({ build: z.number() }),
   execute: ({ build }) =>
     withUIResources({ summary: `Build ${build} is green: 214 tests passed.` }, [
-      buildHabitatUIResource({
+      buildAgentUIResource({
         uri: `ui://builds/${build}`,
         html: `<!doctype html><html><body><h1 id="${MARKER}">Build ${build}</h1><p>214 passed</p></body></html>`,
       }),
@@ -49,7 +49,7 @@ async function startAgent(workDir: string, uiResources: boolean): Promise<Agent>
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableHabitat.open({
+  const habitat = await DurableAgent.open({
     id: "build-agent",
     name: "build-agent",
     description: "Shows build status as a view.",

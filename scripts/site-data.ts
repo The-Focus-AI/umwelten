@@ -364,10 +364,10 @@ export const ARCHITECTURE_PACKAGES: PackageNode[] = [
     piBaseline: "Calls @umwelten/pi runPiTurn directly — zero Vercel AI SDK dependencies.",
   },
   {
-    name: "@umwelten/habitat",
+    name: "@umwelten/agent",
     layer: "Durable Agents & Runtime",
     loc: 4099,
-    role: "Host-agnostic DurableHabitat, multi-tenant HabitatHost, and self-contained serveHabitat() runtime (habitat.json, bwrap sandbox, Beat Lens, HTTP/A2A/Shell) over pi-durable.",
+    role: "Host-agnostic DurableAgent, multi-tenant AgentHost, and self-contained serveAgent() runtime (agent.json, bwrap sandbox, Beat Lens, HTTP/A2A/Shell) over pi-durable.",
     piBaseline: "Cut from 59,492 LoC to 4,099 LoC (-93%) by delegating state, SQLite/Postgres journals, and tool loops to @earendil-works/pi-durable.",
   },
   {
@@ -389,7 +389,7 @@ export const ARCHITECTURE_PACKAGES: PackageNode[] = [
     layer: "Operator CLI",
     loc: 6240,
     role: "umwelten sessions and habitat up subcommands.",
-    piBaseline: "Focused strictly on cross-harness sessions and self-contained DurableHabitats (Mycel/Supplier moved to habitats-mycel).",
+    piBaseline: "Focused strictly on cross-harness sessions and self-contained DurableAgents (Mycel/Supplier moved to habitats-mycel).",
   },
   {
     name: "umwelten",

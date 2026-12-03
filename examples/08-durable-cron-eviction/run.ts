@@ -25,7 +25,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { AssistantEntry, type Conversation, type Cursor, type EntryRecord, type ModelRef } from "@earendil-works/pi-durable";
-import { HabitatHost, HabitatSchedulesDoc, type DurableHabitat } from "@umwelten/habitat";
+import { AgentHost, AgentSchedulesDoc, type DurableAgent } from "@umwelten/agent";
 import { parseModelSpecString, resolvePiModel } from "@umwelten/pi";
 
 const CTX = BACKGROUND_CONTEXT;
@@ -103,7 +103,7 @@ class ClockWarp {
 
 type Result = [name: string, ok: boolean, detail: string];
 
-async function waitForSleep(habitat: DurableHabitat): Promise<number> {
+async function waitForSleep(habitat: DurableAgent): Promise<number> {
   for (let i = 0; i < 100; i++) {
     const wake = habitat.harness.wake();
     if (!wake.active && wake.at !== undefined) return wake.at;
@@ -112,7 +112,7 @@ async function waitForSleep(habitat: DurableHabitat): Promise<number> {
   throw new Error("cron task never went to sleep");
 }
 
-async function cronDrill(host: HabitatHost, ref: ModelRef, clock: ClockWarp, verbose: boolean): Promise<Result[]> {
+async function cronDrill(host: AgentHost, ref: ModelRef, clock: ClockWarp, verbose: boolean): Promise<Result[]> {
   const log = (s: string) => verbose && console.log(s);
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
@@ -125,7 +125,7 @@ async function cronDrill(host: HabitatHost, ref: ModelRef, clock: ClockWarp, ver
 
   // 1. Open, wait for the HabitatCronTask to sleep until the next minute.
   const first = await host.get(HABITAT);
-  const firedBefore = (await first.harness.snapshot(HabitatSchedulesDoc, CTX))?.lastFiredAt[SCHEDULE];
+  const firedBefore = (await first.harness.snapshot(AgentSchedulesDoc, CTX))?.lastFiredAt[SCHEDULE];
   const sleepingAt = await waitForSleep(first);
   const cronTask = (await first.harness.inspect(CTX)).tasks.find((t) => t.record.kind === "umwelten.cron");
   log(`${HABITAT}: HabitatCronTask ${cronTask?.state.kind ?? "?"}; wake at=${secondsFromNow(sleepingAt)}`);
@@ -151,7 +151,7 @@ async function cronDrill(host: HabitatHost, ref: ModelRef, clock: ClockWarp, ver
   reloaded.harness.resume();
   let firedAt: number | undefined;
   for (let i = 0; i < 200; i++) {
-    firedAt = (await reloaded.harness.snapshot(HabitatSchedulesDoc, CTX))?.lastFiredAt[SCHEDULE];
+    firedAt = (await reloaded.harness.snapshot(AgentSchedulesDoc, CTX))?.lastFiredAt[SCHEDULE];
     if (firedAt !== undefined && firedAt !== firedBefore) break;
     await sleep(50);
   }
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
   const live = args.includes("--live");
   const root = await mkdtemp(join(tmpdir(), "umwelten-lab08-"));
   const clock = new ClockWarp();
-  let host: HabitatHost | undefined;
+  let host: AgentHost | undefined;
   let ok = false;
   try {
     let models: () => MutableModels = fauxModels;
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
       ref = { provider: target.piModel.provider, modelId: target.piModel.id };
     }
     console.log(`Lab 08 root: ${root}\nModel: ${ref.provider}:${ref.modelId}${live ? " (live)" : " (offline faux)"}`);
-    host = new HabitatHost({ dataDir: join(root, "fleet"), idleEvictMs: IDLE_EVICT_MS, defaultModel: ref, modelsFactory: () => models() });
+    host = new AgentHost({ dataDir: join(root, "fleet"), idleEvictMs: IDLE_EVICT_MS, defaultModel: ref, modelsFactory: () => models() });
     const results = await cronDrill(host, ref, clock, !smoke);
     for (const [name, pass, detail] of results) console.log(`${pass ? "PASS" : "FAIL"} ${name}: ${detail}`);
     ok = results.length > 0 && results.every(([, pass]) => pass);

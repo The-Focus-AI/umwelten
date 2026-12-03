@@ -15,7 +15,7 @@ export interface AgentEntry {
   };
 }
 
-export interface HabitatConfig {
+export interface AgentConfig {
   name?: string;
   defaultProvider?: string;
   defaultModel?: string;

@@ -1,5 +1,5 @@
 /**
- * `@umwelten/habitat` — Host-agnostic `DurableHabitat` & `HabitatHost` built on
+ * `@umwelten/agent` — Host-agnostic `DurableAgent` & `AgentHost` built on
  * `@earendil-works/pi-durable` (`Storage` + optional `ExecutionEnv`) with A2A 1.0
  * serving (`@leocavalcante/pi-a2a/durable`), Owned vs. Mounted repository guards,
  * durable cron schedules, Turn Fan-out `Annotation` probes, `ui://` resources,

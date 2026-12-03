@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadHabitatManifest, serveHabitat, type RunningHabitatServer } from "@umwelten/habitat";
-import { habitatCommand, program } from "./cli.js";
+import { loadAgentManifest, serveAgent, type RunningAgentServer } from "@umwelten/agent";
+import { agentCommand, program } from "./cli.js";
 
 describe("@umwelten/cli", () => {
   let rootDir: string;
-  const servers: RunningHabitatServer[] = [];
+  const servers: RunningAgentServer[] = [];
 
   beforeEach(async () => {
     rootDir = await mkdtemp(join(tmpdir(), "umwelten-cli-"));
@@ -20,33 +20,34 @@ describe("@umwelten/cli", () => {
     await rm(rootDir, { recursive: true, force: true });
   });
 
-  it("registers sessions and habitat commands without removed mycel or supplier commands", () => {
+  it("registers sessions and agent commands without removed mycel or supplier commands", () => {
     const names = program.commands.map((c) => c.name());
     expect(names).toContain("sessions");
-    expect(names).toContain("habitat");
+    expect(names).toContain("agent");
+    expect(names).not.toContain("habitat");
     expect(names).not.toContain("mycel");
     expect(names).not.toContain("supplier");
 
-    const up = habitatCommand.commands.find((c) => c.name() === "up");
+    const up = agentCommand.commands.find((c) => c.name() === "up");
     expect(up).toBeDefined();
     const optionFlags = up!.options.map((o) => o.long);
     expect(optionFlags).toEqual(expect.arrayContaining(["--dir", "--port", "--model"]));
   });
 
-  it("loads habitat.json via loadHabitatManifest and serves /health and /shell/", async () => {
-    await mkdir(join(rootDir, "habitat"), { recursive: true });
-    await writeFile(join(rootDir, "habitat", "INSTRUCTIONS.md"), "CLI test habitat.");
+  it("loads agent.json via loadAgentManifest and serves /health and /shell/", async () => {
+    await mkdir(join(rootDir, "agent"), { recursive: true });
+    await writeFile(join(rootDir, "agent", "INSTRUCTIONS.md"), "CLI test agent.");
     await writeFile(
-      join(rootDir, "habitat.json"),
+      join(rootDir, "agent.json"),
       JSON.stringify({
-        id: "cli-test-hab",
-        name: "CLI Test Habitat",
-        instructions: "habitat/INSTRUCTIONS.md",
+        id: "cli-test-agent",
+        name: "CLI Test Agent",
+        instructions: "agent/INSTRUCTIONS.md",
       }),
     );
 
-    const manifest = await loadHabitatManifest(rootDir);
-    const server = await serveHabitat({
+    const manifest = await loadAgentManifest(rootDir);
+    const server = await serveAgent({
       workspaceDir: manifest.rootDir,
       manifest,
       port: 0,
@@ -56,7 +57,7 @@ describe("@umwelten/cli", () => {
 
     const health = await fetch(`${server.url}/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toMatchObject({ status: "ok", id: "cli-test-hab" });
+    expect(await health.json()).toMatchObject({ status: "ok", id: "cli-test-agent" });
 
     const shell = await fetch(`${server.url}/shell/`);
     expect(shell.status).toBe(200);

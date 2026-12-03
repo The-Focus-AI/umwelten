@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describePlan, normalizeAgents, planProvision } from "./plan.js";
 import { readVolumeState } from "./volume-state.js";
-import type { HabitatConfig } from "../types.js";
+import type { AgentConfig } from "../types.js";
 import type { ProvisionIntent, ProvisionStep, VolumeState } from "./types.js";
 
 const WORK = "/data";
@@ -18,12 +18,12 @@ function emptyVolume(overrides: Partial<VolumeState> = {}): VolumeState {
   };
 }
 
-function config(overrides: Partial<HabitatConfig> = {}): HabitatConfig {
+function config(overrides: Partial<AgentConfig> = {}): AgentConfig {
   return { agents: [], ...overrides };
 }
 
 function plan(
-  cfg: HabitatConfig,
+  cfg: AgentConfig,
   volume: VolumeState,
   intent: ProvisionIntent = "refresh",
 ) {

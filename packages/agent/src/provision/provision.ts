@@ -7,7 +7,7 @@
  * token and exporting the `insteadOf` git config — and this process inherits
  * that environment, so authenticated clones work exactly as before.
  *
- *   pnpm exec tsx packages/habitat/src/provision/provision.ts [--refresh] [--dry-run]
+ *   pnpm exec tsx packages/agent/src/provision/provision.ts [--refresh] [--dry-run]
  *
  * Default intent is `start`: on a warm volume that is deliberately no work at
  * all, which is what keeps wake latency flat as Mounted repos are added.

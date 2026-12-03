@@ -1,11 +1,11 @@
 export {
-  HabitatManifestSchema,
-  HabitatAppConfigSchema,
-  HabitatShellConfigSchema,
+  AgentManifestSchema,
+  AgentAppConfigSchema,
+  AgentShellConfigSchema,
   McpEndpointConfigSchema,
-  loadHabitatManifest,
-  type HabitatManifest,
-  type ResolvedHabitatManifest,
+  loadAgentManifest,
+  type AgentManifest,
+  type ResolvedAgentManifest,
 } from "./manifest.js";
 
 export {
@@ -31,8 +31,8 @@ export {
 
 export {
   DEFAULT_SHELL_COMPONENTS,
-  serveHabitat,
+  serveAgent,
   type ConnectedEndpoint,
-  type ServeHabitatOptions,
-  type RunningHabitatServer,
+  type ServeAgentOptions,
+  type RunningAgentServer,
 } from "./server.js";
