@@ -52,7 +52,7 @@
     "@modelcontextprotocol/core": "2.4.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
-    "@neondatabase/serverless": "^1.2.1",
+    "@neondatabase/serverless": "^1.2.2",
     "better-sqlite3": "^13.2.0",
     "chalk": "^6.0.1",
     "cli-table3": "^0.6.5",
@@ -73,7 +73,7 @@
     "@umwelten/protocols": "workspace:*",
     "@umwelten/sessions": "workspace:*",
     "@umwelten/substrate": "workspace:*",
-    "rollup": "^4.68.8",
+    "rollup": "^4.69.1",
     "rollup-plugin-dts": "^6.5.1",
     "tsup": "^9.0.0",
     "typescript": "^5.9.3"
