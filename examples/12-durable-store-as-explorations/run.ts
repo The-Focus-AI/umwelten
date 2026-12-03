@@ -28,10 +28,10 @@ function check(name: string, ok: boolean, detail: string): void {
   results.push({ name, ok, detail });
 }
 
-/** One hash over every `habitat.sqlite*` file (database, WAL, shared memory). */
+/** One hash over every `agent.sqlite*` file (database, WAL, shared memory). */
 async function storeHash(dir: string): Promise<string> {
   const hash = createHash("sha256");
-  for (const f of (await readdir(dir)).filter((n) => n.startsWith("habitat.sqlite")).sort()) {
+  for (const f of (await readdir(dir)).filter((n) => n.startsWith("agent.sqlite")).sort()) {
     hash.update(f).update(await readFile(join(dir, f)));
   }
   return hash.digest("hex").slice(0, 16);
@@ -43,7 +43,7 @@ const FORK_QUESTION = "And what about running them locally?";
 const FORK_ANSWER = "Locally, watch mode is fine.";
 
 try {
-  // 1. A root conversation and a fork of it, persisted in habitat.sqlite.
+  // 1. A root conversation and a fork of it, persisted in agent.sqlite.
   const faux = fauxProvider({ provider: "faux", models: [{ id: "demo-1" }] });
   faux.setResponses([
     fauxAssistantMessage("Always run `pnpm test:run` instead of watch-mode `pnpm test`."),
@@ -64,7 +64,7 @@ try {
   await habitat.close();
   const before = await storeHash(workspace);
   for (const f of await readdir(workspace)) {
-    if (f.startsWith("habitat.sqlite")) await chmod(join(workspace, f), 0o444);
+    if (f.startsWith("agent.sqlite")) await chmod(join(workspace, f), 0o444);
   }
   await chmod(workspace, 0o555);
 
@@ -98,7 +98,7 @@ try {
     `fork has ${forked?.text.length ?? 0} message(s): the root's question, then its own turn`);
 
   const after = await storeHash(workspace);
-  const files = (await readdir(workspace)).filter((n) => n.startsWith("habitat.sqlite")).sort();
+  const files = (await readdir(workspace)).filter((n) => n.startsWith("agent.sqlite")).sort();
   check("store-untouched", before === after, `read-only ${files.join(", ")}: hash ${before} -> ${after}, no new files`);
 } finally {
   await chmod(workspace, 0o755);

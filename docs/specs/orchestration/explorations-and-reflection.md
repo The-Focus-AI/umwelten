@@ -2,8 +2,10 @@
 kind: spec
 id: explorations-and-reflection
 title: Cross-Harness Explorations, Session Search, Beats, and Knowledge Promotion
-layer: orchestration
-version: 5
+domain: orchestration
+tier: 1
+status: active
+version: 6
 ---
 
 ## Intent
@@ -22,7 +24,7 @@ Ingest persisted conversations across Pi (`~/.pi` JSONL v3 trees), Pi Durable (`
 
 ## Implementation Notes
 
-- **Read-only `pi-durable` access**: pi-durable 1.6's `SqliteStorage.open` always runs migrations (it writes even on a current store), so `PiDurableSessionAdapter` opens `habitat.sqlite` read-only itself: `file:…?immutable=1` when no `-wal` exists (no `-wal`/`-shm` files created), a plain read-only connection when a writer may be live. It reads `durable_schema.version`, skips any version other than `CURRENT_SQLITE_SCHEMA_VERSION` with a warning, and lets `SqliteStorage.open` run with only the no-op `INSERT OR IGNORE INTO durable_schema` filtered out; re-check that filter on a pi-durable upgrade (D-31).
+- **Read-only `pi-durable` access**: pi-durable 1.6's `SqliteStorage.open` always runs migrations (it writes even on a current store), so `PiDurableSessionAdapter` opens `agent.sqlite` (and historical `*.sqlite`) read-only itself: `file:…?immutable=1` when no `-wal` exists (no `-wal`/`-shm` files created), a plain read-only connection when a writer may be live. It reads `durable_schema.version`, skips any version other than `CURRENT_SQLITE_SCHEMA_VERSION` with a warning, and lets `SqliteStorage.open` run with only the no-op `INSERT OR IGNORE INTO durable_schema` filtered out; re-check that filter on a pi-durable upgrade (D-31).
 
 ## Verification
 

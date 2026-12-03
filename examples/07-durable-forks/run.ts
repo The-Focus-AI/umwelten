@@ -145,7 +145,7 @@ async function forkDrill(root: string, models: MutableModels, ref: ModelRef, ver
   }
 
   // 3. Look at the SQLite file: the fork is one row with a parent, and owns only its new entries.
-  const db = new DatabaseSync(join(workDir, "habitat.sqlite"), { readOnly: true });
+  const db = new DatabaseSync(join(workDir, "agent.sqlite"), { readOnly: true });
   try {
     const rows = db.prepare("SELECT id, record FROM conversations").all();
     const forks = rows.filter((r) => typeof r.record === "string" && "parent" in (JSON.parse(r.record) as object));
