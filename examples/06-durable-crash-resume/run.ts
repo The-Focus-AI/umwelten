@@ -2,7 +2,7 @@
 /**
  * Lab 06 — Durable crash resume.
  *
- * A child worker holds `habitat.sqlite` mid-turn (after a `write` tool result
+ * A child worker holds `agent.sqlite` mid-turn (after a `write` tool result
  * committed, while the next generation awaits the model). The parent sends
  * SIGKILL, reopens the same file, inspects it, and resumes the turn.
  *
@@ -133,24 +133,24 @@ function isWorkerMessage(v: unknown): v is WorkerMessage {
 async function runWorker(root: string): Promise<void> {
   const send = (msg: WorkerMessage) => process.send?.(msg);
   setInterval(() => undefined, 1_000); // stay alive until SIGKILL
-  let habitat: DurableAgent | undefined;
+  let agent: DurableAgent | undefined;
   const models = fauxModels(join(root, "owned-app"), () => {
     void (async () => {
-      if (!habitat) return;
-      send({ type: "stalled", entries: (await allEntries(await habitat.root())).map(summarize) });
+      if (!agent) return;
+      send({ type: "stalled", entries: (await allEntries(await agent.root())).map(summarize) });
     })();
   });
   try {
-    habitat = await DurableAgent.open({
+    agent = await DurableAgent.open({
       id: "crash-lab",
-      workDir: join(root, "habitat"),
+      workDir: join(root, "agent"),
       env: "local",
       ownedRepoRoot: join(root, "owned-app"),
       models,
       model: FAUX_REF,
     });
-    await habitat.ask("[crash] warm-up turn that fully commits");
-    const conv = await habitat.root();
+    await agent.ask("[crash] warm-up turn that fully commits");
+    const conv = await agent.root();
     await conv.submit({ type: "input", content: `[crash:stall] Write ${MARKER}, then answer.`, whenBusy: "followUp" }, CTX);
   } catch (err) {
     send({ type: "error", message: err instanceof Error ? err.message : String(err) });
@@ -185,31 +185,31 @@ async function crashDrill(root: string, live: { models: MutableModels; ref: Mode
     log(`worker pid=${worker.pid} is mid-turn with ${stalled.entries.length} committed entries:`);
     for (const e of stalled.entries) log(`  #${e.id} ${e.kind} · ${e.preview}`);
 
-    // 2. SIGKILL, wait for exit (one writer per habitat.sqlite), tamper with the side effect.
+    // 2. SIGKILL, wait for exit (one writer per agent.sqlite), tamper with the side effect.
     worker.kill("SIGKILL");
     const how = await exited;
     check("sigkill", how === "SIGKILL", `worker exited via ${how}`);
     await writeFile(join(owned, MARKER), TAMPERED);
 
     // 3. Reopen the same file, inspect, resume.
-    const habitat = await DurableAgent.open({
+    const agent = await DurableAgent.open({
       id: "crash-lab",
-      workDir: join(root, "habitat"),
+      workDir: join(root, "agent"),
       env: "local",
       ownedRepoRoot: owned,
       models: live?.models ?? fauxModels(owned),
       model: live?.ref ?? FAUX_REF,
     });
     try {
-      const inspection = await habitat.harness.inspect(CTX);
-      log(`reopened ${habitat.sqlitePath}; inspect(): scheduling=${inspection.scheduling}`);
+      const inspection = await agent.harness.inspect(CTX);
+      log(`reopened ${agent.sqlitePath}; inspect(): scheduling=${inspection.scheduling}`);
       for (const t of inspection.tasks) log(`  task #${t.record.id} ${t.record.kind} -> ${t.state.kind}`);
       const pending = inspection.tasks.map((t) => t.record.kind); // inspect() lists only unfinished tasks
       check("inspect", pending.some((k) => k.includes("generation")) && !pending.some((k) => k.includes("tool")), `unfinished tasks [${pending.join(", ")}]`);
 
-      const root0 = await habitat.root();
+      const root0 = await agent.root();
       if (live) await root0.configure({ model: live.ref }, CTX); // the resumed generation asks the live model
-      habitat.harness.resume();
+      agent.harness.resume();
       await root0.waitForIdle(CTX);
 
       const post = (await allEntries(root0)).map(summarize);
@@ -226,7 +226,7 @@ async function crashDrill(root: string, live: { models: MutableModels; ref: Mode
       const marker = existsSync(join(owned, MARKER)) ? await readFile(join(owned, MARKER), "utf8") : "";
       check("no-rerun", toolResults === 1 && marker === TAMPERED, `write tool results=${toolResults}, marker still holds the post-crash edit=${marker === TAMPERED}`);
     } finally {
-      await habitat.close();
+      await agent.close();
     }
   } finally {
     // On any failure path, kill a still-running worker and wait for it to exit so the temp root can be removed.

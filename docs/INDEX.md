@@ -53,9 +53,6 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 - [`orchestration/explorations-and-reflection`](./specs/orchestration/explorations-and-reflection.md) — Cross-harness `SourceSession` adapters (Pi JSONL v3, `pi-durable` SQLite, Claude Code, Cursor), ripgrep `searchSessions`, `Exploration` projection, deterministic beats, and knowledge promotion (`@umwelten/sessions`).
 - [`orchestration/evaluation-and-ranking`](./specs/orchestration/evaluation-and-ranking.md) — `EvalSuite` (`VerifyTask`, `JudgeTask`), `PairwiseRanker` Elo tournaments, calibrated `Jev` probability judgments, caching, and multi-dimension scorecards (`@umwelten/evaluation`).
 
-### Exchange Layer (Extracted to `The-Focus-AI/habitats-mycel`)
-- [`exchange/mycel-and-suppliers`](./specs/exchange/mycel-and-suppliers.md) — Historical spec for the Mycel Exchange and dial-in GPU Supplier agent (extracted from `umwelten` into `The-Focus-AI/habitats-mycel`; `@umwelten/pi` retains the HTTP Mycel client).
-
 ### Interfaces Layer
 - [`interfaces/protocols-and-extensions`](./specs/interfaces/protocols-and-extensions.md) — A2A v1.0 (`@leocavalcante/pi-a2a`), MCP client/server on the official SDK 2.x (protocol `2026-07-28`) preserving `ui://` resources, the MCP Skills extension (server catalog, host approval/verification, pi-durable `skill_load`), A2A↔MCP skill mapping, `mcp-serve` OAuth 2.1 server, published `umwelten` CLI bundle, and installable `@umwelten/pi` extensions (`@umwelten/protocols`, `@umwelten/pi`, `@umwelten/cli`, `umwelten`).
 - [`interfaces/labs`](./specs/interfaces/labs.md) — Prompt-first labs under `examples/NN-<slug>/` that each test one thing (README frontmatter, `PROMPT.md`, `FINDINGS.md`, offline `--smoke`), independent lab code, and the site's per-lab pages grouped by track.
@@ -64,5 +61,5 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 
 ## Ledgers & Immutable Verification Runs
 
-- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-58`).
+- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-59`).
 - [`runs/`](./runs/) — Immutable timestamped verification outputs (`<YYYY-MM-DDTHH-MM-SSZ>_<short-sha[-dirty]>/`).

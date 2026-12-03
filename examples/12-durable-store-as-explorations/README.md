@@ -2,7 +2,7 @@
 title: A pi-durable store as Explorations
 track: durable-agents
 status: learned
-tests: Projecting a directory with @umwelten/sessions turns a pi-durable habitat.sqlite into one Exploration per conversation, forks included, without writing to the store.
+tests: Projecting a directory with @umwelten/sessions turns a pi-durable agent.sqlite into one Exploration per conversation, forks included, without writing to the store.
 needs: [chat]
 run: pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --keep
 smoke: pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --smoke
@@ -14,7 +14,7 @@ smoke: pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --smoke
 pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --smoke
 ```
 
-The script runs one `DurableHabitat` turn, forks the conversation at the answer and runs a different turn on the fork, and closes the habitat. Then it makes `habitat.sqlite` and its directory read-only and projects the directory with `@umwelten/sessions` (`projectSessions`, then the pi-durable adapter's `getMessages`). It uses an offline faux model.
+The script runs one `DurableAgent` turn, forks the conversation at the answer and runs a different turn on the fork, and closes the agent. Then it makes `agent.sqlite` and its directory read-only and projects the directory with `@umwelten/sessions` (`projectSessions`, then the pi-durable adapter's `getMessages`). It uses an offline faux model.
 
 | Check | What it shows |
 | --- | --- |

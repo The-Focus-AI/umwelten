@@ -5,7 +5,7 @@ title: Host-Agnostic DurableAgents and Multi-Agent Host (@umwelten/agent)
 domain: orchestration
 tier: 1
 status: active
-version: 8
+version: 9
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -49,13 +49,12 @@ Run each Agent's conversations, forks, tasks, schedules, and UI state inside a h
 
 ## Verification
 
-1. **DurableAgent, Repo Scope & Provisioning Suite**: Run `pnpm --filter @umwelten/agent test` (`packages/agent/`) and `pnpm exec tsx examples/10-habitats-over-a2a/host.ts`.
+1. **DurableAgent, Repo Scope & Provisioning Suite**: Run `pnpm --filter @umwelten/agent test` (`packages/agent/`) and `pnpm exec tsx examples/10-agents-over-a2a/host.ts --smoke`.
 2. **Lifecycle labs**: `pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke`, `07-durable-forks`, `08-durable-cron-eviction`, `09-repo-guards`, and `27-side-questions-on-a-fork` (same flag) each exit 0; `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` checks the view split.
-3. **Per-agent egress proxy**: `pnpm exec tsx examples/05-zero-key-agents/run.ts --smoke` exits 0 with zero key hits in agent output and the audit log.
-4. **Client Environment Perimeter & Trace Suite**: Run `pnpm run demo:client-env -- --smoke` and verify correlated `llm.completion` + `http.egress` + `policy.denied` audit spans with zero secret leakage.
+3. **Egress & perimeter proxy (external)**: The zero-key MITM egress proxy (`05-zero-key-agents`) and client-environment perimeter (`_client-env`) were extracted to `The-Focus-AI/habitats-auth-proxy`.
 
 ## Open Callouts
 
-- **[client-environment-hybrid-egress]** describes the reverse-proxy `/egress/*` routes in `examples/_client-env`. D-14 chose a per-agent MITM forward proxy (Lab 05) instead; the perimeter has not adopted it yet. That proxy also drops the method/path ACLs this rule names: it only injects keys and blocks nothing (D-27).
+- **[client-environment-hybrid-egress]** originally described reverse-proxy `/egress/*` routes in the now-extracted `examples/_client-env` demo (moved with Lab 05 to `The-Focus-AI/habitats-auth-proxy`). D-14 chose a per-agent MITM forward proxy that only injects keys and blocks nothing (D-27).
 - **[zero-secret-habitat-runtime]** can fail in practice: importing `@umwelten/pi` loads the nearest `.env` above the working directory into the process, so an agent started below a `.env` holding keys gets them (D-15).
 - **[mounted-repo-read-only-boundary]** is enforced for `write` and `edit` only; `bash` can still write into a Mounted repository.

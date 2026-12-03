@@ -3168,7 +3168,7 @@ function renderDeckFeatureBanner(prefix: "." | ".."): string {
         </div>
         <div class="deck-feature-actions">
           <a class="button-primary" style="display:inline-flex;align-items:center;padding:0.55rem 1.05rem;background:var(--signal);color:#fff;border:1px solid var(--signal);font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none;" href="${prefix}/presentations/durable-agents-architecture/index.html">Launch Slide Deck (12 Slides) &rarr;</a>
-          <a class="filter-btn" href="https://github.com/The-Focus-AI/umwelten/tree/main/examples/_client-env">Inspect D-11 Example &rarr;</a>
+          <a class="filter-btn" href="https://github.com/The-Focus-AI/umwelten/tree/main/examples">Browse Agent Labs &rarr;</a>
         </div>
       </div>
     </section>`;
@@ -3225,10 +3225,12 @@ function buildLabsHubPage(labs: LoadedLab[]): string {
 
     <nav class="dept-switcher" id="lab-switcher" aria-label="Lab tracks">
       <button type="button" class="dept-pill is-active" data-track="all"><span>All Labs</span><span class="dept-pill-count">${labs.length}</span></button>
-      ${LAB_TRACKS.map(
-        (t) =>
-          `<button type="button" class="dept-pill" data-track="${t.id}"><span>${esc(t.label)}</span><span class="dept-pill-count">${labs.filter((l) => l.track === t.id).length}</span></button>`,
-      ).join("\n      ")}
+      ${LAB_TRACKS.filter((t) => labs.some((l) => l.track === t.id))
+        .map(
+          (t) =>
+            `<button type="button" class="dept-pill" data-track="${t.id}"><span>${esc(t.label)}</span><span class="dept-pill-count">${labs.filter((l) => l.track === t.id).length}</span></button>`,
+        )
+        .join("\n      ")}
     </nav>
 
     ${renderLabsByTrack(labs, ".")}

@@ -7,7 +7,7 @@ The example runs as three separate processes, each with one job:
 | Process | File | Interface | Role |
 | :--- | :--- | :--- | :--- |
 | **Skill server** | `skill-server.ts` (`:7701`) | MCP `/mcp` | Serves a skills directory and two tools. No model, no agent. |
-| **Agent** | `agent.ts` (`:7702`) | A2A `/.well-known/agent-card.json` + `/a2a` for other agents; JSON host API `/api/*` for its operator | The `DurableHabitat`: model, MCP connections, skill registry, approvals. No web page. |
+| **Agent** | `agent.ts` (`:7702`) | A2A `/.well-known/agent-card.json` + `/a2a` for other agents; JSON host API `/api/*` for its operator | The `DurableAgent`: model, MCP connections, skill registry, approvals. No web page. |
 | **Chat UI** | `chat-ui.ts` (`:7700`) | Web page | A thin client: serves the page (and `marked` for Markdown) and forwards `/api/*` to the agent. No state. |
 
 ```bash
@@ -47,7 +47,7 @@ Skill identity is `(server label, uri)`. Two servers can both serve `skill://dep
 - An **A2A agent skill** (agent card `skills[]`) says what an agent can do for you. It has no content.
 - An **MCP skill** is a `SKILL.md` package with a digest manifest that a host may load into its own model's context.
 
-A Habitat's A2A card may advertise the MCP skills it **serves** (`createA2ASurface({ servedMcpSkills })`), as agent skills with `id: "mcp-skill:<SKILL.md uri>"` and tag `mcp-skill`. It never advertises MCP skills it has **loaded** from elsewhere: those are per-conversation, approval-bound, third-party content. So the agent here advertises only itself, whatever skills it is using. Connecting another agent's A2A URL in the UI lists that agent's capabilities; they describe what it can do and are never loaded into this agent's context.
+An Agent's A2A card may advertise the MCP skills it **serves** (`createA2ASurface({ servedMcpSkills })`), as agent skills with `id: "mcp-skill:<SKILL.md uri>"` and tag `mcp-skill`. It never advertises MCP skills it has **loaded** from elsewhere: those are per-conversation, approval-bound, third-party content. So the agent here advertises only itself, whatever skills it is using. Connecting another agent's A2A URL in the UI lists that agent's capabilities; they describe what it can do and are never loaded into this agent's context.
 
 ## Pointing it at the standards skill server
 

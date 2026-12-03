@@ -2,7 +2,7 @@
 title: "Cron survives eviction"
 track: durable-agents
 status: learned
-tests: A sleeping durable HabitatCronTask keeps its wake().at deadline across HabitatHost idle eviction, and a transparent reload fires it on time and re-arms it.
+tests: A sleeping durable AgentCronTask keeps its wake().at deadline across AgentHost idle eviction, and a transparent reload fires it on time and re-arms it.
 needs: [text-generation]
 run: pnpm exec tsx examples/08-durable-cron-eviction/run.ts
 smoke: pnpm exec tsx examples/08-durable-cron-eviction/run.ts --smoke
@@ -11,7 +11,7 @@ deck: https://artifacts.thefocus.ai/a/bkgFgo2ilkg
 
 # Cron survives eviction
 
-A `HabitatHost` opens a Habitat with a `* * * * *` durable schedule and waits for its `HabitatCronTask` to sleep. The host evicts it from RAM, reopens it to show the deadline came back from SQLite, then warps the clock past the minute. A transparent reload fires the schedule and re-arms it.
+An `AgentHost` opens an Agent with a `* * * * *` durable schedule and waits for its `AgentCronTask` to sleep. The host evicts it from RAM, reopens it to show the deadline came back from SQLite, then warps the clock past the minute. A transparent reload fires the schedule and re-arms it.
 
 ## Run it
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Lab 17: an A2A habitat as one MCP tool.
+ * Lab 17: an A2A agent as one MCP tool.
  *
- * A DurableHabitat with one tool that returns a summary plus a ui:// view
+ * A DurableAgent with one tool that returns a summary plus a ui:// view
  * (`withUIResources`), driven by an offline faux model, is served over A2A
  * with `createA2ASurface({ uiResources: true, bearerToken })`. A thin bridge
  * holds that token and serves one MCP tool, `ask_<agent>(message)`, on an
@@ -33,7 +33,7 @@ const TOKEN = "lab17-a2a-secret-token";
 const VIEW_URI = "ui://builds/42";
 const MARKER = "lab17-build-status-view";
 
-// ── The habitat: one tool that returns a summary for the model and a view for the user ──
+// ── The agent: one tool that returns a summary for the model and a view for the user ──
 
 const showStatus = tool({
   description: "Show the status of a build. Returns a summary; the user sees a view.",
@@ -58,7 +58,7 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
 }
 
-async function startHabitat(workDir: string): Promise<Running> {
+async function startAgent(workDir: string): Promise<Running> {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "lab17" }] });
   faux.setResponses([
     fauxAssistantMessage([fauxToolCall("show_status", { build: 42 }, { id: "call-1" })], { stopReason: "toolUse" }),
@@ -66,7 +66,7 @@ async function startHabitat(workDir: string): Promise<Running> {
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: "build-agent",
     name: "build-agent",
     description: "Shows build status as a view.",
@@ -82,13 +82,13 @@ async function startHabitat(workDir: string): Promise<Running> {
     })();
   });
   const url = await listen(server);
-  handler = habitat.createA2ASurface({ endpointUrl: `${url}/a2a`, bearerToken: TOKEN, uiResources: true }).httpHandler;
+  handler = agent.createA2ASurface({ endpointUrl: `${url}/a2a`, bearerToken: TOKEN, uiResources: true }).httpHandler;
   return {
     url,
     async close() {
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
-      await habitat.close();
+      await agent.close();
     },
   };
 }
@@ -187,7 +187,7 @@ async function smoke(bridgeUrl: string, toolName: string): Promise<void> {
     check(
       "view-arrives",
       views.length === 1 && view?.uri === VIEW_URI && view.mimeType === "text/html" && html.includes(MARKER),
-      `${views.length} ui:// resource(s): ${views.map((v) => `${String(v.uri)} (${String(v.mimeType)}, ${typeof v.text === "string" ? v.text.length : 0} chars${typeof v.text === "string" && v.text.includes(MARKER) ? ", the habitat's HTML" : ""})`).join("; ") || "none"}`,
+      `${views.length} ui:// resource(s): ${views.map((v) => `${String(v.uri)} (${String(v.mimeType)}, ${typeof v.text === "string" ? v.text.length : 0} chars${typeof v.text === "string" && v.text.includes(MARKER) ? ", the agent's HTML" : ""})`).join("; ") || "none"}`,
     );
   } finally {
     await client.disconnect();
@@ -207,11 +207,11 @@ const root = await mkdtemp(join(tmpdir(), "umwelten-lab17-"));
 const running: Running[] = [];
 const smokeMode = process.argv.includes("--smoke");
 try {
-  const habitat = await startHabitat(join(root, "habitat"));
-  running.push(habitat);
-  const bridge = await startBridge(habitat.url, TOKEN);
+  const agent = await startAgent(join(root, "agent"));
+  running.push(agent);
+  const bridge = await startBridge(agent.url, TOKEN);
   running.push(bridge);
-  console.log(`habitat A2A: ${habitat.url}/a2a (bearer token held by the bridge)\nbridge MCP:  ${bridge.url} (tool ${bridge.toolName})`);
+  console.log(`agent A2A:  ${agent.url}/a2a (bearer token held by the bridge)\nbridge MCP: ${bridge.url} (tool ${bridge.toolName})`);
   if (smokeMode) {
     await smoke(bridge.url, bridge.toolName);
   } else {

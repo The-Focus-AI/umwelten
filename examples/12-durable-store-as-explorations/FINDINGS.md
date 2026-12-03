@@ -6,7 +6,7 @@ A pi-durable store reads cleanly as Explorations. A root conversation and a fork
 
 ## What going through it found
 
-- **Projection opened `habitat.sqlite` read-write.** pi-durable's `SqliteStorage.open` always runs migrations, so reading a store written by an older pi-durable would have migrated it in place, and a store the user can't write couldn't be read at all. The adapter now reads on a read-only connection that creates no files, and skips an older-schema store with a warning (D-31). With the old adapter this lab's read-only store projects 0 sessions.
+- **Projection opened `agent.sqlite` read-write.** pi-durable's `SqliteStorage.open` always runs migrations, so reading a store written by an older pi-durable would have migrated it in place, and a store the user can't write couldn't be read at all. The adapter now reads on a read-only connection that creates no files, and skips an older-schema store with a warning (D-31). With the old adapter this lab's read-only store projects 0 sessions.
 - **A hash alone didn't catch it.** The first version only compared file hashes, and the old read-write reader passed: on a current store, pi-durable's migration writes left no trace in the main file. Making the store read-only is what turns a writing reader into a failure.
 - **The lab tested three things.** It also loaded `@umwelten/pi` onto a stand-in host to promote a hard-coded rule into `FACTS.md`, and printed that session search can't find the conversation. Both are out:
   - **Promotion** promoted a constant, not something read from the conversation, so it showed the tool writes a file and nothing about Explorations. It becomes its own lab once it promotes from a projected conversation.
@@ -29,7 +29,7 @@ A pi-durable store reads cleanly as Explorations. A root conversation and a fork
   PASS  one-per-conversation: 2 pi-durable session(s), 2 Exploration(s) for root + 1 fork
   PASS  root-unchanged: root has 2 message(s) and none from the fork
   PASS  fork-inherits-and-diverges: fork has 4 message(s): the root's question, then its own turn
-  PASS  store-untouched: read-only habitat.sqlite: hash 285625d2d34a543a -> 285625d2d34a543a, no new files
+  PASS  store-untouched: read-only agent.sqlite: hash 285625d2d34a543a -> 285625d2d34a543a, no new files
 
   4/4 passed
 ```

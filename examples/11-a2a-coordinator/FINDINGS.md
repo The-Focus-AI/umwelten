@@ -2,18 +2,18 @@
 
 ## The answer
 
-The real `pi` CLI with `@leocavalcante/pi-a2a` drives two remote `DurableHabitat` A2A agents. `/a2a list`, `/a2a send` and `/a2a result` work against both, each agent accepts only its own bearer token, and live on DeepSeek V4.1 Flash through Mycel a model running in pi called `a2a_agents`, messaged both agents and summarized their answers.
+The real `pi` CLI with `@leocavalcante/pi-a2a` drives two remote `DurableAgent` A2A agents. `/a2a list`, `/a2a send` and `/a2a result` work against both, each agent accepts only its own bearer token, and live on DeepSeek V4.1 Flash through Mycel a model running in pi called `a2a_agents`, messaged both agents and summarized their answers.
 
 ## What going through it found
 
-- **The live coordinator turn could never have worked.** It started `pi` without `--model`, so pi used its own default model, which had no key: "No API key found for the selected model". The habitats did use `--model`, so everything up to the coordinator turn passed. pi now gets the same model.
+- **The live coordinator turn could never have worked.** It started `pi` without `--model`, so pi used its own default model, which had no key: "No API key found for the selected model". The agents did use `--model`, so everything up to the coordinator turn passed. pi now gets the same model.
 - **pi has no Mycel provider.** `@umwelten/pi` knows `mycel:`, but the `pi` CLI only knows providers from its catalog and `models.json`. The lab writes a `models.json` with a `mycel` provider (`openai-completions`, `apiKey: "$MYCEL_API_KEY"`, `X-Mycel-End-User`, `cacheControlFormat: "anthropic"`) into a temp dir and passes `--agent-dir`, so the user's `~/.pi/agent` is untouched. Anyone pointing their own pi at Mycel needs the same entry; `@umwelten/pi` could ship it as a pi extension.
 - **The live turn didn't check delegation.** It only required pi to exit 0, so a model that answered without calling the agents would pass. It now counts A2A POSTs per agent during the turn and requires both to be above zero.
 - **Only a missing token was tested.** The lab now also sends the researcher's token to the reviewer and requires 401.
 - **The recorded live pass didn't reproduce.** A later review reran it. The coordinator prompt said "call a2a_send on both" but gave no message, so DeepSeek called `a2a_agents` and then refused ("a2a_send requires a concrete message"). The prompt now gives each agent a concrete message (Redis-cache risks for researcher, a token-leak audit for reviewer) and asks for a 3-bullet summary.
 - **The delegation counter counted rejected requests.** It counted every POST to `/a2a` before auth, so a 401 counted as delegation. It now counts only responses with status 200.
 - **The default `--model` was a direct vendor model** (`google:gemini-4-hydrogen`), which breaks D-28 (models only through Mycel). It is now `mycel:deepseek/deepseek-v4.1-flash`.
-- **`/a2a send` had a fixed 60 s timeout.** A live habitat turn under load can take longer. `--live` now uses 120 s, the same as the coordinator turn.
+- **`/a2a send` had a fixed 60 s timeout.** A live agent turn under load can take longer. `--live` now uses 120 s, the same as the coordinator turn.
 
 ## Gotchas
 
@@ -24,7 +24,7 @@ The real `pi` CLI with `@leocavalcante/pi-a2a` drives two remote `DurableHabitat
 
 ## Not tested
 
-- A coordinator habitat between pi and the agents, busy-agent rejection and self-delegation. That is the "coordinator mesh" prompt in the README.
+- A coordinator agent between pi and the agents, busy-agent rejection and self-delegation. That is the "coordinator mesh" prompt in the README.
 - Agents on other machines, and TLS.
 
 ## Smoke run

@@ -2,7 +2,7 @@
 title: "Mounted repos stay read-only"
 track: durable-agents
 status: learned
-tests: createRepoScopeExtension lets a Habitat read a Mounted directory but blocks writes to it, leaving its checksum unchanged.
+tests: createRepoScopeExtension lets an Agent read a Mounted directory but blocks writes to it, leaving its checksum unchanged.
 needs: [tool-calling]
 run: pnpm exec tsx examples/09-repo-guards/run.ts
 smoke: pnpm exec tsx examples/09-repo-guards/run.ts --smoke
@@ -11,7 +11,7 @@ deck: https://artifacts.thefocus.ai/a/bkgFgo2ilkg
 
 # Mounted repos stay read-only
 
-A `DurableHabitat` with `env: "local"` gets an Owned git repo and a Mounted library. `DurableHabitat.open` installs `createRepoScopeExtension`. The lab asks for a `read` and a `write` on `mounted-lib/version.txt` and checks that only the read goes through.
+A `DurableAgent` with `env: "local"` gets an Owned git repo and a Mounted library. `DurableAgent.open` installs `createRepoScopeExtension`. The lab asks for a `read` and a `write` on `mounted-lib/version.txt` and checks that only the read goes through.
 
 ## Run it
 

@@ -7,7 +7,7 @@ A fork is one `conversations` row with `parent: { conversationId, at }`. No entr
 ## Gotchas
 
 - **Fork ids are record ids.** The fork's conversation id (20 in the smoke run) comes from the shared id sequence, not a small counter.
-- **Querying the SQLite file directly:** the `record` column is JSON. Close the habitat before opening the file, and open it read-only.
+- **Querying the SQLite file directly:** the `record` column is JSON. Close the agent before opening the file, and open it read-only.
 - **Live models may use extra tools.** On GLM, turn 2 ran `bash` before `write`. No check depends on which tools ran.
 - **`--live` through Mycel needs `MYCEL_URL`.** It defaults to `localhost:7438`. Use `MYCEL_URL=https://mycel.thefocus.ai`.
 

@@ -559,7 +559,7 @@
   <main class="deck-viewport" id="deck">
 
     <!-- SLIDE: COVER -->
-    <section class="slide dark active" data-title="Cover: Ontology Agent With ui:// Views" data-notes="Lab 04 builds the agent half of a chat product from pi and pi-durable primitives. A DurableHabitat answers finance questions from an ontology and returns each answer twice: a one-line summary for the model and a ui:// HTML view of the facts for the user. The existing mcp-skills-chat client renders the views. The last part of the deck covers views that talk back: the home lights panel. Numbers come from run.ts --smoke and live runs on GLM-5.3-Flash through Mycel.">
+    <section class="slide dark active" data-title="Cover: Ontology Agent With ui:// Views" data-notes="Lab 13 builds the agent half of a chat product from pi and pi-durable primitives. A DurableAgent answers finance questions from an ontology and returns each answer twice: a one-line summary for the model and a ui:// HTML view of the facts for the user. The existing mcp-skills-chat client renders the views. The last part of the deck covers views that talk back: the home lights panel. Numbers come from run.ts --smoke and live runs on GLM-5.3-Flash through Mycel.">
       <div class="topbar">
         <span class="slide-kicker">Umwelten Labs · Lab 04 Walkthrough</span>
         <span class="slide-num">01 / 08</span>
@@ -575,7 +575,7 @@
         <div class="grid-4">
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
             <div class="mono-label">Agent</div>
-            <p class="copy" style="margin-top: 6px;"><code>DurableHabitat</code> + one plain <code>query_ontology</code> tool.</p>
+            <p class="copy" style="margin-top: 6px;"><code>DurableAgent</code> + one plain <code>query_ontology</code> tool.</p>
           </div>
           <div class="card dark-card" style="border-top: 3px solid var(--rand-blue);">
             <div class="mono-label">Views</div>
@@ -598,7 +598,7 @@
     </section>
 
     <!-- SLIDE: FLOW -->
-    <section class="slide" data-title="One Tool Result, Two Destinations" data-notes="query_ontology returns withUIResources(summary, view). The habitat tool bridge splits it: the ui:// view goes to the tool result's details.uiResources and to ConversationUIResourcesDoc, and the model only gets the summary object. The chat client reads views from the transcript and renders them in iframes.">
+    <section class="slide" data-title="One Tool Result, Two Destinations" data-notes="query_ontology returns withUIResources(summary, view). The agent tool bridge splits it: the ui:// view goes to the tool result's details.uiResources and to ConversationUIResourcesDoc, and the model only gets the summary object. The chat client reads views from the transcript and renders them in iframes.">
       <div class="topbar">
         <span class="slide-kicker">Architecture</span>
         <span class="slide-num">02 / 08</span>
@@ -618,7 +618,7 @@
               <text x="79" y="144" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#1a1a1a">Chat client</text>
               <text x="79" y="162" text-anchor="middle" font-family="Courier Prime, monospace" font-size="10" fill="#524f47">chat-ui.ts</text>
               <rect x="196" y="110" width="160" height="76" rx="4" fill="#faf8f2" stroke="#d93025" stroke-width="2"/>
-              <text x="276" y="136" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#d93025">DurableHabitat</text>
+              <text x="276" y="136" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#d93025">DurableAgent</text>
               <text x="276" y="154" text-anchor="middle" font-family="Courier Prime, monospace" font-size="10" fill="#524f47">tool bridge</text>
               <text x="276" y="170" text-anchor="middle" font-family="Courier Prime, monospace" font-size="10" fill="#524f47">ontology-agent</text>
               <rect x="410" y="14" width="216" height="56" rx="4" fill="#1a1a1a"/>
@@ -628,7 +628,7 @@
               <text x="518" y="144" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#0055aa">Model context</text>
               <text x="518" y="162" text-anchor="middle" font-family="Courier Prime, monospace" font-size="10" fill="#524f47">summary · ~45 tokens</text>
               <rect x="410" y="226" width="216" height="56" rx="4" fill="#faf8f2" stroke="#1a1a1a"/>
-              <text x="518" y="250" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#1a1a1a">habitat.sqlite</text>
+              <text x="518" y="250" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#1a1a1a">agent.sqlite</text>
               <text x="518" y="268" text-anchor="middle" font-family="Courier Prime, monospace" font-size="10" fill="#524f47">ConversationUIResourcesDoc</text>
               <line x1="144" y1="138" x2="194" y2="138" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#l4a)"/>
               <text x="148" y="130" font-family="Courier Prime, monospace" font-size="9.5" fill="#1a1a1a">/api/chat</text>
@@ -643,17 +643,17 @@
           <div style="display: flex; flex-direction: column; gap: 12px;">
             <div class="card accent-blue">
               <h3 class="card-head">The Fix That Made It Work</h3>
-              <p class="copy"><code>DurableHabitat.open({ tools })</code> used to JSON-stringify the whole result for the model. Its bridge now moves the <code>ui://</code> part to <code>details.uiResources</code>.</p>
+              <p class="copy"><code>DurableAgent.open({ tools })</code> used to JSON-stringify the whole result for the model. Its bridge now moves the <code>ui://</code> part to <code>details.uiResources</code>.</p>
             </div>
             <div class="card accent-red">
               <h3 class="card-head">Durable Views</h3>
-              <p class="copy">Views live in the tool result entry and the doc, so reopening <code>habitat.sqlite</code> brings back the transcript with its views.</p>
+              <p class="copy">Views live in the tool result entry and the doc, so reopening <code>agent.sqlite</code> brings back the transcript with its views.</p>
             </div>
           </div>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Ref: packages/habitat/src/durable/extensions.ts · examples/13-ui-views-from-tools/agent.ts</span>
+        <span>Ref: packages/agent/src/durable/extensions.ts · examples/13-ui-views-from-tools/agent.ts</span>
         <span>02 / 08</span>
       </div>
     </section>
@@ -820,7 +820,7 @@ Why isn't INV-1051 overdue?            44 tokens    2,730 tokens of HTML  graph<
             </div>
             <div class="card accent-red">
               <h3 class="card-head">Guard: <code>callToolForApp</code></h3>
-              <p class="copy">Only tools the server listed and marked visible to apps. The habitat bridge skips app-only tools for the model.</p>
+              <p class="copy">Only tools the server listed and marked visible to apps. The agent bridge skips app-only tools for the model.</p>
             </div>
             <div class="card">
               <h3 class="card-head">Reloads Keep State</h3>

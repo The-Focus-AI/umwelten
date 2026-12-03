@@ -16,7 +16,7 @@ Umwelten builds **strictly what is not built into Pi (`@earendil-works/pi-*`) an
 3. **Tests**: Always run `pnpm test:run` (never watch-mode `pnpm test`). Prefer end-to-end verification in `docs/specs/` + `docs/runs/` (`session-spec-verify`) and concise contract tests over granular mock-heavy unit tests.
 4. **Gemini models**: Never use `gemini-2` models; always use `gemini-3` (e.g. `gemini-3-flash-preview`).
 5. **Environment variables**: Prefix live CLI/eval commands with `dotenvx run --` when reading keys from `.env`. `loadEnv()` automatically bridges `GOOGLE_GENERATIVE_AI_API_KEY` → `GEMINI_API_KEY`.
-6. **Host-agnostic Durable Habitats**: Keep `DurableHabitat` and `HabitatHost` generic over `pi-durable` `Storage` and `ExecutionEnv` — never couple to Cloudflare Workers / `workerd`.
+6. **Host-agnostic Durable Agents**: Keep `DurableAgent` and `AgentHost` generic over `pi-durable` `Storage` and `ExecutionEnv` — never couple to Cloudflare Workers / `workerd`.
 
 ## Workspace DAG (8 Packages)
 
@@ -26,10 +26,10 @@ Umwelten builds **strictly what is not built into Pi (`@earendil-works/pi-*`) an
 @umwelten/sessions    (0 internal deps — Pi JSONL, Pi Durable SQLite, Claude Code, Cursor → Explorations, search, promotion)
   └── @umwelten/pi    (Installable pi-package extension + thin @earendil-works/pi-ai turn/structured helpers + HTTP Mycel client)
         ├── @umwelten/evaluation (EvalSuite, PairwiseRanker Elo, calibrated Jev judgments, scorecards)
-        └── @umwelten/habitat    (DurableHabitat, HabitatHost, & self-contained serveHabitat() runtime + A2A 1.0 + repo guards + ui://)
+        └── @umwelten/agent      (DurableAgent, AgentHost, & self-contained serveAgent() runtime + A2A 1.0 + repo guards + ui://)
               ↑ (also depends on @umwelten/protocols & @umwelten/substrate)
 
-@umwelten/cli + umwelten (CLI entry `sessions | habitat up` & published tsup bundle)
+@umwelten/cli + umwelten (CLI entry `sessions | agent up` & published tsup bundle)
 ```
 
 Note: Operational services were extracted to separate repositories:
@@ -45,12 +45,11 @@ pnpm typecheck                                        # Typecheck all 8 packages
 pnpm test:run                                         # Offline contract test suite (~20s)
 pnpm lint                                             # ESLint across packages and examples
 pnpm -r build                                         # Build packages/umwelten/dist
-pnpm run cli -- habitat up --dir <path> --port 7460   # Boot a self-contained Habitat + Umwelten Shell from habitat.json
+pnpm run cli -- agent up --dir <path> --port 7460     # Boot a self-contained Agent + Umwelten Shell from agent.json
 
 # Labs (examples/NN-slug/; each README's frontmatter has its smoke command)
 pnpm tsx examples/12-durable-store-as-explorations/run.ts      # pi-durable store -> Explorations, read-only
-pnpm tsx examples/10-habitats-over-a2a/host.ts             # HabitatHost + A2A 1.0 JSON-RPC over SQLite
-pnpm tsx examples/20-system-one-decisions/run.ts --smoke             # System One decision models ranked by Brier (--live for Mycel)
+pnpm tsx examples/10-agents-over-a2a/host.ts                   # AgentHost + A2A 1.0 JSON-RPC over SQLite
 pnpm run demo:mcp-skills                              # MCP skills chat host ↔ skill server E2E (examples/_chat)
 pnpm run demo:focus-skills                            # Focus skills server (apps/focus-skills): GitHub sign-in, skills, usage rows E2E
 ```

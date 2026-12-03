@@ -12,7 +12,7 @@ smoke: pnpm exec tsx examples/25-spec-verify-catches-planted-bugs/run.ts
 
 Built from [`PROMPT.md`](./PROMPT.md). What it taught us is in [`FINDINGS.md`](./FINDINGS.md).
 
-Split out of [Lab 21](../21-eject-standalone-agent/), whose plan graded spec-verify against specs it had just written itself, so a gate that passed everything would have looked fine. Here the ground truth is planted: a small habitat service with a spec pack of, say, six rules, two of which the code deliberately breaks.
+Split out of Lab 21 (moved to `habitats-agent`), whose plan graded spec-verify against specs it had just written itself, so a gate that passed everything would have looked fine. Here the ground truth is planted: a small agent service with a spec pack of, say, six rules, two of which the code deliberately breaks.
 
 The checks:
 

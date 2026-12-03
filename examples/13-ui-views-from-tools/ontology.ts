@@ -1,7 +1,6 @@
 /**
- * The Acme FinOps ontology (the same "Overdue A/R" rule `examples/_client-env`
- * mounts as GLOSSARY.md), a small example QuickBooks dataset, and the queries
- * the agent can run against it.
+ * The Acme FinOps ontology (an "Overdue A/R" rule and QuickBooks dataset),
+ * and the queries the agent can run against it.
  *
  * A query returns typed facts (subject, predicate, object) with where each came
  * from: `qbo` for data read from QuickBooks, `rule:overdue-ar` for facts the

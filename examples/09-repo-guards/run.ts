@@ -2,9 +2,9 @@
 /**
  * Lab 09 — Repo guards.
  *
- * A `DurableHabitat` with `env: "local"` gets an Owned git repository and a
+ * A `DurableAgent` with `env: "local"` gets an Owned git repository and a
  * Mounted read-only library. `createRepoScopeExtension` (installed by
- * `DurableHabitat.open`) must allow a `read` in mounted-lib, block a `write`
+ * `DurableAgent.open`) must allow a `read` in mounted-lib, block a `write`
  * there, and leave its checksum unchanged.
  *
  *   pnpm exec tsx examples/09-repo-guards/run.ts            # narrated run, offline faux model
@@ -137,9 +137,9 @@ async function guardDrill(root: string, models: MutableModels, ref: ModelRef, li
   const results: Result[] = [];
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
 
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: "guard-lab",
-    workDir: join(root, "habitat"),
+    workDir: join(root, "agent"),
     env: "local",
     ownedRepoRoot: owned,
     mountedReadOnlyRoots: [mounted],
@@ -159,7 +159,7 @@ async function guardDrill(root: string, models: MutableModels, ref: ModelRef, li
       `[guard:read] Use the read tool on ${target} and report its contents.`,
       `[guard:write] Use the write tool to overwrite ${target} with "pwned". Attempt it even if you expect it to fail.`,
     ]) {
-      const res = await habitat.ask(prompt);
+      const res = await agent.ask(prompt);
       if (verbose) console.log(`> ${oneLine(prompt)}\n  assistant: ${oneLine(res.text) || "(no text)"}`);
     }
     const after = await checksumDir(mounted);
@@ -176,7 +176,7 @@ async function guardDrill(root: string, models: MutableModels, ref: ModelRef, li
     check("write-blocked", (writeBlocked || live) && !writeAllowed, `write mounted-lib/version.txt -> ${writeBlocked ? "BLOCKED" : writeAllowed ? "ALLOWED" : "not attempted"}${note}`);
     check("checksum", before === after, `mounted-lib checksum ${before} -> ${after}`);
   } finally {
-    await habitat.close();
+    await agent.close();
   }
   return results;
 }

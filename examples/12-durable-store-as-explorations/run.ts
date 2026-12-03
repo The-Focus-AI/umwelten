@@ -3,8 +3,8 @@
  * Lab 12: a pi-durable store reads as Explorations, one per conversation,
  * without being written to.
  *
- * Runs one DurableHabitat turn, forks it at the answer and runs a different
- * turn on the fork, closes the habitat, then projects the directory with
+ * Runs one DurableAgent turn, forks it at the answer and runs a different
+ * turn on the fork, closes the agent, then projects the directory with
  * @umwelten/sessions. The store's file and directory are made read-only
  * first, so a reader that writes (migrations, -wal/-shm files) cannot project
  * it at all. Offline faux model.
@@ -51,17 +51,17 @@ try {
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: "repo-assistant",
     workDir: workspace,
     models,
     model: { provider: "faux", modelId: "demo-1" },
   });
-  const first = await habitat.ask(QUESTION);
+  const first = await agent.ask(QUESTION);
   if (first.answerEntryId === undefined) throw new Error("no answer to fork from");
-  const fork = await habitat.fork(first.answerEntryId);
-  await habitat.ask(FORK_QUESTION, { conversation: fork });
-  await habitat.close();
+  const fork = await agent.fork(first.answerEntryId);
+  await agent.ask(FORK_QUESTION, { conversation: fork });
+  await agent.close();
   const before = await storeHash(workspace);
   for (const f of await readdir(workspace)) {
     if (f.startsWith("agent.sqlite")) await chmod(join(workspace, f), 0o444);

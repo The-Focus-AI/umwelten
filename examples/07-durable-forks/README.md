@@ -2,7 +2,7 @@
 title: "Forks copy nothing"
 track: durable-agents
 status: learned
-tests: Forking a DurableHabitat conversation at an entry creates one conversations row with a parent, copies no entries, and leaves the parent's entries unchanged.
+tests: Forking a DurableAgent conversation at an entry creates one conversations row with a parent, copies no entries, and leaves the parent's entries unchanged.
 needs: [tool-calling]
 run: pnpm exec tsx examples/07-durable-forks/run.ts
 smoke: pnpm exec tsx examples/07-durable-forks/run.ts --smoke
@@ -10,7 +10,7 @@ smoke: pnpm exec tsx examples/07-durable-forks/run.ts --smoke
 
 # Forks copy nothing
 
-The lab runs two turns on a `DurableHabitat` root, forks at the first answer, and runs a different turn on the fork. It checks what the fork sees and that the parent is untouched, then reads `habitat.sqlite` to show the fork is one row that points at its parent and stores only its own entries.
+The lab runs two turns on a `DurableAgent` root, forks at the first answer, and runs a different turn on the fork. It checks what the fork sees and that the parent is untouched, then reads `agent.sqlite` to show the fork is one row that points at its parent and stores only its own entries.
 
 ## Run it
 
@@ -28,12 +28,12 @@ Add `--keep` to keep the temp root.
 | --- | --- |
 | `inherits-to-fork-point` | The fork sees exactly the parent's entries up to the fork point, not the parent's later turn. |
 | `parent-unchanged` | The parent's entry records are identical (ids and content) before and after the fork's turn. |
-| `one-row` | `habitat.sqlite` has exactly one `conversations` row with `parent: { conversationId, at }`, pointing at the root. |
+| `one-row` | `agent.sqlite` has exactly one `conversations` row with `parent: { conversationId, at }`, pointing at the root. |
 | `zero-copy` | The `entries` rows stored under the fork are only its own new entries. |
 
 ## Break it
 
-In `DurableHabitat.fork` ([durable-habitat.ts](../../packages/habitat/src/durable/durable-habitat.ts)), fork from the parent's latest entry instead of `atEntryId`. `inherits-to-fork-point` fails (the fork sees 7 entries instead of 3) and the smoke exits 1.
+In `DurableAgent.fork` ([durable-agent.ts](../../packages/agent/src/durable/durable-agent.ts)), fork from the parent's latest entry instead of `atEntryId`. `inherits-to-fork-point` fails (the fork sees 7 entries instead of 3) and the smoke exits 1.
 
 ## Files
 

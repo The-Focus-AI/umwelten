@@ -6,7 +6,7 @@
 
 ## Gotchas
 
-- **The guard is installed for you.** `DurableHabitat.open` installs `createRepoScopeExtension` only when `env` is set. Without `env`, there are no coding tools and nothing to guard.
+- **The guard is installed for you.** `DurableAgent.open` installs `createRepoScopeExtension` only when `env` is set. Without `env`, there are no coding tools and nothing to guard.
 - **Live models may refuse the guard drill.** In one live run of the old torture box, GLM declined to attempt the mounted write, so the block never fired. Live mode accepts that as long as no write was allowed and the checksum is unchanged; offline mode requires the block.
 - **Tell `ERROR` from `BLOCKED` by the diagnostic.** Both have `isError`. Only a block has a diagnostic with code `blocked`.
 - **Paths are resolved against the Owned root.** Relative paths in tool calls resolve there, so the instructions ask for absolute paths.

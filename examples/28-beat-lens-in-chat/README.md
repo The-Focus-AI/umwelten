@@ -32,7 +32,7 @@ The same tab appears on any `_chat` agent: `pnpm tsx examples/_chat/agent.ts --w
 
 ## How it fits together
 
-- [`_chat/beats.ts`](../_chat/beats.ts) lists beats from the conversation's entries and asks questions. `ask` checks the beat is finished, claims the beat's lens before any `await` (so two quick clicks make one fork), forks with `habitat.fork(answerEntryId, { from, tools: [], instructions })`, and runs `habitat.ask` on the fork in the background.
+- [`_chat/beats.ts`](../_chat/beats.ts) lists beats from the conversation's entries and asks questions. `ask` checks the beat is finished, claims the beat's lens before any `await` (so two quick clicks make one fork), forks with `agent.fork(answerEntryId, { from, tools: [], instructions })`, and runs `agent.ask` on the fork in the background.
 - [`_chat/agent.ts`](../_chat/agent.ts) adds `state.beats` (and `state.beatsError` if listing fails), `state.ui.beats.lenses`, and `POST /api/beats/ask` → `202 { forkId }`. It records the main turn in flight (`beatsBefore`, `prompt`), so the right beat shows as running even before its user entry is committed.
 - [`_chat/ui/index.html`](../_chat/ui/index.html) shows the tab only when `state.beats` exists and wraps each beat's messages in the stream in a group it can highlight.
 
@@ -54,7 +54,7 @@ All requests go through the chat page's `/api/*` proxy, as the browser sends the
 
 ## Break it
 
-In [`_chat/beats.ts`](../_chat/beats.ts), drop `tools: []` from the `habitat.fork(at, …)` call. The fork keeps the parent's coding tools, the adversarial model writes `lens-leak.txt`, and four checks fail (`lens-answer-arrives`, `lens-never-reaches-a-tool`, `earlier-beat-askable-while-running`, `main-continues-unchanged`); the smoke exits 1.
+In [`_chat/beats.ts`](../_chat/beats.ts), drop `tools: []` from the `agent.fork(at, …)` call. The fork keeps the parent's coding tools, the adversarial model writes `lens-leak.txt`, and four checks fail (`lens-answer-arrives`, `lens-never-reaches-a-tool`, `earlier-beat-askable-while-running`, `main-continues-unchanged`); the smoke exits 1.
 
 ## Files
 

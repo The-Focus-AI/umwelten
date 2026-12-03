@@ -192,7 +192,7 @@ async function smoke(): Promise<number> {
   };
   /** The newest assistant entry in the main conversation, read from the store: the answer that ended the turn. */
   const newestAnswerId = async (): Promise<string | undefined> => {
-    const main = await agent.habitat.root();
+    const main = await agent.agent.root();
     const page = await main.entries({ order: "descending" }, 20, undefined, BACKGROUND_CONTEXT);
     const e = page.items.find((x) => x.model?.[0]?.role === "assistant");
     return e ? String(e.id) : undefined;

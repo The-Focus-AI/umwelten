@@ -5,7 +5,7 @@ Checked live in the chat client on `mycel:z-ai/glm-5.3-flash`: the model chose `
 ## Answers
 
 - **View tool calls never touch the model.** They go panel → chat page (postMessage) → agent (`POST /api/apps/tools/call`) → `RemoteMcpClient.callToolForApp` → MCP server, and back under the same JSON-RPC id. Routing through the agent keeps the MCP connection and its credentials server-side, where visibility is enforced.
-- **`_meta.ui.visibility` decides who sees a tool.** `callToolForApp` refuses tools the server didn't list or didn't mark visible to apps; the habitat bridge skips app-only tools when registering tools for the model. A habitat test fails without that skip.
+- **`_meta.ui.visibility` decides who sees a tool.** `callToolForApp` refuses tools the server didn't list or didn't mark visible to apps; the agent bridge skips app-only tools when registering tools for the model. An agent test fails without that skip.
 
 ## Gotchas
 

@@ -3,7 +3,7 @@
 ```text
 Build a lab under `examples/14-two-way-mcp-app/`: an MCP server for home lights whose `ui://home-lights/panel` view works in both directions inside the chat client in `examples/_chat/`.
 
-Read first: `packages/protocols/src/mcp/client/remote.ts` (`callToolForApp`, `mcpToolVisibility`), `packages/habitat/src/durable/extensions.ts` (`bridgeMcpClientToExtension` skips tools not visible to the model), `examples/_chat/agent.ts` (`POST /api/apps/tools/call`) and `examples/_chat/ui/index.html` (the MCP Apps host: ui/initialize, tools/call, ui/message, ui/open-link).
+Read first: `packages/protocols/src/mcp/client/remote.ts` (`callToolForApp`, `mcpToolVisibility`), `packages/agent/src/durable/extensions.ts` (`bridgeMcpClientToExtension` skips tools not visible to the model), `examples/_chat/agent.ts` (`POST /api/apps/tools/call`) and `examples/_chat/ui/index.html` (the MCP Apps host: ui/initialize, tools/call, ui/message, ui/open-link).
 
 Requirements:
 1. `server.ts` exports `startHomeServer({ port })` and runs standalone with `--port` (default 7710). Five rooms with on/off and brightness, kept in memory.

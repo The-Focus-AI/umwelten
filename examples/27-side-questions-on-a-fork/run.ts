@@ -152,9 +152,9 @@ async function drill(root: string, models: MutableModels, ref: ModelRef, request
   const check = (name: string, ok: boolean, detail: string) => results.push([name, ok, detail]);
   const requestsIn = (p: string) => requests.filter((r) => r.phase === p);
 
-  const habitat = await DurableAgent.open({
+  const agent = await DurableAgent.open({
     id: "side-questions",
-    workDir: join(root, "habitat"),
+    workDir: join(root, "agent"),
     env: "local",
     ownedRepoRoot: owned,
     models,
@@ -162,13 +162,13 @@ async function drill(root: string, models: MutableModels, ref: ModelRef, request
     instructions: `You are a coding agent. Your repository is ${owned}. Always pass absolute paths to tools.`,
   });
   try {
-    const main = await habitat.root();
+    const main = await agent.root();
 
     // 1. Two beats on the main conversation.
     const answers = [];
     for (const [i, prompt] of BEATS.entries()) {
       phase.now = `beat-${i + 1}`;
-      const res = await habitat.ask(prompt, { conversation: main });
+      const res = await agent.ask(prompt, { conversation: main });
       log(`\n[beat ${i + 1}] ${prompt}\n  agent #${res.answerEntryId ?? "?"}: ${oneLine(res.text) || "(no text)"}`);
       answers.push(res);
     }
@@ -183,11 +183,11 @@ async function drill(root: string, models: MutableModels, ref: ModelRef, request
     // 2. While the agent waits: one tool-less fork at beat 1, three questions on it.
     const parentBefore = JSON.stringify(await allEntries(main));
     const repoBefore = workspaceState(owned);
-    const lens = await habitat.fork(beat1, { from: main, tools: [], instructions: LENS_INSTRUCTIONS });
+    const lens = await agent.fork(beat1, { from: main, tools: [], instructions: LENS_INSTRUCTIONS });
     log(`\nlens fork ${lens.id} at beat 1's answer #${beat1} (tools: [])`);
     for (const [key, question] of LENSES) {
       phase.now = `lens-${key}`;
-      const res = await habitat.ask(question, { conversation: lens });
+      const res = await agent.ask(question, { conversation: lens });
       log(`  ? ${key}: ${question}\n    ${oneLine(res.text, 300) || "(no text)"}`);
     }
 
@@ -214,14 +214,14 @@ async function drill(root: string, models: MutableModels, ref: ModelRef, request
     // 3. The main conversation continues as if nothing was asked.
     const parentAfter = JSON.stringify(await allEntries(main));
     phase.now = "beat-3";
-    const next = await habitat.ask("Thanks. Summarise what you changed in one line.", { conversation: main });
+    const next = await agent.ask("Thanks. Summarise what you changed in one line.", { conversation: main });
     log(`\n[beat 3] agent: ${oneLine(next.text) || "(no text)"}`);
     const mainReq = requestsIn("beat-3")[0]?.users ?? [];
     const lensText = LENSES.some(([, q]) => parentAfter.includes(q) || mainReq.includes(q));
     check("main-continues-unchanged", parentAfter === parentBefore && !lensText && (live || mainReq.includes(BEATS[1] ?? "")),
       `main entries identical across the lens questions; next main turn ${lensText ? "SEES" : "carries no"} lens question`);
   } finally {
-    await habitat.close();
+    await agent.close();
   }
   return results;
 }
