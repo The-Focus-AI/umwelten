@@ -3,7 +3,10 @@ kind: spec
 id: protocols-and-extensions
 title: A2A, MCP Client/Server, MCP Skills, CLI Bundle, and Installable Pi Extensions
 layer: interfaces
-version: 7
+domain: interfaces
+tier: 1
+status: active
+version: 8
 uses:
   - standards/portable-agent-skills@1
   - standards/per-speaker-agent-identity@1
@@ -15,7 +18,7 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 
 ## Invariants
 
-- **[preserve-mcp-ui-embedded-resources]** (*NEVER*): `RemoteMcpClient` (built on `@modelcontextprotocol/client` 2.x) **NEVER** strips `ui://` `EmbeddedResource` payloads or `_meta` from `callTool` results; UI resources pass through `_uiResources` while concise text goes to the model, and the Habitat bridge (`bridgeMcpClientToExtension`) keeps them in the tool result `details` (`uiResources`) for the host UI, out of the model-facing text.
+- **[preserve-mcp-ui-embedded-resources]** (*NEVER*): `RemoteMcpClient` (built on `@modelcontextprotocol/client` 2.x) **NEVER** strips `ui://` `EmbeddedResource` payloads or `_meta` from `callTool` results; UI resources pass through `_uiResources` while concise text goes to the model, and the Agent bridge (`bridgeMcpClientToExtension`) keeps them in the tool result `details` (`uiResources`) for the host UI, out of the model-facing text.
 - **[no-custom-mcp-jsonrpc-client]** (*NEVER*): `@umwelten/protocols` **NEVER** maintains a hand-rolled JSON-RPC MCP client, server, or custom stdio/HTTP transport; MCP clients (`RemoteMcpClient`, `discoverAgentEndpoint`) delegate to the official `@modelcontextprotocol/client` 2.x (`Client`, `StreamableHTTPClientTransport`, `SkillsClient`), and `mcp-serve` delegates to `@modelcontextprotocol/server` 2.x (`McpServer`, `createMcpHandler`) via `@modelcontextprotocol/node` (`toNodeHandler`). `@earendil-works/pi-mcp` is not used for MCP client work.
 - **[mcp-skill-identity-is-server-and-uri]** (*NEVER*): The host **NEVER** keys an MCP skill's registry entry, approval, active state, or model-facing address on its `name` or `uri` alone; identity is `(serverLabel, uri)` where `serverLabel` is host-assigned (never the server's self-reported `serverInfo.name`), and a bare name resolves only when unique across every origin including local filesystem skills.
 - **[mcp-skill-approval-bound-to-manifest]** (*NEVER*): An MCP skill's content **NEVER** enters model context without a user approval bound to its full `{uri, digest}` manifest (`manifestHash`); any listed or fetched entry with a different set revokes the stored approval and asks again, and every file read is verified (size, digest, and `SKILL.md` frontmatter) against the held entry.
@@ -25,11 +28,11 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 
 ## Acceptance Criteria
 
-- **[durable-a2a-v1-endpoint]**: Mounting `DurableHabitat.createA2ASurface()` (`@leocavalcante/pi-a2a/durable`) serves `GET /.well-known/agent-card.json` and `POST /a2a` (`A2A-Version: 1.0`), deduplicating retries by `messageId` and returning committed task artifacts.
+- **[durable-a2a-v1-endpoint]**: Mounting `DurableAgent.createA2ASurface()` (`@leocavalcante/pi-a2a/durable`) serves `GET /.well-known/agent-card.json` and `POST /a2a` (`A2A-Version: 1.0`), deduplicating retries by `messageId` and returning committed task artifacts.
 - **[mcp-2026-07-28-negotiation]**: `RemoteMcpClient` and `discoverAgentEndpoint` negotiate `2026-07-28` via `server/discover` against an SDK 2.x server (including an authenticated `createMcpServeMount`) and fall back to `initialize` for 2025-era servers; `discoverAgentEndpoint` tags capabilities `mcp-tool`, `mcp-skill`, or `a2a-skill`, takes an A2A 1.0 card's endpoint from its JSON-RPC `supportedInterfaces` entry, and labels an MCP server that answers 401 `oauth-required` only when it advertises OAuth (`resource_metadata` or protected-resource metadata), otherwise `bearer` (D-30).
 - **[mcp-skills-server-and-host]**: `createMcpServer` / `createMcpServeMount` accept a `SkillsExtension` (`loadSkills(dir)`), and `McpSkillHost` lists skills lazily (no `resources/read` before load), rejects unlisted/size/digest/frontmatter mismatches, and revokes approval on manifest change.
 - **[mcp-skills-in-durable-harness]**: `createMcpSkillsExtension` renders a stable `skills` prompt section (name, description, origin), parks `skill_load` on `McpSkillApprovalSignal` keyed by manifest hash, records active skills in `ActiveMcpSkillsDoc` (`fork: "current"`), and gates code-execution tools while a skill is active.
-- **[a2a-advertises-served-mcp-skills-only]**: A Habitat's A2A card advertises MCP skills it **serves** as agent skills with `id: "mcp-skill:<SKILL.md uri>"` and tag `mcp-skill` (`createA2ASurface({ servedMcpSkills })`), and never advertises MCP skills it has **loaded** from other servers.
+- **[a2a-advertises-served-mcp-skills-only]**: An Agent's A2A card advertises MCP skills it **serves** as agent skills with `id: "mcp-skill:<SKILL.md uri>"` and tag `mcp-skill` (`createA2ASurface({ servedMcpSkills })`), and never advertises MCP skills it has **loaded** from other servers.
 - **[mcp-serve-request-metering]**: `/mcp` accepts only unexpired **access** tokens as bearers (never refresh tokens), and `McpServeConfig.onRequest` reports every authenticated JSON-RPC request (user, OAuth client, method, params, and `clientInfo` from `_meta["io.modelcontextprotocol/clientInfo"]` or `initialize`) before serving it. `apps/focus-skills` uses it to record `skill_users` and `skill_usage` rows, a `SKILL.md` `resources/read` counting as a load.
 - **[mcp-app-tool-visibility]**: A tool whose MCP Apps `_meta.ui.visibility` excludes `"model"` is never offered to the model, and a view's `tools/call` reaches its own MCP server through the agent without starting a model turn or adding to the transcript, while calls to tools the server did not list or did not mark visible to apps are refused.
 - **[a2a-ui-view-artifacts]**: With `createA2ASurface({ uiResources: true })` the agent card advertises `text/html` output, and each completed task carries the `ui://` HTML views its turn produced as URL artifacts on the agent's own origin, served behind the A2A endpoint's authentication with an unguessable per-view MAC and a `sandbox` content security policy.
@@ -54,7 +57,7 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 ## Verification
 
 1. **Protocols, Pi Extension & Published Binary Check**: Run `pnpm exec vitest run packages/protocols/ packages/pi/ packages/cli/` followed by `pnpm -r build && node packages/umwelten/dist/cli/entry.js --help`.
-2. **MCP Skills Host & Harness Suite**: Run `pnpm exec vitest run packages/protocols/src/mcp packages/habitat/src/durable/mcp-skills.test.ts`, then `pnpm run demo:mcp-skills` (chat host ↔ skill server end to end), `pnpm run demo:focus-skills` (GitHub sign-in against a fake upstream, 15 skills, a load, usage rows) and, with the skill server running on `7701`, `pnpm run demo:mcp-skills:conformance`.
+2. **MCP Skills Host & Harness Suite**: Run `pnpm exec vitest run packages/protocols/src/mcp packages/agent/src/durable/mcp-skills.test.ts`, then `pnpm run demo:mcp-skills` (chat host ↔ skill server end to end), `pnpm run demo:focus-skills` (GitHub sign-in against a fake upstream, 15 skills, a load, usage rows) and, with the skill server running on `7701`, `pnpm run demo:mcp-skills:conformance`.
 3. **Views and two-way apps**: `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` (model gets a summary, the user a view), `pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke` (A2A view artifacts behind a bearer token; a view server that skips authentication fails it) and `pnpm run demo:mcp-skills` (the board view's app-only call runs through the host, not the model or transcript); `pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts` exits 0 with 9 PASS lines (app-only visibility, view calls without a model turn, model round trip, `ui://` vs text split).
 
 ## Open Callouts
