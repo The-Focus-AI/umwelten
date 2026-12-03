@@ -7,6 +7,7 @@
  */
 
 export * from "./durable/index.js";
+export * from "./runtime/index.js";
 export * from "./ui-resources.js";
 export * from "./schedule/cron.js";
 export * from "./types.js";

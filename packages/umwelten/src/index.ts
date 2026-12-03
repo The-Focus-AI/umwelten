@@ -114,6 +114,22 @@ export {
   getActiveMcpSkills,
   ActiveMcpSkillsDoc,
   McpSkillApprovalSignal,
+  // Self-contained Habitat Runtime (manifest, bwrap sandbox, Beat Lens, HTTP server)
+  HabitatManifestSchema,
+  HabitatAppConfigSchema,
+  HabitatShellConfigSchema,
+  McpEndpointConfigSchema,
+  loadHabitatManifest,
+  isBwrapAvailable,
+  buildSandboxEnv,
+  buildBwrapArgs,
+  buildSandboxShellArgs,
+  createSandboxedShellScript,
+  LENSES,
+  LENS_INSTRUCTIONS,
+  createBeatLens,
+  DEFAULT_SHELL_COMPONENTS,
+  serveHabitat,
 } from "@umwelten/habitat";
 export type {
   DurableHabitatOptions,
@@ -136,7 +152,57 @@ export type {
   ProvisionIntent,
   ProvisionMode,
   ProvisionPlan,
+  HabitatManifest,
+  ResolvedHabitatManifest,
+  SandboxOptions,
+  SandboxShellArgs,
+  BeatLens,
+  BeatView,
+  LensId,
+  LensQa,
+  RunningTurn,
+  ConnectedEndpoint,
+  ServeHabitatOptions,
+  RunningHabitatServer,
 } from "@umwelten/habitat";
+
+// ── @umwelten/substrate (Composability runtime & Shell serving contract) ─
+export {
+  Context,
+  ContextDisposedError,
+  createContext,
+  CommittedView,
+  serviceKey,
+  mount,
+  Loader,
+} from "@umwelten/substrate";
+export type {
+  Dispose,
+  EffectCallback,
+  Inverse,
+  Declaration,
+  DeclarationOptions,
+  Realm,
+  ServiceKey,
+  ComponentSpec,
+  Fiber,
+  Entry,
+  EntryStatus,
+  ImportModule,
+} from "@umwelten/substrate";
+export {
+  listShellComponents,
+  registerShellResources,
+  resolveShellRequest,
+  createShellHandler,
+} from "@umwelten/substrate/serve";
+export type {
+  BuiltInComponentRef,
+  ShellManifestEntry,
+  ShellServeOptions,
+  ShellResponse,
+  TranspileFn,
+} from "@umwelten/substrate/serve";
 
 // ── @umwelten/protocols (OAuth 2.1 mcp-serve + MCP SDK 2.x client + Skills + A2A 1.0)
 export {

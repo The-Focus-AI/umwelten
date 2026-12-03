@@ -12,6 +12,14 @@
     "./mcp-serve": {
       "types": "./src/mcp-serve.ts",
       "import": "./src/mcp-serve.ts"
+    },
+    "./substrate": {
+      "types": "./src/substrate.ts",
+      "import": "./src/substrate.ts"
+    },
+    "./substrate/serve": {
+      "types": "./src/substrate-serve.ts",
+      "import": "./src/substrate-serve.ts"
     }
   },
   "bin": {
@@ -86,6 +94,14 @@
       "./mcp-serve": {
         "types": "./dist/mcp-serve.d.ts",
         "import": "./dist/mcp-serve.js"
+      },
+      "./substrate": {
+        "types": "./dist/substrate.d.ts",
+        "import": "./dist/substrate.js"
+      },
+      "./substrate/serve": {
+        "types": "./dist/substrate-serve.d.ts",
+        "import": "./dist/substrate-serve.js"
       }
     },
     "bin": {
