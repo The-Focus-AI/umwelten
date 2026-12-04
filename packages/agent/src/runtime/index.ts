@@ -10,6 +10,7 @@ export {
 
 export {
   isBwrapAvailable,
+  probeBwrap,
   buildSandboxEnv,
   buildBwrapArgs,
   buildSandboxShellArgs,
