@@ -138,11 +138,54 @@ describe("serve-shell builtInComponents & componentsDir", () => {
       const cssRes = await fetch(`${base}/shell/theme.css`);
       expect(cssRes.status).toBe(200);
       const css = await cssRes.text();
+      expect(css).toContain("[hidden] { display: none !important; }");
       expect(css).toContain(".umw-workbench");
       expect(css).toContain(".umw-editor");
       expect(css).toContain(".umw-term");
+
+      const themeJsonRes = await fetch(`${base}/shell/theme.json`);
+      expect(themeJsonRes.status).toBe(200);
+      const themeJson = (await themeJsonRes.json()) as {
+        custom: boolean;
+        theme: { id: string };
+        presets: string[];
+        densities: string[];
+      };
+      expect(themeJson.custom).toBe(false);
+      expect(themeJson.theme.id).toBe("habitats-light");
+      expect(themeJson.presets).toContain("thefocus-dark-amber");
+      expect(themeJson.densities).toEqual(["compact", "comfortable", "spacious"]);
     } finally {
       await new Promise<void>((r) => srv.close(() => r()));
     }
+  });
+
+  it("compiles host designMd into /shell/theme.css and exposes ./theme.json", async () => {
+    const designMdPath = join(tmpDir, "design.md");
+    await writeFile(
+      designMdPath,
+      `# Client Brand\n\n- Square corners everywhere.\n\n\`\`\`css\n:root {\n  --ink: #0E1014;\n  --cream: #F3F1EA;\n  --amber: #F2B33D;\n  --slate: #1A1E26;\n}\n\`\`\`\n`,
+    );
+    const opts = {
+      builtInComponents: ["kpi-strip", "theme-switcher"],
+      designMd: designMdPath,
+    };
+    const cssRes = await resolveShellRequest("/shell/theme.css", opts);
+    expect(cssRes?.status).toBe(200);
+    const css = String(cssRes?.body);
+    expect(css).toContain("HOST THEME / DESIGN.MD");
+    expect(css).toContain("--bg: #0E1014;");
+    expect(css).toContain("--action: #F2B33D;");
+    expect(css).toContain("--r-md: 0px;");
+
+    const jsonRes = await resolveShellRequest("/shell/theme.json", opts);
+    expect(jsonRes?.status).toBe(200);
+    const json = JSON.parse(String(jsonRes?.body)) as {
+      custom: boolean;
+      theme: { mode: string; colors: { action: string } };
+    };
+    expect(json.custom).toBe(true);
+    expect(json.theme.mode).toBe("dark");
+    expect(json.theme.colors.action).toBe("#F2B33D");
   });
 });

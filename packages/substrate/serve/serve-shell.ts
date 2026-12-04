@@ -20,6 +20,14 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  DENSITY_PRESETS,
+  THEME_PRESETS,
+  compileThemeCss,
+  parseDesignMd,
+  resolveTheme,
+  type ShellTheme,
+} from "../src/theme.js";
 
 export interface ShellManifestEntry {
   id: string;
@@ -100,6 +108,33 @@ export interface ShellServeOptions {
   transformEntries?: (
     entries: ShellManifestEntry[],
   ) => ShellManifestEntry[];
+  /**
+   * Preset theme id (`"thefocus-dark-amber"`, `"thefocus-cream"`,
+   * `"swiss-editorial"`, `"mycel-forest"`, `"habitats-light"`) or explicit `ShellTheme`.
+   */
+  theme?: string | ShellTheme;
+  /**
+   * Path to a `design.md` file on disk OR inline `design.md` Markdown string.
+   * Parsed via `parseDesignMd()` and appended to `./theme.css` on every request
+   * so both the main shell and `/solo/<id>/` iframes share the brand identity.
+   */
+  designMd?: string;
+}
+
+async function resolveHostTheme(
+  options?: ShellServeOptions,
+): Promise<{ custom: boolean; theme: ShellTheme }> {
+  if (options?.designMd) {
+    const raw = options.designMd;
+    const looksMultiline = raw.includes("\n");
+    const markdown =
+      !looksMultiline && existsSync(raw) ? await readFile(raw, "utf8") : raw;
+    return { custom: true, theme: parseDesignMd(markdown) };
+  }
+  if (options?.theme) {
+    return { custom: true, theme: resolveTheme(options.theme) };
+  }
+  return { custom: false, theme: resolveTheme("habitats-light") };
 }
 
 export interface ShellResponse {
@@ -406,10 +441,32 @@ export async function resolveShellRequest(
       };
     }
     if (rel === "theme.css") {
+      const baseCss = await readFile(join(shellDir, "theme.css"), "utf8");
+      const resolved = await resolveHostTheme(options);
+      const body = resolved.custom
+        ? `${baseCss}\n\n/* === HOST THEME / DESIGN.MD === */\n${compileThemeCss(resolved.theme, ":root")}\n`
+        : baseCss;
       return {
         status: 200,
         contentType: "text/css; charset=utf-8",
-        body: await readFile(join(shellDir, "theme.css"), "utf8"),
+        body,
+      };
+    }
+    if (rel === "theme.json") {
+      const resolved = await resolveHostTheme(options);
+      return {
+        status: 200,
+        contentType: JSON_TYPE,
+        body: JSON.stringify(
+          {
+            custom: resolved.custom,
+            theme: resolved.theme,
+            presets: Object.keys(THEME_PRESETS),
+            densities: Object.keys(DENSITY_PRESETS),
+          },
+          null,
+          2,
+        ),
       };
     }
     if (rel.startsWith("fonts/")) {

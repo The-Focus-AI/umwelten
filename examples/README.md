@@ -49,6 +49,7 @@ Each lab's `smoke:` line in its frontmatter is the command to run.
 | [17 · An A2A agent as an MCP tool](./17-a2a-to-mcp-bridge/) | Through a thin A2A→MCP bridge, an MCP client calls an A2A agent as one tool and gets its answer plus its ui:// view as an embedded resource, without holding the A2A token. | Learned |
 | [18 · An agent operates its own ui:// app](./18-agent-operable-ui/) | For state that lives only inside a ui:// app, pull (calling tools the app registered) finishes a form task in fewer calls than clicking, while push alone can't finish it. | Proposed |
 | [28 · A beat lens in the chat sidebar](./28-beat-lens-in-chat/) | The chat example's Beats tab asks lens questions about a finished beat on one tool-less fork per beat, while the main chat keeps running; the lens never reaches a tool or changes the main transcript, and a running beat is refused. | Learned |
+| [32 · Substrate layout examples & stress test](./32-substrate-layout-stress-test/) | Live 6-scenario gallery and Chrome CDP stress harness for 3-rail workbench tabs, zero-reload iframes, text highlight/scroll preservation, Gaia 9-component layout, 14-tab overflow, and runtime ADR 0034 layout swaps. | Learned |
 
 ### Code & ship
 

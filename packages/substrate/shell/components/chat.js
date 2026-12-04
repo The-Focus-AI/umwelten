@@ -44,7 +44,8 @@ const STYLE_CSS = `
 }
 .umw-chat-select {
   height: 28px;
-  padding: 2px 8px;
+  line-height: 26px;
+  padding: 0 8px;
   font-size: 12.5px;
   font-family: var(--font-mono);
   border: 1px solid var(--border-strong);
@@ -52,6 +53,9 @@ const STYLE_CSS = `
   background: var(--surface);
   color: var(--ink);
   max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .umw-chat-log {
   display: flex;

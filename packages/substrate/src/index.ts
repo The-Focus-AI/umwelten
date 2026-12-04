@@ -21,3 +21,21 @@ export {
   type EntryStatus,
   type ImportModule,
 } from "./loader.js";
+export {
+  THEME_PRESETS,
+  DENSITY_PRESETS,
+  parseDesignMd,
+  compileThemeCss,
+  serializeDesignMd,
+  resolveTheme,
+  applyThemeToDocument,
+  cloneTheme,
+  isDarkColor,
+  type DensityId,
+  type ShellTheme,
+  type ShellThemeColors,
+  type ShellThemeFonts,
+  type ShellThemeShape,
+  type ShellThemeSpacing,
+  type ShellThemeTypography,
+} from "./theme.js";
