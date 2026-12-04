@@ -62,14 +62,36 @@ export interface SandboxShellArgs {
   sandboxed: boolean;
 }
 
+let cachedBwrapProbe: { available: boolean; reason?: string } | undefined;
+
+/**
+ * Probe whether bubblewrap (`bwrap`) can actually create a user/mount namespace
+ * on this Linux host (`--unshare-all` rather than `--version`, which succeeds
+ * even when unprivileged user namespaces are blocked by AppArmor/sysctl).
+ */
+export function probeBwrap(): { available: boolean; reason?: string } {
+  if (cachedBwrapProbe) return cachedBwrapProbe;
+  if (process.platform !== "linux") {
+    cachedBwrapProbe = { available: false, reason: `non-linux platform (${process.platform})` };
+    return cachedBwrapProbe;
+  }
+  const trueCmd = existsSync("/bin/true") ? "/bin/true" : "true";
+  const res = spawnSync("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "--", trueCmd], {
+    encoding: "utf8",
+    timeout: 3000,
+  });
+  if (res.status === 0) {
+    cachedBwrapProbe = { available: true };
+  } else {
+    const reason = (res.stderr || res.error?.message || `bwrap exited ${res.status ?? "unknown"}`).trim();
+    cachedBwrapProbe = { available: false, reason };
+  }
+  return cachedBwrapProbe;
+}
+
 /** Check whether bubblewrap (`bwrap`) is available on this Linux host. */
 export function isBwrapAvailable(): boolean {
-  if (process.platform !== "linux") return false;
-  const res = spawnSync("bwrap", ["--version"], {
-    stdio: "ignore",
-    timeout: 2000,
-  });
-  return res.status === 0;
+  return probeBwrap().available;
 }
 
 function isWithin(candidate: string, parent: string): boolean {
