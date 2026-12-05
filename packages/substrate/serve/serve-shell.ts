@@ -593,7 +593,7 @@ export function createShellHandler(
     if (!answer) return false;
     res.writeHead(answer.status, {
       "Content-Type": answer.contentType,
-      "Cache-Control": "no-cache",
+      "Cache-Control": "no-store",
       ...(answer.location ? { Location: answer.location } : {}),
     });
     res.end(answer.body);

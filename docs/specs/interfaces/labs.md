@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 17
+version: 18
 ---
 
 ## Intent
@@ -31,6 +31,7 @@ Show how to run models and build agents on umwelten with labs that each test one
 - **Break it**: each built lab's README names a code change that makes its smoke exit 1, and that was checked (D-38).
 - **Live mode**: labs that call Mycel take `--live --model mycel:<id>` and need `MYCEL_URL=https://mycel.thefocus.ai`, because `@umwelten/pi` defaults it to `http://localhost:7438`.
 - **Beat lens in the chat example** (`_chat/beats.ts`, Lab 28): a beat is a user entry and everything up to the next one; its answer is the latest assistant text entry, and a finished beat whose text is followed by a tool result or failed call has no answer. Lens questions go to one fork per beat with `tools: []`, reserved before the first `await` so two clicks can't make two forks. Lens state lives in agent memory keyed by answer entry id, so after a restart the tab starts empty and old forks stay in SQLite. The page re-renders on every 700 ms poll, so inputs must sit outside the re-rendered HTML.
+- **Dual-scope Session & Beats + UI artifacts (Lab 33, folded)**: `@umwelten/agent` (`beats.ts`, `server.ts`) and `@umwelten/substrate` (`beats.js`, `chat.js`, `serve-shell.ts`) separate whole-conversation `spec-distill` introspection (`Session` default tab anchored to `docs/standards/` & `docs/specs/` via `POST /api/beats/session/ask`) from per-turn evaluation (`Turns`: `over`, `quality`, `open`), surface tool call arguments inline + expanded `Input`/`Output`, extract direct `publish_ui_resource` `details`, prevent flex vertical crushing on `.umw-ui-card`, add an Expand `<dialog>` modal, `GET /api/ui-resources/view`, and `POST /api/ui-resources/promote`, and serve Shell assets with `Cache-Control: no-store`.
 - **Faux models that hold a turn**: a `FauxResponseFactory` may return a promise, but it must re-append itself before awaiting, or concurrent requests (a lens alongside a main turn) get no response.
 
 ## Verification
@@ -44,6 +45,6 @@ Show how to run models and build agents on umwelten with labs that each test one
 - Labs 16 and 18 are `proposed` (prompt only) and have one claim each, not yet built.
 - Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`); Lab 25 is the first where that agent does the lab's work (running spec-verify), D-50. In Lab 24 it runs spec-distill but passed 1 of 3 live runs (D-52).
 - Lab 07 is trimmed to forks only.
-- Lab 28 (Beats tab in the chat example) is built on Lab 27's mechanism (D-45); live lens answers run long (a "short list" gave 8 bullets), and restart persistence of lens state is untested. Lab 29 is now `29-voice-cascaded-stream` (alongside Labs 30–31 for BYO-LLM edge and dual-brain Live voice, D-60); System One verdicts on beats remains unwritten.
+- Lab 28 (Beats tab in the chat example) is built on Lab 27's mechanism (D-45) and was folded + upgraded into `@umwelten/agent` and `@umwelten/substrate` as dual-scope **Session & Beats** + interactive `ui://` artifact viewing/promotion in Lab 33 (`D-64`, `D-65`); restart persistence of lens state remains in-memory across reboots. Lab 29 is now `29-voice-cascaded-stream` (alongside Labs 30–31 for BYO-LLM edge and dual-brain Live voice, D-60); System One verdicts on beats remains unwritten.
 - Lab 11 has one recorded live pass through Mycel; its stability is not shown.
 - Labs 01–03, 05, 20, 21, 26, and `_client-env` moved to the private `habitats-*` repos (`habitats-mycel`, `habitats-auth-proxy`, `habitats-agent`), D-59.

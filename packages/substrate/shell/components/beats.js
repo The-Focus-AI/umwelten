@@ -421,6 +421,7 @@ export default {
       abort = new AbortController();
       try {
         const data = await requestJson("/api/beats");
+        showErr("");
         const sig = JSON.stringify(data);
         if (sig !== lastSig) {
           lastSig = sig;

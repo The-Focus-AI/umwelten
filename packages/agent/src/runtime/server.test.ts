@@ -267,7 +267,14 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     faux.setResponses([
       fauxAssistantMessage("Ask reply one."),
       fauxAssistantMessage(
-        [fauxToolCall("show_card", {}, { id: "card-1" })],
+        [
+          fauxToolCall("show_card", {}, { id: "card-1" }),
+          fauxToolCall(
+            "publish_ui_resource",
+            { uri: "ui://test/published", html: "<p>Published UI</p>" },
+            { id: "pub-1" },
+          ),
+        ],
         { stopReason: "toolUse" },
       ),
       fauxAssistantMessage("Chat reply with UI."),
@@ -374,7 +381,22 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       await new Promise((r2) => setTimeout(r2, 25));
     }
     expect(stateJson).toBeDefined();
-    expect(stateJson!.messages.some((m) => m.role === "tool" && Array.isArray(m.ui) && m.ui.length === 1)).toBe(true);
+    expect(
+      stateJson!.messages.some(
+        (m) =>
+          m.role === "tool" &&
+          Array.isArray(m.ui) &&
+          m.ui.some((u) => (u as { uri?: string }).uri === "ui://test/card"),
+      ),
+    ).toBe(true);
+    expect(
+      stateJson!.messages.some(
+        (m) =>
+          m.role === "tool" &&
+          Array.isArray(m.ui) &&
+          m.ui.some((u) => (u as { uri?: string }).uri === "ui://test/published"),
+      ),
+    ).toBe(true);
     expect(stateJson!.beats).toHaveLength(2);
 
     const beat2 = stateJson!.beats[1]!;
@@ -446,6 +468,42 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       await new Promise((r2) => setTimeout(r2, 25));
     }
     expect(sessionAnswer).toBe('{"id":"D-1","status":"decided"}');
+
+    // 4c. UI resources list, direct view route, and local artifact promotion + path traversal guard
+    const uiListRes = await fetch(`${srv.url}/api/ui-resources`);
+    expect(uiListRes.status).toBe(200);
+    const uiListJson = (await uiListRes.json()) as {
+      resources: Array<{ uri: string; viewUrl: string }>;
+    };
+    expect(uiListJson.resources.some((r) => r.uri === "ui://test/published")).toBe(true);
+
+    const uiViewRes = await fetch(
+      `${srv.url}/api/ui-resources/view?uri=${encodeURIComponent("ui://test/published")}`,
+    );
+    expect(uiViewRes.status).toBe(200);
+    expect(uiViewRes.headers.get("content-type")).toContain("text/html");
+    expect(await uiViewRes.text()).toContain("<p>Published UI</p>");
+
+    const promoteRes = await fetch(`${srv.url}/api/ui-resources/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uri: "ui://test/published", publish: false }),
+    });
+    expect(promoteRes.status).toBe(200);
+    const promoteJson = (await promoteRes.json()) as {
+      ok: boolean;
+      filename: string;
+      localUrl: string;
+    };
+    expect(promoteJson.ok).toBe(true);
+    expect(promoteJson.filename).toMatch(/test-published\.html$/);
+
+    const artifactRes = await fetch(`${srv.url}${promoteJson.localUrl}`);
+    expect(artifactRes.status).toBe(200);
+    expect(await artifactRes.text()).toContain("<p>Published UI</p>");
+
+    const traversalArtifactRes = await fetch(`${srv.url}/api/artifacts/..%2Fsecret.html`);
+    expect(traversalArtifactRes.status).toBe(403);
 
     // 5. /api/chat/new creates a fresh conversation
     const newChat = await fetch(`${srv.url}/api/chat/new`, {

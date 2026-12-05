@@ -5,7 +5,7 @@ title: Self-Contained DurableAgent Runtime, Manifests, Jailed Workspace API, and
 domain: orchestration
 tier: 1
 status: active
-version: 2
+version: 3
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -32,6 +32,7 @@ Serve a self-contained `@umwelten/agent` runtime (`serveAgent`, `loadAgentManife
 - **[workspace-files-and-git-endpoints]**: `GET /api/workspace/files` walks `workspaceDir` skipping `.git`, `node_modules`, and symlinks (capped at `1000` entries), while `GET/PUT /api/workspace/file`, `GET /api/workspace/git/diff`, `POST /api/workspace/git/commit`, and `POST /api/workspace/git/push` operate on `workspaceDir` and obey `readOnlyWorkspace`.
 - **[api-and-upgrade-extensibility-hooks]**: `serveAgent` delegates unmatched `/api/*` requests to `extraApiHandler` before returning `404`, routes HTTP `upgrade` requests through `onUpgrade` (e.g. WebSocket `/api/terminal`), exposes `server` (`=== httpServer`), and reverse-proxies `/` to a managed `app` subprocess on `$PORT` while keeping `/shell/*` active (disabling `workbench-layout` whenever `custom:layout` is present, ADR 0034).
 - **[two-scope-beat-and-session-introspection]**: `createBeatLens` separates single-turn evaluation (`BEAT_LENSES`: `over`, `quality`, `open` via `POST /api/beats/ask`) from whole-session `spec-distill` introspection across the entire conversation (`SESSION_LENSES`: `intent`, `decisions`, `rules`, `ogis`, `distill` via `POST /api/beats/session/ask`), injecting active workspace `docs/standards/` and `docs/specs/` context into session forks and marking cached session snapshots stale when newer turns complete.
+- **[ui-resource-view-and-artifact-promotion]**: `transcript()` extracts direct `AgentUIResource` `details` objects from `publish_ui_resource` alongside `details.uiResources` arrays; `/api/ui-resources` lists emitted views, `/api/ui-resources/view` serves sandboxed `text/html` (`Cache-Control: no-store`), `/api/ui-resources/promote` writes dated HTML artifacts (plus optional `@the-focus-ai/artifacts` publish), and `GET /api/artifacts/:filename` enforces strict filename validation (`403` on path traversal).
 
 ## World Assumptions
 

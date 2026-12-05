@@ -10,6 +10,8 @@ smoke: pnpm exec tsx examples/28-beat-lens-in-chat/run.ts --smoke
 
 # A beat lens in the chat sidebar
 
+> **Folded into `@umwelten/agent` & `@umwelten/substrate` (see [Lab 33](../33-session-introspection-and-ui-artifacts/)):** This prototype has since evolved into the built-in **Session & Beats** dual-scope Workbench panel (`Session` whole-conversation `spec-distill` introspection anchored to `docs/standards/` + `Turns` single-beat `over` / `quality` / `open` evaluation).
+
 Lab 27 showed you can ask questions *about* a session on a fork made at a beat's answer with `tools: []`. This lab puts that in the chat example people actually use. The sidebar gets a second tab, **Beats**, next to **Connected sources**:
 
 ![A beat lens in the chat sidebar](./preview.png)
