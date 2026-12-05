@@ -271,7 +271,8 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
         { stopReason: "toolUse" },
       ),
       fauxAssistantMessage("Chat reply with UI."),
-      fauxAssistantMessage("Beat lens answer: user greeted."),
+      fauxAssistantMessage("Finished: turn completed cleanly."),
+      fauxAssistantMessage('{"id":"D-1","status":"decided"}'),
       fauxAssistantMessage("A2A reply two."),
     ]);
 
@@ -381,11 +382,28 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
 
     const beatsGet = await fetch(`${srv.url}/api/beats`);
     expect(beatsGet.status).toBe(200);
+    const beatsInit = (await beatsGet.json()) as {
+      lenses: Array<{ id: string }>;
+      sessionLenses: Array<{ id: string }>;
+      session: { finishedBeats: number; latestBeatIndex?: number; stale: boolean };
+    };
+    expect(beatsInit.lenses.map((l) => l.id)).toEqual(["over", "quality", "open"]);
+    expect(beatsInit.sessionLenses.map((l) => l.id)).toEqual([
+      "intent",
+      "decisions",
+      "rules",
+      "ogis",
+      "distill",
+    ]);
+    expect(beatsInit.session.finishedBeats).toBe(2);
+    expect(beatsInit.session.latestBeatIndex).toBe(2);
+    expect(beatsInit.session.stale).toBe(false);
 
+    // 4a. Turn-level beat evaluation ("over")
     const beatAsk = await fetch(`${srv.url}/api/beats/ask`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ answerEntryId: beat2.answerEntryId, lens: "intent" }),
+      body: JSON.stringify({ answerEntryId: beat2.answerEntryId, lens: "over" }),
     });
     expect(beatAsk.status).toBe(202);
     const { forkId } = (await beatAsk.json()) as { forkId: number };
@@ -393,7 +411,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
 
     let lensAnswer: string | undefined;
     for (let i = 0; i < 40; i++) {
-      const bRes = await (await fetch(`${srv.url}/api/beats`)).json() as {
+      const bRes = (await (await fetch(`${srv.url}/api/beats`)).json()) as {
         beats: Array<{ answerEntryId?: string; lens?: { qa: Array<{ answer?: string }> } }>;
       };
       const found = bRes.beats.find((b) => b.answerEntryId === beat2.answerEntryId);
@@ -401,7 +419,33 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       if (lensAnswer) break;
       await new Promise((r2) => setTimeout(r2, 25));
     }
-    expect(lensAnswer).toBe("Beat lens answer: user greeted.");
+    expect(lensAnswer).toBe("Finished: turn completed cleanly.");
+
+    // 4b. Whole-session spec-distill introspection ("decisions")
+    const sessionAsk = await fetch(`${srv.url}/api/beats/session/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ lens: "decisions" }),
+    });
+    expect(sessionAsk.status).toBe(202);
+    const sessionAskJson = (await sessionAsk.json()) as {
+      forkId: number;
+      asOfEntryId: string;
+      asOfBeatIndex: number;
+    };
+    expect(typeof sessionAskJson.forkId).toBe("number");
+    expect(sessionAskJson.asOfBeatIndex).toBe(2);
+
+    let sessionAnswer: string | undefined;
+    for (let i = 0; i < 40; i++) {
+      const bRes = (await (await fetch(`${srv.url}/api/beats`)).json()) as {
+        session: { qa: Array<{ lens?: string; answer?: string }> };
+      };
+      sessionAnswer = bRes.session?.qa?.[0]?.answer;
+      if (sessionAnswer) break;
+      await new Promise((r2) => setTimeout(r2, 25));
+    }
+    expect(sessionAnswer).toBe('{"id":"D-1","status":"decided"}');
 
     // 5. /api/chat/new creates a fresh conversation
     const newChat = await fetch(`${srv.url}/api/chat/new`, {

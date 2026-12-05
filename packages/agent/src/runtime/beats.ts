@@ -1,13 +1,17 @@
 /**
- * Beat Lens: projection of a DurableAgent conversation into discrete Beats
- * plus tool-less fork side-questions per beat.
+ * Beat & Session Introspection:
  *
- * A beat is one user message and everything the agent does until it waits
- * again. Lens questions about a finished beat run on ONE fork per beat, made
- * at the beat's answer with `tools: []`: the fork sees the session up to that
- * beat, cannot call a tool, and never mutates the main conversation.
+ * 1. Turn / Beat Lens (`BEAT_LENSES`, `/api/beats/ask`): evaluates a single
+ *    finished turn ("Is it over?", "Is it good?", "Still open") on a tool-less
+ *    fork anchored at that beat's answer.
+ * 2. Whole-Session Spec Distill (`SESSION_LENSES`, `/api/beats/session/ask`):
+ *    introspects the ENTIRE conversation from beat 1 through the latest finished
+ *    answer on a tool-less fork seeded with `spec-distill` rules and the
+ *    workspace's active `docs/standards/*.md` and `docs/specs/` context.
  */
 
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import {
@@ -22,38 +26,92 @@ import type { DurableAgent } from "../durable/durable-agent.js";
 
 const ctx = BACKGROUND_CONTEXT;
 
-export const LENSES = [
-  {
-    id: "intent",
-    label: "Intent",
-    question: "What was the user trying to get done in this beat? One or two sentences.",
-  },
+export const BEAT_LENSES = [
   {
     id: "over",
     label: "Is it over?",
     question:
-      "Is this beat finished, or is something still waiting on the user or the agent? Start with Finished or Waiting, then say why.",
+      "Evaluate ONLY this beat (the user message right before this review, its tool calls, and the assistant reply). Is this turn finished, or is something still waiting on the user or the agent? Start with Finished or Waiting, then say why in 2-3 sentences.",
   },
   {
-    id: "decisions",
-    label: "Decisions",
+    id: "quality",
+    label: "Is it good?",
     question:
-      "What decisions did the agent make in this beat, including ones the user didn't ask for? A short list.",
+      "Evaluate ONLY this beat's response quality. Did the agent satisfy the user's request accurately and completely without skipping verification, guessing, or violating constraints? Start with Good, Partial, or Needs work, then list concrete evidence or gaps (max 4 bullets).",
   },
   {
     id: "open",
     label: "Still open",
-    question: "What is still open or unverified after this beat? A short list, or Nothing.",
+    question:
+      "Looking ONLY at this beat, what immediate loose ends, unverified claims, or follow-ups remain right after it? Reply with at most 4 short bullets, or Nothing.",
   },
 ] as const;
 
-export type LensId = (typeof LENSES)[number]["id"];
+export const SESSION_LENSES = [
+  {
+    id: "intent",
+    label: "Intent & Glossary",
+    question:
+      "Synthesize the ENTIRE conversation above into a spec-distill `## Intent` (1-3 surface-vocabulary sentences describing what the user is trying to build or settle overall) and a `## Glossary` table of domain terms and units established across turns.",
+  },
+  {
+    id: "decisions",
+    label: "Decisions (JSONL)",
+    question:
+      "Extract all decisions across the ENTIRE conversation in `spec-distill` 4-status `docs/decisions.jsonl` schema — one compact JSON object per line with `id` (`D-N`), `status` (`decided` | `accepted_risk` | `deferred` | `open`), `author.role` (`person` | `agent`), `packs`, `title`, `summary`, `resolution`, and when present `rejected[]` and `pins[{input, expected}]`. Deduplicate revised choices into their final settled state.",
+  },
+  {
+    id: "rules",
+    label: "Tiered Rules & Standards",
+    question:
+      "Distill `[kebab-slug]` rules across the ENTIRE conversation using `spec-distill` Mutation Tiers and the active standards context: `## Invariants` (Tier 0 `*NEVER*`/`*EVENTUALLY*`), `## Anti-Specs` (Tier 0 rejected approaches), `## Acceptance Criteria` (Tier 1, 2-5 rules passing the Three-Gate Sieve, marked `status: candidate` unless person-ratified), `## World Assumptions` (Tier 2 external `W` facts + breakage symptoms), and `## Oracles`. Surface any conflict against active `docs/standards/` as an `[open]` conflict fork rather than weakening Tier 0.",
+  },
+  {
+    id: "ogis",
+    label: "Open & OGIS Grilling",
+    question:
+      "List unresolved questions, KAOS obstacles, and Tier 0 standard conflicts across the ENTIRE conversation under `## Open Callouts` (never guess past them), then ask 1-3 OGIS distinguishing-input questions: sharp binary `input -> expected output` edge cases where two faithful clean-room implementations could disagree.",
+  },
+  {
+    id: "distill",
+    label: "Full Spec Distill",
+    question:
+      "Produce a complete `spec-distill` synthesis of the ENTIRE conversation above using workspace standards/packs as anchors: `## Intent`, `## Glossary`, `## Decisions` (4-status + `rejected[]` + `pins[]`), `## Invariants`, `## Anti-Specs`, `## Acceptance Criteria`, `## World Assumptions`, `## Oracles`, and `## Open Callouts` / OGIS Questions.",
+  },
+] as const;
 
-export const LENS_INSTRUCTIONS =
-  "You are reviewing the conversation above, not continuing it. You have no tools. The beat under review is the last user message before the first review question and everything the agent did until its answer. Answer each question about that beat briefly and concretely.";
+/** Backward-compatible alias for per-beat lenses. */
+export const LENSES = BEAT_LENSES;
+
+export type BeatLensId = (typeof BEAT_LENSES)[number]["id"];
+export type SessionLensId = (typeof SESSION_LENSES)[number]["id"];
+export type LensId = BeatLensId | SessionLensId;
+
+export const BEAT_LENS_INSTRUCTIONS =
+  "You are reviewing a single finished beat in the conversation above, not continuing it. You have no tools. Focus ONLY on the last user message before the first review question, its tool calls, and its assistant reply. Be brief, honest, and grounded in observed evidence.";
+
+/** Backward-compatible alias for single-beat lens instructions. */
+export const LENS_INSTRUCTIONS = BEAT_LENS_INSTRUCTIONS;
+
+export const SESSION_LENS_INSTRUCTIONS = [
+  "You are performing whole-session `spec-distill` introspection across the ENTIRE conversation above (from the first turn through the latest finished answer), not continuing it. You have no tools.",
+  "Follow the three Mutation Tiers strictly:",
+  "- Tier 0 (`docs/standards/`, `docs/oracles/`, `## Invariants`, `## Anti-Specs`): slow clock, human-ratified only. Surface any attempt to weaken a Tier 0 standard as a `status: \"open\"` conflict fork in `## Open Callouts`.",
+  "- Tier 1 (`## Acceptance Criteria` passing the Three-Gate Sieve, `## Glossary` `TERM`): stage single-session unratified policies as `status: candidate`.",
+  "- Tier 2 (`## World Assumptions`): external `W` facts + concrete observable breakage symptoms.",
+  "- Decisions use the 4-status schema (`decided`, `accepted_risk`, `deferred`, `open`) with `author.role` (`person` vs `agent`), `rejected[]`, and `pins[{input, expected}]`.",
+  "Use surface vocabulary only and never invent behavioral claims that were not observed or decided in the transcript.",
+].join("\n");
 
 export interface LensQa {
-  lens?: LensId;
+  lens?: BeatLensId;
+  question: string;
+  answer?: string;
+  error?: string;
+}
+
+export interface SessionQa {
+  lens?: SessionLensId;
   question: string;
   answer?: string;
   error?: string;
@@ -72,6 +130,20 @@ export interface BeatView {
   lens?: { forkId?: number; asking: boolean; qa: LensQa[] };
 }
 
+export interface SessionIntrospectionView {
+  conversationId: number;
+  totalBeats: number;
+  finishedBeats: number;
+  latestAnswerEntryId?: string;
+  latestBeatIndex?: number;
+  forkId?: number;
+  asOfEntryId?: string;
+  asOfBeatIndex?: number;
+  stale: boolean;
+  asking: boolean;
+  qa: SessionQa[];
+}
+
 /** The main turn in flight, as the agent saw it when it submitted the first message. */
 export interface RunningTurn {
   /** Beats in the conversation before this turn; every later beat is running. */
@@ -80,10 +152,134 @@ export interface RunningTurn {
   prompt: string;
 }
 
+export interface BeatLensOptions {
+  /** Workspace root used to surface active `docs/standards/` and `docs/specs/` in session introspection. */
+  workspaceDir?: string;
+}
+
 interface Lens {
   fork?: Conversation;
   asking: boolean;
   qa: LensQa[];
+}
+
+interface SessionLensState {
+  fork: Conversation;
+  asOfEntryId: string;
+  asOfBeatIndex: number;
+  asking: boolean;
+  qa: SessionQa[];
+}
+
+function parseFrontmatterField(raw: string, key: string): string | undefined {
+  const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!fm) return undefined;
+  const line = fm[1]!.split(/\r?\n/).find((l) => l.startsWith(`${key}:`));
+  if (!line) return undefined;
+  return line
+    .slice(key.length + 1)
+    .trim()
+    .replace(/^['"]|['"]$/g, "");
+}
+
+/**
+ * Load compact read-only `docs/standards/`, `docs/specs/`, and next `D-N` id
+ * context from a workspace so whole-session forks respect Tier 0 standards.
+ */
+export function loadWorkspaceSpecContext(workspaceDir?: string): string {
+  if (!workspaceDir) return "";
+  const docsDir = join(workspaceDir, "docs");
+  if (!existsSync(docsDir)) return "";
+
+  const parts: string[] = [];
+
+  try {
+    const standardsDir = join(docsDir, "standards");
+    if (existsSync(standardsDir)) {
+      const stdFiles = readdirSync(standardsDir)
+        .filter((f) => f.endsWith(".md"))
+        .sort();
+      if (stdFiles.length > 0) {
+        const lines: string[] = ["Active Tier 0 Standards (`docs/standards/`):"];
+        for (const file of stdFiles) {
+          const content = readFileSync(join(standardsDir, file), "utf8");
+          const id = parseFrontmatterField(content, "id") ?? file.replace(/\.md$/, "");
+          const version = parseFrontmatterField(content, "version") ?? "1";
+          const status = parseFrontmatterField(content, "status") ?? "in_force";
+          lines.push(`- \`standards/${id}@${version}\` (${status})`);
+          const rules = content
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter((l) => /^-\s+\*\*\[[^\]]+\]\*\*/.test(l));
+          for (const rule of rules.slice(0, 8)) {
+            lines.push(`  ${rule}`);
+          }
+        }
+        parts.push(lines.join("\n"));
+      }
+    }
+  } catch {
+    // Non-fatal: workspace docs may be absent or unreadable inside sandboxes.
+  }
+
+  try {
+    const specsDir = join(docsDir, "specs");
+    if (existsSync(specsDir)) {
+      const packs: string[] = [];
+      for (const domain of readdirSync(specsDir, { withFileTypes: true }).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        if (!domain.isDirectory()) continue;
+        const domainDir = join(specsDir, domain.name);
+        for (const entry of readdirSync(domainDir).sort()) {
+          if (!entry.endsWith(".md")) continue;
+          const packSlug = `${domain.name}/${entry.replace(/\.md$/, "")}`;
+          const content = readFileSync(join(domainDir, entry), "utf8");
+          const tier = parseFrontmatterField(content, "tier") ?? "1";
+          const status = parseFrontmatterField(content, "status") ?? "active";
+          const ver = parseFrontmatterField(content, "version") ?? "1";
+          packs.push(`- \`${packSlug}\` (tier ${tier}, ${status}, v${ver})`);
+        }
+      }
+      if (packs.length > 0) {
+        parts.push(`Existing Domain Packs (\`docs/specs/\`):\n${packs.join("\n")}`);
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  try {
+    const decisionsPath = join(docsDir, "decisions.jsonl");
+    if (existsSync(decisionsPath)) {
+      const lines = readFileSync(decisionsPath, "utf8")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      let maxNum = 0;
+      for (const line of lines) {
+        try {
+          const rec = JSON.parse(line) as { id?: string };
+          const m = typeof rec.id === "string" ? rec.id.match(/^D-(\d+)$/) : null;
+          if (m) maxNum = Math.max(maxNum, Number(m[1]));
+        } catch {
+          // Ignore malformed line
+        }
+      }
+      parts.push(`Decision Ledger (\`docs/decisions.jsonl\`): ${lines.length} recorded; next id D-${maxNum + 1}.`);
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const combined = parts.join("\n\n");
+  return combined.length > 8192 ? `${combined.slice(0, 8192)}\n…(truncated)` : combined;
+}
+
+function buildSessionInstructions(workspaceDir?: string): string {
+  const ctxText = loadWorkspaceSpecContext(workspaceDir);
+  if (!ctxText) return SESSION_LENS_INSTRUCTIONS;
+  return `${SESSION_LENS_INSTRUCTIONS}\n\n## Workspace Standards & Spec Context\n${ctxText}`;
 }
 
 function textOf(content: unknown): string {
@@ -125,11 +321,19 @@ export interface BeatLens {
     answerEntryId: string,
     q: { lens?: string; question?: string },
   ): Promise<{ forkId: number }>;
-  lenses: ReadonlyArray<{ id: LensId; label: string }>;
+  session(conv: Conversation, running?: RunningTurn): Promise<SessionIntrospectionView>;
+  askSession(
+    conv: Conversation,
+    running: RunningTurn | undefined,
+    q: { lens?: string; question?: string; refresh?: boolean },
+  ): Promise<{ forkId: number; asOfEntryId: string; asOfBeatIndex: number }>;
+  lenses: ReadonlyArray<{ id: BeatLensId; label: string }>;
+  sessionLenses: ReadonlyArray<{ id: SessionLensId; label: string }>;
 }
 
-export function createBeatLens(agent: DurableAgent): BeatLens {
+export function createBeatLens(agent: DurableAgent, options: BeatLensOptions = {}): BeatLens {
   const lenses = new Map<string, Lens>();
+  const sessionStates = new Map<number, SessionLensState>();
 
   async function beats(conv: Conversation, running?: RunningTurn): Promise<BeatView[]> {
     const out: BeatView[] = [];
@@ -194,8 +398,30 @@ export function createBeatLens(agent: DurableAgent): BeatLens {
     });
   }
 
+  function runForkQuestion<T extends { answer?: string; error?: string }>(
+    fork: Conversation,
+    question: string,
+    qa: T,
+    onDone: () => void,
+  ): void {
+    void agent
+      .ask(question, { conversation: fork })
+      .then(async (res) => {
+        if (res.text.trim()) return void (qa.answer = res.text.trim());
+        const last = (await allEntries(fork))
+          .reverse()
+          .find((e) => AssistantEntry.is(e))?.model?.[0] as Message | undefined;
+        if (last?.role === "assistant" && last.errorMessage) qa.error = last.errorMessage;
+        else qa.answer = "(no answer)";
+      })
+      .catch((error: unknown) => {
+        qa.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(onDone);
+  }
+
   /**
-   * Ask a lens or free question about the finished beat whose answer is
+   * Ask a turn-level lens or free question about the single finished beat whose answer is
    * `answerEntryId`. Returns once the question is accepted; the answer lands
    * in `beats()` when the fork's turn settles.
    */
@@ -205,10 +431,18 @@ export function createBeatLens(agent: DurableAgent): BeatLens {
     answerEntryId: string,
     q: { lens?: string; question?: string },
   ): Promise<{ forkId: number }> {
-    const lensDef = LENSES.find((l) => l.id === q.lens);
+    const lensDef = BEAT_LENSES.find((l) => l.id === q.lens);
+    if (q.lens && !lensDef) {
+      const isSessionLens = SESSION_LENSES.some((l) => l.id === q.lens);
+      throw new Error(
+        isSessionLens
+          ? `Lens "${q.lens}" is a whole-session lens; use POST /api/beats/session/ask`
+          : `Unknown lens "${q.lens}"`,
+      );
+    }
     const question = lensDef?.question ?? q.question?.trim();
     if (!question) {
-      throw new Error(q.lens ? `Unknown lens "${q.lens}"` : "Ask a lens or a question");
+      throw new Error("Ask a lens or a question");
     }
     const entries = await allEntries(conv);
     const list = await beats(conv, running);
@@ -239,7 +473,7 @@ export function createBeatLens(agent: DurableAgent): BeatLens {
         lens.fork = await agent.fork(at, {
           from: conv,
           tools: [],
-          instructions: LENS_INSTRUCTIONS,
+          instructions: BEAT_LENS_INSTRUCTIONS,
         });
       } catch (error) {
         lenses.delete(answerEntryId);
@@ -251,24 +485,129 @@ export function createBeatLens(agent: DurableAgent): BeatLens {
     if (!fork) throw new Error("Lens fork missing");
     current.asking = true;
     current.qa.push(qa);
-    void agent
-      .ask(question, { conversation: fork })
-      .then(async (res) => {
-        if (res.text.trim()) return void (qa.answer = res.text.trim());
-        const last = (await allEntries(fork))
-          .reverse()
-          .find((e) => AssistantEntry.is(e))?.model?.[0] as Message | undefined;
-        if (last?.role === "assistant" && last.errorMessage) qa.error = last.errorMessage;
-        else qa.answer = "(no answer)";
-      })
-      .catch((error: unknown) => {
-        qa.error = error instanceof Error ? error.message : String(error);
-      })
-      .finally(() => {
-        current.asking = false;
-      });
+    runForkQuestion(fork, question, qa, () => {
+      current.asking = false;
+    });
     return { forkId: fork.id };
   }
 
-  return { beats, ask, lenses: LENSES.map(({ id, label }) => ({ id, label })) };
+  async function session(
+    conv: Conversation,
+    running?: RunningTurn,
+  ): Promise<SessionIntrospectionView> {
+    const list = await beats(conv, running);
+    const finished = list.filter((b) => b.status === "finished" && Boolean(b.answerEntryId));
+    const latest = finished.at(-1);
+    const convId = Number(conv.id);
+    const state = sessionStates.get(convId);
+    const stale = Boolean(state && latest?.answerEntryId && state.asOfEntryId !== latest.answerEntryId);
+
+    return {
+      conversationId: convId,
+      totalBeats: list.length,
+      finishedBeats: finished.length,
+      ...(latest?.answerEntryId ? { latestAnswerEntryId: latest.answerEntryId } : {}),
+      ...(latest ? { latestBeatIndex: latest.index } : {}),
+      ...(state
+        ? {
+            forkId: state.fork.id,
+            asOfEntryId: state.asOfEntryId,
+            asOfBeatIndex: state.asOfBeatIndex,
+            stale,
+            asking: state.asking,
+            qa: state.qa,
+          }
+        : {
+            stale: false,
+            asking: false,
+            qa: [],
+          }),
+    };
+  }
+
+  /**
+   * Ask a whole-session `spec-distill` lens or free question across the ENTIRE
+   * conversation up through the latest finished beat. Re-forks cleanly whenever
+   * new beats have landed since the previous snapshot or when `refresh: true`.
+   */
+  async function askSession(
+    conv: Conversation,
+    running: RunningTurn | undefined,
+    q: { lens?: string; question?: string; refresh?: boolean },
+  ): Promise<{ forkId: number; asOfEntryId: string; asOfBeatIndex: number }> {
+    const lensDef = SESSION_LENSES.find((l) => l.id === q.lens);
+    if (q.lens && !lensDef) {
+      throw new Error(`Unknown session lens "${q.lens}"`);
+    }
+    const question = lensDef?.question ?? q.question?.trim();
+    if (!question) {
+      throw new Error("Ask a session lens or a question");
+    }
+
+    const entries = await allEntries(conv);
+    const list = await beats(conv, running);
+    const latest = [...list].reverse().find((b) => b.status === "finished" && Boolean(b.answerEntryId));
+    if (!latest?.answerEntryId) {
+      throw new Error("No finished beats yet in this conversation to introspect.");
+    }
+
+    const at = entries.find((e) => String(e.id) === latest.answerEntryId)?.id;
+    if (at === undefined) {
+      throw new Error(`Latest finished entry ${latest.answerEntryId} is not in this conversation`);
+    }
+
+    const convId = Number(conv.id);
+    let state = sessionStates.get(convId);
+    if (state?.asking) {
+      throw new Error("Still answering the current session introspection question.");
+    }
+
+    const needsNewFork =
+      !state || q.refresh === true || state.asOfEntryId !== latest.answerEntryId;
+
+    if (needsNewFork) {
+      const fork = await agent.fork(at, {
+        from: conv,
+        tools: [],
+        instructions: buildSessionInstructions(options.workspaceDir),
+      });
+      state = {
+        fork,
+        asOfEntryId: latest.answerEntryId,
+        asOfBeatIndex: latest.index,
+        asking: false,
+        qa: [],
+      };
+      sessionStates.set(convId, state);
+    }
+
+    const current = state!;
+    if (lensDef && current.qa.some((x) => x.lens === lensDef.id)) {
+      throw new Error(
+        `"${lensDef.label}" was already run up to beat ${current.asOfBeatIndex}; pass refresh: true to re-run.`,
+      );
+    }
+
+    const qa: SessionQa = { ...(lensDef ? { lens: lensDef.id } : {}), question };
+    current.asking = true;
+    current.qa.push(qa);
+    runForkQuestion(current.fork, question, qa, () => {
+      current.asking = false;
+    });
+
+    return {
+      forkId: current.fork.id,
+      asOfEntryId: current.asOfEntryId,
+      asOfBeatIndex: current.asOfBeatIndex,
+    };
+  }
+
+  return {
+    beats,
+    ask,
+    session,
+    askSession,
+    lenses: BEAT_LENSES.map(({ id, label }) => ({ id, label })),
+    sessionLenses: SESSION_LENSES.map(({ id, label }) => ({ id, label })),
+  };
 }

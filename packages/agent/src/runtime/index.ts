@@ -20,13 +20,23 @@ export {
 } from "./sandbox.js";
 
 export {
+  BEAT_LENSES,
+  BEAT_LENS_INSTRUCTIONS,
+  SESSION_LENSES,
+  SESSION_LENS_INSTRUCTIONS,
   LENSES,
   LENS_INSTRUCTIONS,
+  loadWorkspaceSpecContext,
   createBeatLens,
   type BeatLens,
+  type BeatLensOptions,
   type BeatView,
+  type BeatLensId,
+  type SessionLensId,
   type LensId,
   type LensQa,
+  type SessionQa,
+  type SessionIntrospectionView,
   type RunningTurn,
 } from "./beats.js";
 

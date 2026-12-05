@@ -60,7 +60,13 @@ import {
   getActiveMcpSkills,
   type PendingMcpSkillApproval,
 } from "../durable/mcp-skills.js";
-import { createBeatLens, type BeatLens, type BeatView, type RunningTurn } from "./beats.js";
+import {
+  createBeatLens,
+  type BeatLens,
+  type BeatView,
+  type RunningTurn,
+  type SessionIntrospectionView,
+} from "./beats.js";
 import { loadAgentManifest, type ResolvedAgentManifest } from "./manifest.js";
 import { buildSandboxEnv, createSandboxedShellScript } from "./sandbox.js";
 
@@ -933,7 +939,7 @@ export async function serveAgent(
     }
   }
 
-  const beatLens = createBeatLens(agent);
+  const beatLens = createBeatLens(agent, { workspaceDir });
   const knownConversations = new Map<ConversationId, Conversation>([[rootConv.id, rootConv]]);
   let currentConv: Conversation = rootConv;
   let busy = false;
@@ -1252,9 +1258,12 @@ export async function serveAgent(
             Promise.all([...knownConversations.values()].map((c) => conversationSummary(c, conv.id))),
           ]);
           let beats: BeatView[] = [];
+          let session: SessionIntrospectionView | undefined;
           let beatsError: string | undefined;
           try {
-            beats = await beatLens.beats(conv, conv.id === currentConv.id ? turn : undefined);
+            const activeTurn = conv.id === currentConv.id ? turn : undefined;
+            beats = await beatLens.beats(conv, activeTurn);
+            session = await beatLens.session(conv, activeTurn);
           } catch (error) {
             beatsError = error instanceof Error ? error.message : String(error);
           }
@@ -1273,8 +1282,9 @@ export async function serveAgent(
             error: lastError,
             ...srvState,
             messages,
-            ui: { beats: { lenses: beatLens.lenses } },
+            ui: { beats: { lenses: beatLens.lenses, sessionLenses: beatLens.sessionLenses } },
             beats,
+            session,
             beatsError,
           });
         }
@@ -1343,11 +1353,17 @@ export async function serveAgent(
 
         if (req.method === "GET" && pathname === "/api/beats") {
           const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
-          const beats = await beatLens.beats(conv, conv.id === currentConv.id ? turn : undefined);
+          const activeTurn = conv.id === currentConv.id ? turn : undefined;
+          const [beats, session] = await Promise.all([
+            beatLens.beats(conv, activeTurn),
+            beatLens.session(conv, activeTurn),
+          ]);
           return sendJson(res, 200, {
             conversationId: conv.id,
             lenses: beatLens.lenses,
+            sessionLenses: beatLens.sessionLenses,
             beats,
+            session,
           });
         }
 
@@ -1364,6 +1380,21 @@ export async function serveAgent(
             },
           );
           return sendJson(res, 202, { forkId });
+        }
+
+        if (req.method === "POST" && pathname === "/api/beats/session/ask") {
+          const body = await readJsonBody(req);
+          const conv = await resolveConversation(body.conversationId);
+          const result = await beatLens.askSession(
+            conv,
+            conv.id === currentConv.id ? turn : undefined,
+            {
+              ...(typeof body.lens === "string" ? { lens: body.lens } : {}),
+              ...(typeof body.question === "string" ? { question: body.question } : {}),
+              ...(typeof body.refresh === "boolean" ? { refresh: body.refresh } : {}),
+            },
+          );
+          return sendJson(res, 202, result);
         }
 
         if (req.method === "GET" && pathname === "/api/servers") {
