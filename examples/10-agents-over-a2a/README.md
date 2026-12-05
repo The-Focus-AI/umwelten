@@ -1,6 +1,6 @@
 ---
 title: Serve agents over A2A
-track: durable-agents
+track: protocols
 status: folded
 tests: One AgentHost opens each agent's SQLite file on its first request, once, only for safe ids, and serves it as an A2A 1.0 agent whose card points at a reachable endpoint.
 needs: [chat]
@@ -9,6 +9,8 @@ smoke: pnpm exec tsx examples/10-agents-over-a2a/host.ts --smoke
 ---
 
 # Serve agents over A2A
+
+![Serve agents over A2A](./preview.png)
 
 ```bash
 pnpm exec tsx examples/10-agents-over-a2a/host.ts --smoke

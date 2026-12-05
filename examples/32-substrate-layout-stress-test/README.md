@@ -1,6 +1,6 @@
 ---
 title: Substrate layout, 15-component framework & design.md theming stress test
-track: Tools & UI
+track: surfaces
 status: learned
 tests: 20 Chrome CDP checks spanning zero DOM re-parenting, WAI-ARIA tablists, 10 dynamic closeable tabs, text selection/scroll retention, reload persistence, sibling HMR, 6-viewport sweep, Gaia replica, live ADR 0034 layout swaps, 15-component catalog + mock WS terminal, cross-component selection/form loops, 5 theme presets, 3 densities, and server/client design.md round-trip
 needs: none
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts --smoke
 # 32 · Substrate Layout, 15-Component Framework & Theming Stress Test
 
 Interactive gallery and 20-check automated Chrome CDP stress harness for `@umwelten/substrate` Shell layouts, the 15-component built-in framework, and the `design.md` visual identity compiler.
+
+![Substrate layout, 15-component framework & design.md theming stress test](./preview.png)
 
 ## Live scenarios
 

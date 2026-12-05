@@ -1,6 +1,6 @@
 ---
 title: Managed voice edge BYO-LLM bridge
-track: tools-ui
+track: voice
 status: built
 tests: OpenAI-compatible streaming /api/v1/chat/completions fronts DurableAgent for ElevenLabs Agents, Deepgram Voice Agent API, or Vapi; durable tools execute normally; HTTP disconnect triggers conv.abort().
 needs: [streaming, tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/30-voice-byo-llm-bridge/run.ts --smoke
 # Managed voice edge BYO-LLM bridge
 
 **Mechanism:** Managed Voice Platform (ElevenLabs Agents WebRTC / Deepgram Voice Agent API `think.provider.type = "custom"` / Vapi) handles audio, AEC, VAD, and TTS, calling `DurableAgent` over `POST /api/v1/chat/completions` (`text/event-stream`). When the edge drops the HTTP request on user barge-in, `res.on("close")` triggers `conv.abort(ctx)`.
+
+![Managed voice edge BYO-LLM bridge](./preview.png)
 
 ```zsh
 pnpm exec tsx examples/30-voice-byo-llm-bridge/run.ts          # :7492 + /shell/ with custom:voice-byo-edge

@@ -1,6 +1,6 @@
 ---
 title: Dual-brain Gemini Live + DurableAgent
-track: tools-ui
+track: voice
 status: built
 tests: Fast S2S Talker (gemini-3.8-live protocol) answers chitchat directly, delegates tasks via NON_BLOCKING tool calls while speaking fillers, persists sessionResumption handles across GoAway reconnects, and aborts both brains on barge-in.
 needs: [streaming, tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/31-voice-live-dual-brain/run.ts --smoke
 # Dual-brain Gemini Live + `DurableAgent`
 
 **Mechanism:** `gemini-3.8-live` (`BidiGenerateContent` WebSocket) acts as the acoustic **Fast Talker**, while `DurableAgent` acts as the background **Durable Thinker** invoked through `NON_BLOCKING` function declarations (`delegate_to_durable_agent`, `abort_durable_agent`). `sessionResumptionUpdate.newHandle` is persisted in `VoiceSessionDoc` inside `agent.sqlite` so `goAway` resets reconnect transparently.
+
+![Dual-brain Gemini Live + DurableAgent](./preview.png)
 
 ```zsh
 pnpm exec tsx examples/31-voice-live-dual-brain/run.ts          # :7493 + /shell/ with custom:voice-dual-brain

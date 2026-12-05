@@ -1,6 +1,6 @@
 ---
 title: An A2A agent as an MCP tool
-track: tools-ui
+track: protocols
 status: learned
 tests: Through a thin A2A→MCP bridge, an ordinary MCP client calls an A2A agent as one tool and gets its text answer plus its ui:// view as an MCP embedded resource, without ever holding the agent's A2A token.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/17-a2a-to-mcp-bridge/run.ts --smoke
 # An A2A agent as an MCP tool
 
 Built from [`PROMPT.md`](./PROMPT.md). What it taught us is in [`FINDINGS.md`](./FINDINGS.md).
+
+![An A2A agent as an MCP tool](./preview.png)
 
 Most hosts (pi, Claude Desktop, Cursor) speak MCP, not A2A. This lab puts a thin bridge in front of a `DurableAgent`'s A2A surface so an MCP client can call it as one tool, `ask_<agent>`, and still get the view the agent's turn produced.
 

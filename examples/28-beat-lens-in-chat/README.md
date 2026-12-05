@@ -1,6 +1,6 @@
 ---
 title: A beat lens in the chat sidebar
-track: tools-ui
+track: surfaces
 status: learned
 tests: The chat example's Beats tab asks lens questions about a finished beat on one tool-less fork per beat, while the main chat keeps running; the lens never reaches a tool or changes the main transcript, and a running beat is refused.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/28-beat-lens-in-chat/run.ts --smoke
 # A beat lens in the chat sidebar
 
 Lab 27 showed you can ask questions *about* a session on a fork made at a beat's answer with `tools: []`. This lab puts that in the chat example people actually use. The sidebar gets a second tab, **Beats**, next to **Connected sources**:
+
+![A beat lens in the chat sidebar](./preview.png)
 
 - a list of the conversation's beats (one user message and everything the agent does until it waits again), each with how many questions it has had;
 - four lens chips for the selected beat: **Intent**, **Is it over?**, **Decisions**, **Still open**. A chip is disabled once asked;

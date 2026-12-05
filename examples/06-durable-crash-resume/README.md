@@ -1,6 +1,6 @@
 ---
 title: "Crash mid-turn, resume cleanly"
-track: durable-agents
+track: durable-runtime
 status: learned
 tests: After SIGKILL mid-turn, reopening agent.sqlite keeps every committed entry and resume() finishes the turn without re-running a finished tool call.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke
 # Crash mid-turn, resume cleanly
 
 A child worker opens a `DurableAgent`, commits one turn, then starts a second turn that runs a `write` tool and hangs while waiting for the model. The parent kills it with `SIGKILL`, reopens the same `agent.sqlite`, and calls `resume()`. The lab checks what survived and that the `write` did not run again.
+
+![Crash mid-turn, resume cleanly](./preview.png)
 
 ## Run it
 

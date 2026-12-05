@@ -1,6 +1,6 @@
 ---
 title: Many MCP tools behind tool_search
-track: tools-ui
+track: protocols
 status: proposed
 tests: With 60 bridged MCP tools marked deferred and pi-durable's tool_search installed, each turn's prompt carries far fewer tokens than with all 60 schemas offered, and the model still calls the right tools.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke:
 # Many MCP tools behind tool_search
 
 Not built yet. [`PROMPT.md`](./PROMPT.md) is the prompt to build it from.
+
+![Many MCP tools behind tool_search](./preview.png)
 
 An agent connected to several MCP servers sends every tool schema on every turn. pi-durable can hold tools back (`deferred`) until the model finds them with `tool_search`. This lab measures what that saves and whether the model still picks the right tools, on one set of tasks run two ways:
 

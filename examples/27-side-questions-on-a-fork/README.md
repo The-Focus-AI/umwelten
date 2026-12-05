@@ -1,6 +1,6 @@
 ---
 title: Side questions on a tool-less fork
-track: durable-agents
+track: durable-runtime
 status: learned
 tests: Questions about a finished beat run on one fork per beat, taken at that beat's answer with tools [], so they never reach a tool, see only the session up to that beat, build on each other, and leave the main conversation unchanged.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/27-side-questions-on-a-fork/run.ts --smoke
 # Side questions on a tool-less fork
 
 A durable coding agent with its own git workspace finishes a beat: one user message and everything the agent does until it waits for you again. While it waits, you want to ask *about* the session ("what was the intent?", "is this finished?", "what should I check?") without the agent doing anything.
+
+![Side questions on a tool-less fork](./preview.png)
 
 This lab asks those questions on a fork of the session, made at the beat's answer with `agent.fork(entryId, { tools: [] })`. The fork shares everything up to the beat (Lab 07: it copies nothing), its model is offered no tools, and follow-up questions go to the same fork. It's the mechanism under the planned chat-sidebar lab (28).
 

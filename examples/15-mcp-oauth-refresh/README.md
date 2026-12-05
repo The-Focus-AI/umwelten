@@ -1,6 +1,6 @@
 ---
 title: MCP OAuth sign-in once, refresh after
-track: tools-ui
+track: protocols
 status: learned
 tests: RemoteMcpClient signs in to an mcp-serve OAuth 2.1 server once, and after its access token expires it keeps calling tools by refreshing, without a second sign-in.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/15-mcp-oauth-refresh/run.ts
 # MCP OAuth sign-in once, refresh after
 
 Built from [`PROMPT.md`](./PROMPT.md). What it taught us is in [`FINDINGS.md`](./FINDINGS.md).
+
+![MCP OAuth sign-in once, refresh after](./preview.png)
 
 An agent that uses an OAuth-protected MCP server shouldn't send its person back to a sign-in page every hour. This lab signs `RemoteMcpClient` (`packages/protocols/src/mcp/client/remote.ts`) in to an `mcp-serve` server (`createMcpServeMount`, `MemoryStore`, a stub upstream identity provider) once, expires the access token, and checks the next tool call succeeds by refreshing, with no second authorization request.
 

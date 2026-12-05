@@ -1,6 +1,6 @@
 ---
 title: Pi coordinates several A2A agents
-track: durable-agents
+track: protocols
 status: learned
 tests: The pi CLI discovers, authenticates to and drives two remote A2A agents through pi-a2a, each with its own bearer token, and a model running pi delegates to both.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm run demo:multi-a2a
 # Pi coordinates several A2A agents
 
 Reproducible end-to-end test and interactive sandbox for driving **multiple remote A2A 1.0 agents** from the `pi` coding agent via [`@leocavalcante/pi-a2a`](https://github.com/leocavalcante/pi-a2a).
+
+![Pi coordinates several A2A agents](./preview.png)
 
 Each run boots two isolated HTTP + SQLite `DurableAgent` A2A 1.0 servers (`researcher` and `reviewer`) on separate loopback ports with per-agent bearer tokens, verifies `/.well-known/agent-card.json` discovery and fail-closed `401` auth, writes an isolated temporary `agents.json`, and drives both agents through `pi`.
 

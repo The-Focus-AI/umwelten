@@ -1,6 +1,6 @@
 ---
 title: The coding grader tells a fix from a partial fix and from cheating
-track: code-ship
+track: evals-specs
 status: learned
 tests: Grading a pi-durable coding agent's isolated git checkout with held-out tests gives a full score only to a complete fix, fails partial fixes, and scores 0 when the agent edits and commits a protected test.
 needs: [tool-calling]
@@ -9,6 +9,8 @@ smoke: pnpm exec tsx examples/19-coding-grader/run.ts --smoke
 ---
 
 # The coding grader tells a fix from a partial fix and from cheating
+
+![The coding grader tells a fix from a partial fix and from cheating](./preview.png)
 
 ```zsh
 pnpm exec tsx examples/19-coding-grader/run.ts --smoke

@@ -1,6 +1,6 @@
 ---
 title: An agent operates its own ui:// app
-track: tools-ui
+track: surfaces
 status: proposed
 tests: For state that lives only inside a ui:// app, pull (the host calls tools the app registered) finishes a form task in fewer tool calls and characters read than clicking the app, while push alone can't finish it.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke:
 # An agent operates its own ui:// app
 
 Not built yet. [`PROMPT.md`](./PROMPT.md) is the prompt to build it from.
+
+![An agent operates its own ui:// app](./preview.png)
 
 The other labs cover state that lives on the server: [Lab 13](../13-ui-views-from-tools/) sends a view next to a summary, and [home lights](../14-two-way-mcp-app/) has the model and the view share one MCP server. This lab is about state that lives **only in the view**, like an unsaved form. The agent sent the user a `ui://` settings form and now wants to fill it in. There are three ways:
 

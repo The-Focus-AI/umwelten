@@ -1,6 +1,6 @@
 ---
 title: Cascaded streaming voice on DurableAgent
-track: tools-ui
+track: voice
 status: built
 tests: AudioWorklet PCM capture and streaming STT feed DurableAgent; LiveDoc deltas stream through SpeakabilityChunker to Multi-Context TTS; barge-in flushes audio, cancels TTS context, and calls Conversation.abort().
 needs: [streaming]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/29-voice-cascaded-stream/run.ts --smoke
 # Cascaded streaming voice on `DurableAgent`
 
 **Mechanism:** `AudioWorklet` (16 kHz PCM16) → Streaming STT (`Deepgram Flux` / `gemini-3.5-transcribe-live` / `mock`) → `conv.submit()` → `Harness.observeConversation()` (`pi.live` `LiveDoc` deltas) → `SpeakabilityChunker` → Streaming TTS (`ElevenLabs Multi-Context WS` / `Cartesia Sonic` / `gemini-3.8-flash-tts` / `mock`).
+
+![Cascaded streaming voice on DurableAgent](./preview.png)
 
 ```zsh
 pnpm exec tsx examples/29-voice-cascaded-stream/run.ts          # :7491 + /shell/ with custom:voice-cascaded panel
