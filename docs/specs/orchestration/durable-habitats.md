@@ -5,7 +5,7 @@ title: Host-Agnostic DurableAgents and Multi-Agent Host (@umwelten/agent)
 domain: orchestration
 tier: 1
 status: active
-version: 9
+version: 10
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -49,7 +49,7 @@ Run each Agent's conversations, forks, tasks, schedules, and UI state inside a h
 
 ## Verification
 
-1. **DurableAgent, Repo Scope & Provisioning Suite**: Run `pnpm --filter @umwelten/agent test` (`packages/agent/`) and `pnpm exec tsx examples/10-agents-over-a2a/host.ts --smoke`.
+1. **DurableAgent & Repo Scope Suite**: Run `pnpm --filter @umwelten/agent test` (`packages/agent/`) and `pnpm exec tsx examples/10-agents-over-a2a/host.ts --smoke`.
 2. **Lifecycle labs**: `pnpm exec tsx examples/06-durable-crash-resume/run.ts --smoke`, `07-durable-forks`, `08-durable-cron-eviction`, `09-repo-guards`, and `27-side-questions-on-a-fork` (same flag) each exit 0; `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` checks the view split.
 3. **Egress & perimeter proxy (external)**: The zero-key MITM egress proxy (`05-zero-key-agents`) and client-environment perimeter (`_client-env`) were extracted to `The-Focus-AI/habitats-auth-proxy`.
 

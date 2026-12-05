@@ -64,6 +64,80 @@ const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const heading = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
 const item = /^( *)([-+*]|\d+[.)])\s+(.*)$/;
 
+type TableAlign = "left" | "center" | "right" | "";
+
+function splitTableRow(line: string): string[] {
+  let trimmed = line.trim();
+  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed = trimmed.slice(0, -1);
+
+  const cells: string[] = [];
+  let cur = "";
+  let inCode = false;
+  let codeTicks = 0;
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === "\\") {
+      if (i + 1 < trimmed.length && trimmed[i + 1] === "|") {
+        cur += "|";
+        i++;
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === "`") {
+      let run = 1;
+      while (i + run < trimmed.length && trimmed[i + run] === "`") run++;
+      if (!inCode) {
+        inCode = true;
+        codeTicks = run;
+      } else if (run === codeTicks) {
+        inCode = false;
+        codeTicks = 0;
+      }
+      cur += trimmed.slice(i, i + run);
+      i += run - 1;
+      continue;
+    }
+    if (ch === "|" && !inCode) {
+      cells.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function parseTableAlignments(line: string): TableAlign[] | null {
+  if (!line.includes("|")) return null;
+  const cells = splitTableRow(line);
+  if (cells.length === 0) return null;
+  const aligns: TableAlign[] = [];
+  for (const raw of cells) {
+    const cell = raw.trim();
+    if (!/^:?-{2,}:?$/.test(cell)) return null;
+    const left = cell.startsWith(":");
+    const right = cell.endsWith(":");
+    if (left && right) aligns.push("center");
+    else if (right) aligns.push("right");
+    else if (left) aligns.push("left");
+    else aligns.push("");
+  }
+  return aligns;
+}
+
+function isTableStart(lines: string[], index: number): boolean {
+  if (index + 1 >= lines.length) return false;
+  if (!lines[index].includes("|")) return false;
+  const aligns = parseTableAlignments(lines[index + 1]);
+  if (!aligns || aligns.length === 0) return false;
+  return splitTableRow(lines[index]).length === aligns.length;
+}
+
 /** Reparse the full accumulated text; incomplete delimiters stay readable. */
 export function renderMarkdown(source: string): HTMLElement {
   const root = document.createElement("div");
@@ -134,6 +208,76 @@ export function renderMarkdown(source: string): HTMLElement {
         li.append(...renderMarkdown(content.join("\n")).childNodes);
         block.append(li);
       }
+    } else if (isTableStart(lines, index)) {
+      const headers = splitTableRow(lines[index]);
+      const aligns = parseTableAlignments(lines[index + 1])!;
+      index += 2;
+
+      block = document.createElement("div");
+      block.className = "umw-md-table-wrap";
+      Object.assign(block.style, {
+        overflowX: "auto",
+        maxWidth: "100%",
+        border: "1px solid var(--border)",
+        borderRadius: "var(--r-md, 4px)",
+      });
+
+      const table = document.createElement("table");
+      Object.assign(table.style, {
+        borderCollapse: "collapse",
+        width: "100%",
+        fontSize: "0.9em",
+      });
+
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      headers.forEach((cellText, colIdx) => {
+        const th = document.createElement("th");
+        Object.assign(th.style, {
+          padding: "6px 10px",
+          background: "var(--bg-subtle, var(--bg))",
+          fontWeight: "600",
+          textAlign: aligns[colIdx] || "left",
+          borderBottom: "1px solid var(--border)",
+        });
+        inline(th, cellText);
+        headRow.append(th);
+      });
+      thead.append(headRow);
+      table.append(thead);
+
+      const tbody = document.createElement("tbody");
+      while (
+        index < lines.length &&
+        lines[index].trim() &&
+        lines[index].includes("|") &&
+        !fence.test(lines[index]) &&
+        !heading.test(lines[index]) &&
+        !item.test(lines[index])
+      ) {
+        const rowCells = splitTableRow(lines[index++]);
+        const tr = document.createElement("tr");
+        for (let colIdx = 0; colIdx < headers.length; colIdx++) {
+          const td = document.createElement("td");
+          Object.assign(td.style, {
+            padding: "6px 10px",
+            verticalAlign: "top",
+            textAlign: aligns[colIdx] || "left",
+            borderBottom: "1px solid var(--border)",
+          });
+          inline(td, rowCells[colIdx] ?? "");
+          tr.append(td);
+        }
+        tbody.append(tr);
+      }
+      const lastRow = tbody.lastElementChild;
+      if (lastRow) {
+        for (const cell of lastRow.children) {
+          if ("style" in cell) (cell as HTMLElement).style.borderBottom = "";
+        }
+      }
+      if (tbody.childElementCount > 0) table.append(tbody);
+      block.append(table);
     } else {
       block = document.createElement("p");
       block.style.whiteSpace = "pre-wrap";
@@ -144,7 +288,8 @@ export function renderMarkdown(source: string): HTMLElement {
         lines[index].trim() &&
         !fence.test(lines[index]) &&
         !heading.test(lines[index]) &&
-        !item.test(lines[index])
+        !item.test(lines[index]) &&
+        !isTableStart(lines, index)
       ) {
         content.push(lines[index++]);
       }

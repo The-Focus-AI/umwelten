@@ -96,8 +96,6 @@ export {
   createUiResourcesExtension,
   AgentCronTask,
   AgentSchedulesDoc,
-  planProvision,
-  executeProvisionPlan,
   // `ui://` views: a tool returns `withUIResources(result, [buildAgentUIResource(...)])`
   withUIResources,
   buildAgentUIResource,
@@ -154,9 +152,6 @@ export type {
   TurnFanoutExtensionOptions,
   AgentConfig,
   AgentEntry,
-  ProvisionIntent,
-  ProvisionMode,
-  ProvisionPlan,
   AgentManifest,
   ResolvedAgentManifest,
   SandboxOptions,
