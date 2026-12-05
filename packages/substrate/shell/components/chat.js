@@ -66,6 +66,7 @@ const STYLE_CSS = `
   padding: 4px 2px;
 }
 .umw-chat-msg {
+  flex-shrink: 0;
   align-self: flex-start;
   max-width: 88%;
   padding: 10px 14px;
@@ -82,14 +83,29 @@ const STYLE_CSS = `
   white-space: pre-wrap;
 }
 .umw-chat-tool {
+  flex-shrink: 0;
   align-self: flex-start;
   max-width: 92%;
   font-size: 12.5px;
   color: var(--ink-3);
 }
 .umw-chat-tool summary { cursor: pointer; }
+.umw-chat-tool-arg {
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.umw-chat-tool-label {
+  margin: 6px 0 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
 .umw-chat-tool pre {
-  margin: 6px 0 0;
+  margin: 2px 0 0;
   padding: 8px 10px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
@@ -100,6 +116,7 @@ const STYLE_CSS = `
   overflow: auto;
 }
 .umw-ui-card {
+  flex-shrink: 0;
   align-self: stretch;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
@@ -109,20 +126,75 @@ const STYLE_CSS = `
 .umw-ui-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-subtle);
   font-size: 11.5px;
   color: var(--ink-3);
 }
+.umw-ui-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.umw-ui-promoted {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.umw-ui-promoted a {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
 .umw-ui-card iframe {
   display: block;
   width: 100%;
+  min-height: 320px;
+  border: 0;
+  background: #fff;
+}
+dialog.umw-ui-modal {
+  width: 94vw;
+  height: 90vh;
+  max-width: 1440px;
+  max-height: 92vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+dialog.umw-ui-modal[open] {
+  display: flex;
+}
+dialog.umw-ui-modal::backdrop {
+  background: rgba(14, 16, 20, 0.72);
+}
+.umw-ui-modal-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
   border: 0;
   background: #fff;
 }
 .umw-ask-card {
+  flex-shrink: 0;
   border: 1px solid var(--warn-border);
   background: var(--warn-bg);
   border-radius: var(--r-md);
@@ -160,6 +232,46 @@ const STYLE_CSS = `
   font-size: 12.5px;
 }
 `;
+
+function summarizeToolArgs(args) {
+  if (!args || typeof args !== "object") return "";
+  const raw =
+    typeof args.command === "string"
+      ? args.command
+      : typeof args.path === "string"
+        ? args.path
+        : typeof args.file_path === "string"
+          ? args.file_path
+          : typeof args.pattern === "string"
+            ? args.pattern
+            : typeof args.query === "string"
+              ? args.query
+              : typeof args.url === "string"
+                ? args.url
+                : Object.keys(args).length > 0
+                  ? JSON.stringify(args)
+                  : "";
+  const flat = String(raw).replace(/\s+/g, " ").trim();
+  if (!flat) return "";
+  return flat.length > 88 ? `${flat.slice(0, 87)}…` : flat;
+}
+
+function formatToolArgs(args) {
+  if (args === undefined || args === null) return "";
+  if (typeof args === "string") return args;
+  if (typeof args === "object") {
+    const keys = Object.keys(args);
+    if (keys.length === 0) return "";
+    if (typeof args.command === "string") {
+      const rest = Object.fromEntries(Object.entries(args).filter(([k]) => k !== "command"));
+      return Object.keys(rest).length
+        ? `$ ${args.command}\n\n${JSON.stringify(rest, null, 2)}`
+        : `$ ${args.command}`;
+    }
+    return JSON.stringify(args, null, 2);
+  }
+  return String(args);
+}
 
 function toolLabel(m, argsMap) {
   const args = argsMap.get(m.callId);
@@ -255,6 +367,47 @@ export default {
     const uiHeights = new Map();
     const viewResults = new Map();
     const openDetails = new Set();
+    const promotedMap = new Map();
+
+    const modal = document.createElement("dialog");
+    modal.className = "umw-ui-modal";
+    modal.setAttribute("aria-label", "Expanded UI Resource");
+    const modalHead = document.createElement("div");
+    modalHead.className = "umw-ui-head";
+    const modalTitle = document.createElement("strong");
+    const modalUri = document.createElement("span");
+    modalUri.className = "mono";
+    const modalActions = document.createElement("div");
+    modalActions.className = "umw-ui-actions";
+    const modalOpenBtn = document.createElement("button");
+    modalOpenBtn.type = "button";
+    modalOpenBtn.className = "btn secondary sm";
+    modalOpenBtn.textContent = "Open ↗";
+    const modalPromoteBtn = document.createElement("button");
+    modalPromoteBtn.type = "button";
+    modalPromoteBtn.className = "btn primary sm";
+    modalPromoteBtn.textContent = "Promote to Artifact";
+    const modalCloseBtn = document.createElement("button");
+    modalCloseBtn.type = "button";
+    modalCloseBtn.className = "btn secondary sm";
+    modalCloseBtn.textContent = "Close";
+    modalActions.append(modalOpenBtn, modalPromoteBtn, modalCloseBtn);
+    modalHead.append(modalTitle, modalUri, modalActions);
+
+    const modalStatus = document.createElement("div");
+    modalStatus.className = "umw-ui-promoted";
+    modalStatus.hidden = true;
+
+    const modalFrame = document.createElement("iframe");
+    modalFrame.className = "umw-ui-modal-frame";
+    modalFrame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+
+    modal.append(modalHead, modalStatus, modalFrame);
+    document.body.append(modal);
+    modalCloseBtn.onclick = () => modal.close();
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.close();
+    });
 
     async function requestJson(path, body, method) {
       const res = await fetch(apiUrl(path), {
@@ -278,6 +431,112 @@ export default {
       }
     }
 
+    function renderPromotedBar(barEl, info) {
+      barEl.replaceChildren();
+      if (!info) {
+        barEl.hidden = true;
+        return;
+      }
+      barEl.hidden = false;
+      if (info.promoting) {
+        barEl.textContent = "Promoting to persistent artifact…";
+        return;
+      }
+      if (info.error) {
+        barEl.style.color = "var(--danger)";
+        barEl.textContent = `Promote failed: ${info.error}`;
+        return;
+      }
+      barEl.style.color = "";
+      const label = document.createElement("span");
+      label.textContent = "Artifact saved:";
+      barEl.append(label);
+      if (info.publishedUrl) {
+        const ext = document.createElement("a");
+        ext.href = info.publishedUrl;
+        ext.target = "_blank";
+        ext.rel = "noopener noreferrer";
+        ext.textContent = `${info.publishedUrl} ↗`;
+        barEl.append(ext);
+      }
+      if (info.localUrl) {
+        const loc = document.createElement("a");
+        loc.href = apiUrl(info.localUrl);
+        loc.target = "_blank";
+        loc.rel = "noopener noreferrer";
+        loc.textContent = info.filename ? `${info.filename} ↗` : "Local Artifact ↗";
+        barEl.append(loc);
+      }
+      if (info.publishError) {
+        const note = document.createElement("span");
+        note.className = "note";
+        note.textContent = `(local only — artifacts.thefocus.ai CLI: ${info.publishError.split(/\r?\n/)[0]})`;
+        barEl.append(note);
+      }
+    }
+
+    async function promoteUiResource(uri) {
+      const cleanUri = String(uri || "");
+      if (!cleanUri) return;
+      promotedMap.set(cleanUri, { promoting: true });
+      lastSig = "";
+      if (modal.open && modalUri.textContent === cleanUri) {
+        renderPromotedBar(modalStatus, promotedMap.get(cleanUri));
+      }
+      renderState(lastDataSnapshot);
+      try {
+        const res = await requestJson("/api/ui-resources/promote", {
+          uri: cleanUri,
+          ...(activeConversationId !== undefined ? { conversationId: activeConversationId } : {}),
+          publish: true,
+        });
+        promotedMap.set(cleanUri, res);
+      } catch (err) {
+        promotedMap.set(cleanUri, { error: err.message });
+      }
+      if (modal.open && modalUri.textContent === cleanUri) {
+        renderPromotedBar(modalStatus, promotedMap.get(cleanUri));
+      }
+      renderState(lastDataSnapshot);
+    }
+
+    function resolveOpenUrl(r, bodyText, mime) {
+      if (mime.startsWith("text/uri-list")) {
+        const target = bodyText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => /^https?:\/\//i.test(l));
+        if (target) return target;
+      }
+      const uri = String(r.uri || "");
+      if (uri) {
+        const convQ =
+          activeConversationId !== undefined
+            ? `&conversationId=${encodeURIComponent(activeConversationId)}`
+            : "";
+        return apiUrl(`/api/ui-resources/view?uri=${encodeURIComponent(uri)}${convQ}`);
+      }
+      return URL.createObjectURL(new Blob([bodyText], { type: "text/html" }));
+    }
+
+    function openUiModal(m, r, bodyText, mime, titleText) {
+      const uri = String(r.uri || "");
+      modalTitle.textContent = titleText;
+      modalUri.textContent = uri;
+      const targetUrl = resolveOpenUrl(r, bodyText, mime);
+      modalOpenBtn.onclick = () => window.open(targetUrl, "_blank", "noopener,noreferrer");
+      modalPromoteBtn.onclick = () => void promoteUiResource(uri);
+      renderPromotedBar(modalStatus, promotedMap.get(uri));
+      if (mime.startsWith("text/uri-list")) {
+        modalFrame.removeAttribute("srcdoc");
+        modalFrame.src = targetUrl;
+      } else {
+        modalFrame.removeAttribute("src");
+        modalFrame.srcdoc = bodyText;
+      }
+      if (typeof modal.showModal === "function") modal.showModal();
+    }
+
     function buildUiCard(m, r, idx) {
       const key = `${m.callId || "ui"}#${idx}`;
       const bodyText =
@@ -287,25 +546,61 @@ export default {
             ? atob(r.blob)
             : "";
       const mime = String(r.mimeType || "text/html");
-      const height = uiHeights.get(key) ?? 160;
+      const height = uiHeights.get(key) ?? 380;
 
       const wrap = document.createElement("div");
       wrap.className = "umw-ui-card";
       const uiHead = document.createElement("div");
       uiHead.className = "umw-ui-head";
       const serverName = (String(m.toolName || "").match(/^mcp__(.+?)__/) || [])[1];
+      const titleText = serverName ?? m.toolName ?? "view";
       const titleEl = document.createElement("strong");
-      titleEl.textContent = serverName ?? m.toolName ?? "view";
+      titleEl.textContent = titleText;
       const uriEl = document.createElement("span");
       uriEl.className = "mono";
       uriEl.textContent = String(r.uri || "");
-      uiHead.append(titleEl, uriEl);
+
+      const actions = document.createElement("div");
+      actions.className = "umw-ui-actions";
+
+      const expandBtn = document.createElement("button");
+      expandBtn.type = "button";
+      expandBtn.className = "btn secondary sm";
+      expandBtn.textContent = "Expand";
+      expandBtn.onclick = () => openUiModal(m, r, bodyText, mime, titleText);
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn secondary sm";
+      openBtn.textContent = "Open ↗";
+
+      const promoteBtn = document.createElement("button");
+      promoteBtn.type = "button";
+      promoteBtn.className = "btn primary sm";
+      const promoInfo = promotedMap.get(String(r.uri || ""));
+      promoteBtn.textContent = promoInfo?.promoting
+        ? "Promoting…"
+        : promoInfo?.localUrl || promoInfo?.publishedUrl
+          ? "Re-promote"
+          : "Promote to Artifact";
+      promoteBtn.disabled = Boolean(promoInfo?.promoting);
+      promoteBtn.onclick = () => void promoteUiResource(r.uri);
+
+      actions.append(expandBtn, openBtn, promoteBtn);
+      uiHead.append(titleEl, uriEl, actions);
+
+      const promotedBar = document.createElement("div");
+      promotedBar.className = "umw-ui-promoted";
+      renderPromotedBar(promotedBar, promoInfo);
 
       const iframe = document.createElement("iframe");
-      iframe.setAttribute("sandbox", "allow-scripts allow-forms");
+      iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
       iframe.dataset.ui = key;
       if (serverName) iframe.dataset.server = serverName;
       iframe.style.height = `${height}px`;
+
+      const openTarget = resolveOpenUrl(r, bodyText, mime);
+      openBtn.onclick = () => window.open(openTarget, "_blank", "noopener,noreferrer");
 
       if (mime.startsWith("text/uri-list")) {
         const target = bodyText
@@ -318,7 +613,7 @@ export default {
         iframe.srcdoc = bodyText + RESIZE_SNIPPET;
       }
 
-      wrap.append(uiHead, iframe);
+      wrap.append(uiHead, promotedBar, iframe);
       return wrap;
     }
 
@@ -373,7 +668,11 @@ export default {
       return box;
     }
 
+    let lastDataSnapshot = {};
+
     function renderState(st) {
+      if (!st || typeof st !== "object") return;
+      lastDataSnapshot = st;
       dot.className = "live-dot";
       const hostName = document.getElementById("host-name");
       if (hostName && st.agent?.name) hostName.textContent = st.agent.name;
@@ -434,10 +733,39 @@ export default {
           });
           const summary = document.createElement("summary");
           summary.textContent = toolLabel(m, argsMap);
+          const toolArgs = argsMap.get(m.callId);
+          const preview =
+            m.toolName === "skill_load" || m.toolName === "skill_read"
+              ? ""
+              : summarizeToolArgs(toolArgs);
+          if (preview) {
+            const code = document.createElement("code");
+            code.className = "umw-chat-tool-arg";
+            code.textContent = preview;
+            summary.append(code);
+          }
+          details.append(summary);
+
+          const formattedInput = formatToolArgs(toolArgs);
+          if (formattedInput) {
+            const inLabel = document.createElement("div");
+            inLabel.className = "umw-chat-tool-label";
+            inLabel.textContent = "Input";
+            const inPre = document.createElement("pre");
+            inPre.className = "mono";
+            inPre.textContent = formattedInput;
+            details.append(inLabel, inPre);
+
+            const outLabel = document.createElement("div");
+            outLabel.className = "umw-chat-tool-label";
+            outLabel.textContent = "Output";
+            details.append(outLabel);
+          }
+
           const pre = document.createElement("pre");
           pre.className = "mono";
-          pre.textContent = String(m.text ?? "");
-          details.append(summary, pre);
+          pre.textContent = String(m.text ?? "") || "(no output)";
+          details.append(pre);
           nodes.push(details);
           if (Array.isArray(m.ui)) {
             m.ui.forEach((r, idx) => {
@@ -522,7 +850,7 @@ export default {
       if (!frame) return;
       const d = e.data ?? {};
       if (d.type === "ui-size-change") {
-        const h = Math.min(Math.max(Number(d.payload?.height) || 0, 40), 2400);
+        const h = Math.min(Math.max(Number(d.payload?.height) || 0, 240), 540);
         if (h) {
           uiHeights.set(frame.dataset.ui, h);
           frame.style.height = `${h}px`;
@@ -661,6 +989,8 @@ export default {
       clearTimeout(pollTimer);
       currentAbort?.abort();
       window.removeEventListener("message", onMessage);
+      if (modal.open) modal.close();
+      modal.remove();
       card.remove();
       style.remove();
     };

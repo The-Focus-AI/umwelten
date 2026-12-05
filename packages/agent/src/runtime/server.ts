@@ -10,6 +10,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { createServer as createNetServer } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { promisify } from "node:util";
@@ -1110,6 +1111,18 @@ export async function serveAgent(
     };
   }
 
+  function extractMessageUiResources(details: unknown): unknown[] {
+    if (!details || typeof details !== "object") return [];
+    const rec = details as { uiResources?: unknown[]; uri?: unknown };
+    if (Array.isArray(rec.uiResources) && rec.uiResources.length > 0) {
+      return rec.uiResources;
+    }
+    if (typeof rec.uri === "string" && rec.uri.startsWith("ui://")) {
+      return [details];
+    }
+    return [];
+  }
+
   async function transcript(conv: Conversation) {
     const page = await conv.entries({ order: "ascending" }, 500, undefined, ctx);
     const messages: Array<Record<string, unknown>> = [];
@@ -1138,11 +1151,52 @@ export async function serveAgent(
           callId: message.toolCallId,
           isError: message.isError,
           text: textOf(message.content),
-          ui: (message.details as { uiResources?: unknown[] } | undefined)?.uiResources ?? [],
+          ui: extractMessageUiResources(message.details),
         });
       }
     }
     return messages;
+  }
+
+  const artifactsDir = join(
+    dataDir ?? effectiveWorkDir ?? join(tmpdir(), `umw-artifacts-${agentId}`),
+    "artifacts",
+  );
+
+  interface StoredUiResource {
+    uri: string;
+    mimeType: string;
+    text?: string;
+    blob?: string;
+    toolName?: string;
+    callId?: string;
+  }
+
+  async function findUiResources(conv: Conversation): Promise<StoredUiResource[]> {
+    const out: StoredUiResource[] = [];
+    for (const m of await transcript(conv)) {
+      if (m.role !== "tool" || !Array.isArray(m.ui)) continue;
+      for (const r of m.ui) {
+        if (!r || typeof r !== "object") continue;
+        const rec = r as Record<string, unknown>;
+        if (typeof rec.uri !== "string" || !rec.uri) continue;
+        out.push({
+          uri: rec.uri,
+          mimeType: typeof rec.mimeType === "string" ? rec.mimeType : "text/html",
+          ...(typeof rec.text === "string" ? { text: rec.text } : {}),
+          ...(typeof rec.blob === "string" ? { blob: rec.blob } : {}),
+          ...(typeof m.toolName === "string" ? { toolName: m.toolName } : {}),
+          ...(typeof m.callId === "string" ? { callId: m.callId } : {}),
+        });
+      }
+    }
+    return out;
+  }
+
+  function decodeUiResourceBody(r: StoredUiResource): string {
+    if (typeof r.text === "string") return r.text;
+    if (typeof r.blob === "string") return Buffer.from(r.blob, "base64").toString("utf8");
+    return "";
   }
 
   const shellComponents =
@@ -1395,6 +1449,136 @@ export async function serveAgent(
             },
           );
           return sendJson(res, 202, result);
+        }
+
+        if (req.method === "GET" && pathname === "/api/ui-resources") {
+          const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
+          const resources = (await findUiResources(conv)).map((r) => ({
+            uri: r.uri,
+            mimeType: r.mimeType,
+            toolName: r.toolName,
+            callId: r.callId,
+            viewUrl: `/api/ui-resources/view?uri=${encodeURIComponent(r.uri)}&conversationId=${conv.id}`,
+          }));
+          return sendJson(res, 200, { conversationId: conv.id, resources });
+        }
+
+        if (req.method === "GET" && pathname === "/api/ui-resources/view") {
+          const uri = (url.searchParams.get("uri") ?? "").trim();
+          if (!uri) return sendJson(res, 400, { error: "uri query parameter is required" });
+          const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
+          const match = [...(await findUiResources(conv))].reverse().find((r) => r.uri === uri);
+          if (!match) return sendJson(res, 404, { error: `UI resource not found: ${uri}` });
+          const bodyText = decodeUiResourceBody(match);
+          if (match.mimeType.startsWith("text/uri-list")) {
+            const target = bodyText
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .find((l) => /^https?:\/\//i.test(l));
+            if (target) {
+              res.writeHead(302, { Location: target, "Cache-Control": "no-store" });
+              res.end();
+              return;
+            }
+          }
+          res.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            "content-security-policy":
+              "sandbox allow-scripts allow-forms allow-popups allow-same-origin",
+          });
+          res.end(bodyText);
+          return;
+        }
+
+        if (req.method === "POST" && pathname === "/api/ui-resources/promote") {
+          const body = await readJsonBody(req);
+          const uri = typeof body.uri === "string" ? body.uri.trim() : "";
+          if (!uri) return sendJson(res, 400, { error: "uri is required" });
+          const conv = await resolveConversation(body.conversationId);
+          const match = [...(await findUiResources(conv))].reverse().find((r) => r.uri === uri);
+          if (!match) return sendJson(res, 404, { error: `UI resource not found: ${uri}` });
+
+          const rawSlug = (typeof body.title === "string" && body.title.trim()
+            ? body.title
+            : uri.replace(/^ui:\/\//, ""))
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 64) || "artifact";
+          const datePrefix = new Date().toISOString().slice(0, 10);
+          const filename = `${datePrefix}-${rawSlug}.html`;
+          await mkdir(artifactsDir, { recursive: true });
+          const filePath = join(artifactsDir, filename);
+          await writeFile(filePath, decodeUiResourceBody(match), "utf8");
+          const localUrl = `/api/artifacts/${encodeURIComponent(filename)}`;
+
+          let publishedUrl: string | undefined;
+          let publishError: string | undefined;
+          if (body.publish === true) {
+            try {
+              const { stdout, stderr } = await execFileAsync(
+                "npx",
+                ["--yes", "@the-focus-ai/artifacts", "publish", filePath],
+                { timeout: 20_000, env: process.env },
+              );
+              const outText = `${stdout}\n${stderr}`;
+              const m = outText.match(/https:\/\/artifacts\.thefocus\.ai\/a\/[A-Za-z0-9_-]+/);
+              if (m) publishedUrl = m[0];
+              else publishError = outText.trim() || "Publish completed without returning a URL";
+            } catch (err) {
+              const msg =
+                err && typeof err === "object" && "stderr" in err && String(err.stderr).trim()
+                  ? String(err.stderr).trim()
+                  : err instanceof Error
+                    ? err.message
+                    : String(err);
+              publishError = msg;
+            }
+          }
+
+          return sendJson(res, 200, {
+            ok: true,
+            uri,
+            filename,
+            localUrl,
+            ...(publishedUrl ? { publishedUrl } : {}),
+            ...(publishError ? { publishError } : {}),
+          });
+        }
+
+        if (req.method === "GET" && pathname === "/api/artifacts") {
+          const files = existsSync(artifactsDir)
+            ? (await readdir(artifactsDir))
+                .filter((f) => /^[a-zA-Z0-9._-]+\.(html|md)$/.test(f))
+                .sort()
+                .reverse()
+            : [];
+          return sendJson(res, 200, {
+            artifacts: files.map((filename) => ({
+              filename,
+              url: `/api/artifacts/${encodeURIComponent(filename)}`,
+            })),
+          });
+        }
+
+        const artifactMatch = pathname.match(/^\/api\/artifacts\/([^/]+)$/);
+        if (artifactMatch && req.method === "GET") {
+          const rawName = decodeURIComponent(artifactMatch[1]!);
+          if (!/^[a-zA-Z0-9._-]+\.(html|md)$/.test(rawName)) {
+            return sendJson(res, 403, { error: "Invalid artifact filename" });
+          }
+          const filePath = join(artifactsDir, rawName);
+          if (!existsSync(filePath)) return sendJson(res, 404, { error: "Artifact not found" });
+          const content = await readFile(filePath, "utf8");
+          res.writeHead(200, {
+            "content-type": rawName.endsWith(".md")
+              ? "text/markdown; charset=utf-8"
+              : "text/html; charset=utf-8",
+            "cache-control": "no-store",
+          });
+          res.end(content);
+          return;
         }
 
         if (req.method === "GET" && pathname === "/api/servers") {
