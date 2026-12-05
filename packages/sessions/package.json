@@ -32,7 +32,7 @@
     "commander": "^15.1.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
