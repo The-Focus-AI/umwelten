@@ -7,15 +7,88 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export type LabTrack = "run-models" | "durable-agents" | "tools-ui" | "code-ship";
+export type LabTrack =
+  | "durable-runtime"
+  | "protocols"
+  | "surfaces"
+  | "voice"
+  | "evals-specs";
 export type LabStatus = "proposed" | "built" | "learned" | "folded";
 
-export const LAB_TRACKS: { id: LabTrack; label: string }[] = [
-  { id: "run-models", label: "Run models" },
-  { id: "durable-agents", label: "Durable agents" },
-  { id: "tools-ui", label: "Tools & UI" },
-  { id: "code-ship", label: "Code & ship" },
+export const LAB_TRACKS: { id: LabTrack; label: string; eyebrow: string; description: string }[] = [
+  {
+    id: "durable-runtime",
+    label: "Durable Runtime",
+    eyebrow: "01 // Ledger & Execution",
+    description:
+      "Crash-safe SQLite journals, structural copy-nothing forks, durable cron timers across idle eviction, read-only repo guards, and multi-tenant AgentHost isolation.",
+  },
+  {
+    id: "protocols",
+    label: "Protocols & Multi-Agent",
+    eyebrow: "02 // A2A, MCP & Sessions",
+    description:
+      "A2A 1.0 agent servers & coordinators, shared workspace sandboxes, MCP OAuth 2.1 refresh, A2A-to-MCP bridges, and cross-harness session promotion.",
+  },
+  {
+    id: "surfaces",
+    label: "Workbench & Surfaces",
+    eyebrow: "03 // Substrate UI & MCP Apps",
+    description:
+      "Two-way ui:// MCP Apps, Beat Lens sidebars, zero-build @umwelten/substrate components, ADR 0034 swappable layouts, and single-file design.md theming.",
+  },
+  {
+    id: "voice",
+    label: "Conversational Voice",
+    eyebrow: "04 // Streaming Audio & Live",
+    description:
+      "Full-duplex cascaded WebSocket voice, OpenAI SSE BYO-LLM edge bridges for ElevenLabs/Deepgram/Vapi, and dual-brain Gemini Live + DurableAgent SQLite memory sync.",
+  },
+  {
+    id: "evals-specs",
+    label: "Evals, Specs & Verification",
+    eyebrow: "05 // Graders & Spec Packs",
+    description:
+      "Held-out coding graders with tamper checks, automated spec distillation from traces, and adversarial spec-verify harnesses.",
+  },
 ];
+
+/** Pedagogical foundational → advanced order within each track. */
+const TRACK_LAB_ORDER: Record<LabTrack, string[]> = {
+  "durable-runtime": [
+    "06-durable-crash-resume",
+    "07-durable-forks",
+    "27-side-questions-on-a-fork",
+    "08-durable-cron-eviction",
+    "09-repo-guards",
+    "12-durable-store-as-explorations",
+  ],
+  protocols: [
+    "10-agents-over-a2a",
+    "11-a2a-coordinator",
+    "23-a2a-view-artifacts",
+    "17-a2a-to-mcp-bridge",
+    "15-mcp-oauth-refresh",
+    "16-mcp-tool-search",
+  ],
+  surfaces: [
+    "32-substrate-layout-stress-test",
+    "13-ui-views-from-tools",
+    "14-two-way-mcp-app",
+    "28-beat-lens-in-chat",
+    "18-agent-operable-ui",
+  ],
+  voice: [
+    "29-voice-cascaded-stream",
+    "30-voice-byo-llm-bridge",
+    "31-voice-live-dual-brain",
+  ],
+  "evals-specs": [
+    "19-coding-grader",
+    "24-agent-distils-specs",
+    "25-spec-verify-catches-planted-bugs",
+  ],
+};
 
 export const LAB_STATUS_LABELS: Record<LabStatus, string> = {
   proposed: "Proposed",
@@ -49,6 +122,7 @@ export interface LabMeta {
   /** Kept for the card footer: the smoke command, or "Prompt only". */
   visualSurface: string;
   modes: string;
+  previewImage?: string;
   anchors: LabAnchor[];
   promptText: string;
   rawMarkdown: string;
@@ -427,59 +501,86 @@ export function loadLabs(rootDir: string): LoadedLab[] {
     .map((d) => d.name)
     .sort();
 
-  return folders.map((folder) => {
-    const dir = path.join(examplesDir, folder);
-    const readme = fs.readFileSync(path.join(dir, "README.md"), "utf8");
-    const promptPath = path.join(dir, "PROMPT.md");
-    const findingsPath = path.join(dir, "FINDINGS.md");
-    const promptMd = fs.existsSync(promptPath) ? fs.readFileSync(promptPath, "utf8") : "";
-    const findingsMd = fs.existsSync(findingsPath) ? fs.readFileSync(findingsPath, "utf8") : "";
-    const { data, body } = parseFrontmatter(readme);
-    const num = folder.slice(0, 2);
-    const track: LabTrack = isTrack(data.track ?? "") ? (data.track as LabTrack) : "durable-agents";
-    const status: LabStatus = isStatus(data.status ?? "") ? (data.status as LabStatus) : "built";
-    const title = data.title || folder;
+  const trackOrderIndex = new Map(LAB_TRACKS.map((t, i) => [t.id, i]));
+  const inTrackRank = (track: LabTrack, slug: string): number => {
+    const list = TRACK_LAB_ORDER[track] ?? [];
+    const idx = list.indexOf(slug);
+    return idx === -1 ? 999 : idx;
+  };
 
-    // README body without its H1; the prompt and findings become sections.
-    const readmeBody = body.replace(/^\s*# .*\r?\n/, "");
-    const anchorLine = readmeBody.split(/\r?\n/).find((l) => l.trim().startsWith("- **Repo Anchors:**"));
-    const promptBlock = /```text\r?\n([\s\S]*?)```/.exec(promptMd)?.[1].trim() ?? "";
-    const findingsBody = findingsMd
-      .replace(/^\s*# .*\r?\n/, "")
-      .replace(/^## /gm, "### ");
-    const composed = [
-      readmeBody,
-      promptBlock ? `## Prompt\n\n\`\`\`text\n${promptBlock}\n\`\`\`\n` : "",
-      findingsBody.trim() ? `## What we learned\n\n${findingsBody}` : "",
-    ].join("\n\n");
+  return folders
+    .map((folder) => {
+      const dir = path.join(examplesDir, folder);
+      const readme = fs.readFileSync(path.join(dir, "README.md"), "utf8");
+      const promptPath = path.join(dir, "PROMPT.md");
+      const findingsPath = path.join(dir, "FINDINGS.md");
+      const promptMd = fs.existsSync(promptPath) ? fs.readFileSync(promptPath, "utf8") : "";
+      const findingsMd = fs.existsSync(findingsPath) ? fs.readFileSync(findingsPath, "utf8") : "";
+      const { data, body } = parseFrontmatter(readme);
+      const num = folder.slice(0, 2);
+      const track: LabTrack = isTrack(data.track ?? "") ? (data.track as LabTrack) : "durable-runtime";
+      if (!isTrack(data.track ?? "")) {
+        console.warn(`[site-labs] Unknown track "${data.track ?? ""}" in ${folder}/README.md — falling back to durable-runtime`);
+      }
+      const dirImages = fs.readdirSync(dir).filter((f) => /\.(png|svg|jpe?g|webp|gif)$/i.test(f));
+      const previewImage = dirImages.includes("preview.png")
+        ? "preview.png"
+        : dirImages.includes("round-trip.svg")
+          ? "round-trip.svg"
+          : dirImages[0];
+      const status: LabStatus = isStatus(data.status ?? "") ? (data.status as LabStatus) : "built";
+      const title = (data.title || folder).replace(/^\d+\s*[·:-]\s*/, "");
 
-    currentLabDir = `examples/${folder}`;
-    const codeSnippets: string[] = [];
-    const { bodyHtml } = renderMarkdownBody(composed.split(/\r?\n/), codeSnippets);
-    currentLabDir = "examples";
+      // README body without its H1; the prompt and findings become sections.
+      const readmeBody = body.replace(/^\s*# .*\r?\n/, "");
+      const anchorLine = readmeBody.split(/\r?\n/).find((l) => l.trim().startsWith("- **Repo Anchors:**"));
+      const promptBlock = /```text\r?\n([\s\S]*?)```/.exec(promptMd)?.[1].trim() ?? "";
+      const findingsBody = findingsMd
+        .replace(/^\s*# .*\r?\n/, "")
+        .replace(/^## /gm, "### ");
+      const composed = [
+        readmeBody,
+        promptBlock ? `## Prompt\n\n\`\`\`text\n${promptBlock}\n\`\`\`\n` : "",
+        findingsBody.trim() ? `## What we learned\n\n${findingsBody}` : "",
+      ].join("\n\n");
 
-    return {
-      num,
-      slug: folder,
-      file: `examples/${folder}/README.md`,
-      title,
-      shortTitle: title,
-      track,
-      trackLabel: LAB_TRACKS.find((t) => t.id === track)?.label ?? track,
-      status,
-      badge: LAB_STATUS_LABELS[status],
-      goal: data.tests ?? "",
-      needs: parseList(data.needs),
-      runCommand: data.run ?? "",
-      smokeCommand: data.smoke ?? "",
-      deck: data.deck ?? "",
-      visualSurface: data.smoke ? data.smoke : "Prompt only",
-      modes: data.smoke ? `smoke: ${data.smoke}` : "Not built yet",
-      anchors: anchorLine ? parseAnchors(anchorLine.trim()) : [],
-      promptText: promptBlock,
-      rawMarkdown: [readme, promptMd, findingsMd].filter(Boolean).join("\n\n"),
-      bodyHtml,
-      codeSnippets,
-    };
-  });
+      currentLabDir = `examples/${folder}`;
+      const codeSnippets: string[] = [];
+      const { bodyHtml } = renderMarkdownBody(composed.split(/\r?\n/), codeSnippets);
+      currentLabDir = "examples";
+
+      return {
+        num,
+        slug: folder,
+        file: `examples/${folder}/README.md`,
+        title,
+        shortTitle: title,
+        track,
+        trackLabel: LAB_TRACKS.find((t) => t.id === track)?.label ?? track,
+        status,
+        badge: LAB_STATUS_LABELS[status],
+        goal: data.tests ?? "",
+        needs: parseList(data.needs),
+        runCommand: data.run ?? "",
+        smokeCommand: data.smoke ?? "",
+        deck: data.deck ?? "",
+        visualSurface: data.smoke ? data.smoke : "Prompt only",
+        modes: data.smoke ? `smoke: ${data.smoke}` : "Not built yet",
+        previewImage,
+        anchors: anchorLine ? parseAnchors(anchorLine.trim()) : [],
+        promptText: promptBlock,
+        rawMarkdown: [readme, promptMd, findingsMd].filter(Boolean).join("\n\n"),
+        bodyHtml,
+        codeSnippets,
+      };
+    })
+    .sort((a, b) => {
+      const ta = trackOrderIndex.get(a.track) ?? 99;
+      const tb = trackOrderIndex.get(b.track) ?? 99;
+      if (ta !== tb) return ta - tb;
+      const ra = inTrackRank(a.track, a.slug);
+      const rb = inTrackRank(b.track, b.slug);
+      if (ra !== rb) return ra - rb;
+      return a.slug.localeCompare(b.slug);
+    });
 }

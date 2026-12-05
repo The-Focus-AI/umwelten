@@ -380,9 +380,9 @@ export const ARCHITECTURE_PACKAGES: PackageNode[] = [
   {
     name: "@umwelten/substrate",
     layer: "Umwelten Shell & UI",
-    loc: 1410,
-    role: "Zero-dependency component/service runtime and reusable zero-build ESM Shell components (chat, beats, connections, workspace, traces, fleet-connections).",
-    piBaseline: "Shared Shell served by self-contained Habitats, habitats-gaia, and habitats-mycel.",
+    loc: 4250,
+    role: "Zero-dependency component/service runtime, `design.md` theme compiler (Dark & Amber, Cream, Habitats Light, Swiss Editorial, Mycel Forest), ADR 0034 swappable layouts, and 15 zero-build ESM workbench components.",
+    piBaseline: "Shared Shell served by self-contained Habitats, Labs 29–32, and Host panels with zero npm build step.",
   },
   {
     name: "@umwelten/cli",
