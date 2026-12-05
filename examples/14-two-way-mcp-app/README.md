@@ -1,6 +1,6 @@
 ---
 title: Two-way MCP App
-track: tools-ui
+track: surfaces
 status: folded
 tests: A ui:// view calls app-only tools on its MCP server through the host without a model turn, while the model changes the same state from chat.
 needs: [tool-calling]
@@ -12,6 +12,8 @@ deck: https://artifacts.thefocus.ai/a/ooNhZe16stg
 # Two-way MCP App
 
 A small MCP server whose `ui://home-lights/panel` view is a light panel you can use from the chat in either direction:
+
+![Two-way MCP App](./preview.png)
 
 - **Agent → panel.** Ask "turn off the kitchen and dim the living room to 25%". The model calls `set_light`, and the panel shows the change within 2 seconds, flagging "Changed outside this panel".
 - **Panel → server.** Flip a switch or drag a slider. The view calls `set_light` through the host (`tools/call`). No model turn runs, and nothing is added to the transcript.

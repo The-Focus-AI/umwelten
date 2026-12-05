@@ -5,7 +5,7 @@ title: Self-Contained DurableAgent Runtime, Manifests, Jailed Workspace API, and
 domain: orchestration
 tier: 1
 status: active
-version: 1
+version: 2
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -31,6 +31,7 @@ Serve a self-contained `@umwelten/agent` runtime (`serveAgent`, `loadAgentManife
 - **[bearer-auth-and-loopback-ask]**: `POST /ask` verifies Bearer tokens via SHA-256 `timingSafeEqual` and permits unauthenticated loopback requests only when `allowUnauthenticatedLoopback` is true and `x-forwarded-for` is absent; `/readyz` returns `503` when closing or when a managed `app` subprocess has exited.
 - **[workspace-files-and-git-endpoints]**: `GET /api/workspace/files` walks `workspaceDir` skipping `.git`, `node_modules`, and symlinks (capped at `1000` entries), while `GET/PUT /api/workspace/file`, `GET /api/workspace/git/diff`, `POST /api/workspace/git/commit`, and `POST /api/workspace/git/push` operate on `workspaceDir` and obey `readOnlyWorkspace`.
 - **[api-and-upgrade-extensibility-hooks]**: `serveAgent` delegates unmatched `/api/*` requests to `extraApiHandler` before returning `404`, routes HTTP `upgrade` requests through `onUpgrade` (e.g. WebSocket `/api/terminal`), exposes `server` (`=== httpServer`), and reverse-proxies `/` to a managed `app` subprocess on `$PORT` while keeping `/shell/*` active (disabling `workbench-layout` whenever `custom:layout` is present, ADR 0034).
+- **[two-scope-beat-and-session-introspection]**: `createBeatLens` separates single-turn evaluation (`BEAT_LENSES`: `over`, `quality`, `open` via `POST /api/beats/ask`) from whole-session `spec-distill` introspection across the entire conversation (`SESSION_LENSES`: `intent`, `decisions`, `rules`, `ogis`, `distill` via `POST /api/beats/session/ask`), injecting active workspace `docs/standards/` and `docs/specs/` context into session forks and marking cached session snapshots stale when newer turns complete.
 
 ## World Assumptions
 
@@ -38,4 +39,4 @@ Serve a self-contained `@umwelten/agent` runtime (`serveAgent`, `loadAgentManife
 
 ## Oracles
 
-- **[agent-runtime-suite-oracle]**: `pnpm --filter @umwelten/agent test` (including `packages/agent/src/runtime/server.test.ts`) and `pnpm --filter @umwelten/cli test` (`packages/cli/src/cli.test.ts`) verify `loadAgentManifest` traversal rejection, `bwrap` arg/env isolation, Bearer SHA-256 `/ask` auth, jailed `/api/workspace/*` (`403`/`404`/`413`), `readOnlyWorkspace`, `extraApiHandler`, `onUpgrade`, `custom:layout` override, managed `app` proxying, and `umwelten agent up` CLI registration.
+- **[agent-runtime-suite-oracle]**: `pnpm --filter @umwelten/agent test` (including `packages/agent/src/runtime/server.test.ts` and `packages/agent/src/runtime/beats.test.ts`) and `pnpm --filter @umwelten/cli test` (`packages/cli/src/cli.test.ts`) verify `loadAgentManifest` traversal rejection, `bwrap` arg/env isolation, Bearer SHA-256 `/ask` auth, jailed `/api/workspace/*` (`403`/`404`/`413`), `readOnlyWorkspace`, `extraApiHandler`, `onUpgrade`, `custom:layout` override, managed `app` proxying, dual-scope beat & whole-session `spec-distill` introspection, and `umwelten agent up` CLI registration.

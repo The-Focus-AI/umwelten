@@ -1,6 +1,6 @@
 ---
 title: A2A tasks carry ui:// views
-track: tools-ui
+track: protocols
 status: learned
 tests: With createA2ASurface({ uiResources: true }), an A2A task carries the ui:// views its turn produced as text/html URL artifacts on the agent's own origin, behind its bearer token, sandboxed, with an unguessable URL.
 needs: [tool-calling]
@@ -9,6 +9,8 @@ smoke: pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke
 ---
 
 # A2A tasks carry ui:// views
+
+![A2A tasks carry ui:// views](./preview.png)
 
 ```sh
 pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke

@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 16
+version: 17
 ---
 
 ## Intent
@@ -23,7 +23,8 @@ Show how to run models and build agents on umwelten with labs that each test one
 ## Implementation Notes
 
 - **Frontmatter parsing**: the site reads flat `key: value` lines; values may be wrapped in double quotes, and `needs` is a `[a, b]` list.
-- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_skill-bench`, `_model-watch`, `_model-showdown`, `_shared`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`.
+- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_skill-bench`, `_model-watch`, `_model-showdown`, `_shared`, `_voice`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`.
+- **Voice prototypes (`_voice`, Labs 29–31)**: `29-voice-cascaded-stream`, `30-voice-byo-llm-bridge`, and `31-voice-live-dual-brain` share zero-dependency helpers in `examples/_voice/` (RFC 6455 WS upgrade, `VoiceSessionDoc`, `SpeakabilityChunker`, and `Harness.observeConversation()` flushing trailing committed `AssistantEntry` text after the last `100ms` `PROGRESS_COMMIT`); each lab's `components/` directory (`shell.customDir`) contains only its single plain-ESM `@umwelten/substrate` `.js` panel because `scanCustomComponents` mounts every `.js` file it finds.
 - **Mock mode is offline**: `examples/_shared/mock-runtime.ts` rejects any non-loopback `fetch`; a model a lab uses in mock mode must be passed to `setupExampleRuntime` or `resolvePiModel` resolves it on the real provider.
 - **Skill bench** (`_skill-bench`, D-53): runs Labs 24 and 25 as subprocesses through their `--skills-root <dir>` and `--report <file>` options (and Lab 24's `--fixture <dir>` for cases the bench owns under `cases/`, such as the attribution trap, D-55), so a lab stays independent and a crashed run can't stop the bench; `--variant <label>=<dir>` compares an edited skill copy with the installed one.
 - **Numbering**: a claim split out of a lab becomes a new lab numbered after the last; narrowed labs keep their number with a folder name stating the one claim (D-37). Support code that serves several labs or the site goes in a `_` folder (`_coding-bench` holds the bench CLI over Lab 19's grader).
@@ -43,6 +44,6 @@ Show how to run models and build agents on umwelten with labs that each test one
 - Labs 16 and 18 are `proposed` (prompt only) and have one claim each, not yet built.
 - Labs are still built by Amp, not yet by umwelten's own pi-durable coding agent (`D-23`); Lab 25 is the first where that agent does the lab's work (running spec-verify), D-50. In Lab 24 it runs spec-distill but passed 1 of 3 live runs (D-52).
 - Lab 07 is trimmed to forks only.
-- Lab 28 (Beats tab in the chat example) is built on Lab 27's mechanism (D-45); live lens answers run long (a "short list" gave 8 bullets), and restart persistence of lens state is untested. Lab 29 (System One verdicts on beats) is not written yet.
+- Lab 28 (Beats tab in the chat example) is built on Lab 27's mechanism (D-45); live lens answers run long (a "short list" gave 8 bullets), and restart persistence of lens state is untested. Lab 29 is now `29-voice-cascaded-stream` (alongside Labs 30–31 for BYO-LLM edge and dual-brain Live voice, D-60); System One verdicts on beats remains unwritten.
 - Lab 11 has one recorded live pass through Mycel; its stability is not shown.
 - Labs 01–03, 05, 20, 21, 26, and `_client-env` moved to the private `habitats-*` repos (`habitats-mycel`, `habitats-auth-proxy`, `habitats-agent`), D-59.

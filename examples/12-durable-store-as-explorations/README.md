@@ -1,6 +1,6 @@
 ---
 title: A pi-durable store as Explorations
-track: durable-agents
+track: durable-runtime
 status: learned
 tests: Projecting a directory with @umwelten/sessions turns a pi-durable agent.sqlite into one Exploration per conversation, forks included, without writing to the store.
 needs: [chat]
@@ -9,6 +9,8 @@ smoke: pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --smoke
 ---
 
 # A pi-durable store as Explorations
+
+![A pi-durable store as Explorations](./preview.png)
 
 ```bash
 pnpm exec tsx examples/12-durable-store-as-explorations/run.ts --smoke

@@ -1,6 +1,6 @@
 ---
 title: "Cron survives eviction"
-track: durable-agents
+track: durable-runtime
 status: learned
 tests: A sleeping durable AgentCronTask keeps its wake().at deadline across AgentHost idle eviction, and a transparent reload fires it on time and re-arms it.
 needs: [text-generation]
@@ -12,6 +12,8 @@ deck: https://artifacts.thefocus.ai/a/bkgFgo2ilkg
 # Cron survives eviction
 
 An `AgentHost` opens an Agent with a `* * * * *` durable schedule and waits for its `AgentCronTask` to sleep. The host evicts it from RAM, reopens it to show the deadline came back from SQLite, then warps the clock past the minute. A transparent reload fires the schedule and re-arms it.
+
+![Cron survives eviction](./preview.png)
 
 ## Run it
 

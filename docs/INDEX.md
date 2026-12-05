@@ -27,7 +27,8 @@ Historical VitePress documentation and numbered ADRs (`0001–0036`) are preserv
 | **`DurableAgent` / `AgentHost`** | Host-agnostic `@earendil-works/pi-durable` agent wrapper and multiplexed `.sqlite` host (`@umwelten/agent`, zero `Habitat` aliases) | `orchestration` |
 | **`serveAgent` / `agent.json`** | Self-contained HTTP/A2A/Host-API/Shell runtime (`7460` CLI default), manifest (`loadAgentManifest`), and `agent.sqlite` store | `orchestration` |
 | **Jailed `/api/workspace/*`** | Workspace file listing (`1000` cap), UTF-8 read/write (`512 KiB` read cap, `realpath` + `lstat` symlink & `.git/` jail), and git diff/commit/push gated by `readOnlyWorkspace` | `orchestration` |
-| **3-Rail Workbench (`workbench-layout`)** | Open IDE layout (`Left Rail \| Center Stage \| Right Pane` with tabs, splits, parking container, and `umw.workbench.v1` state) plus editable `workspace.js` and WebSocket `terminal.js` | `foundation` |
+| **3-Rail Workbench (`workbench-layout`)** | Zero-reparenting 3-rail IDE (`data-wb-slot` permanent zones, 15 built-ins, `design.md` theming, `umw.workbench.v2:<path>` state) plus editable `workspace.js` and WebSocket `terminal.js` | `foundation` |
+| **Voice Bridge / `VoiceSessionDoc`** | Ephemeral streaming audio/SSE projection (`29` cascaded, `30` BYO-LLM edge, `31` dual-brain Live) over a `DurableAgent` conversation + durable `umwelten.voice` doc | `interfaces` |
 
 ---
 
@@ -45,7 +46,7 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 
 ### Foundation Layer
 - [`foundation/pi-model-runtime`](./specs/foundation/pi-model-runtime.md) — Direct `@earendil-works/pi-ai` `builtinModels()` + `~/.pi/agent/models.json` resolution, uncapped `models.stream()` execution (`runPiTurn`), and constrained structured output (`@umwelten/pi`).
-- [`foundation/substrate-composition`](./specs/foundation/substrate-composition.md) — Zero-dependency spatiotemporal component/service runtime, open 3-rail workbench (`workbench-layout.js`, editable `workspace.js`, WebSocket `terminal.js`), and `ui://` MCP-UI resource projection (`@umwelten/substrate`, `@umwelten/agent`).
+- [`foundation/substrate-composition`](./specs/foundation/substrate-composition.md) — Zero-dependency spatiotemporal component/service runtime, zero-reparenting 3-rail workbench with 15 built-ins, isomorphic `design.md` theming compiler + `theme-switcher`, and `ui://` MCP-UI resource projection (`@umwelten/substrate`, `@umwelten/agent`).
 
 ### Orchestration Layer
 - [`orchestration/durable-habitats`](./specs/orchestration/durable-habitats.md) — Host-agnostic `DurableAgent` and multi-agent `AgentHost` on `@earendil-works/pi-durable` (`Storage` + optional `ExecutionEnv`), Owned/Mounted repo write guards, durable cron schedules, and Turn Fan-out (`@umwelten/agent`).
@@ -56,10 +57,11 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 ### Interfaces Layer
 - [`interfaces/protocols-and-extensions`](./specs/interfaces/protocols-and-extensions.md) — A2A v1.0 (`@leocavalcante/pi-a2a`), MCP client/server on the official SDK 2.x (protocol `2026-07-28`) preserving `ui://` resources, the MCP Skills extension (server catalog, host approval/verification, pi-durable `skill_load`), A2A↔MCP skill mapping, `mcp-serve` OAuth 2.1 server, published `umwelten` CLI bundle, and installable `@umwelten/pi` extensions (`@umwelten/protocols`, `@umwelten/pi`, `@umwelten/cli`, `umwelten`).
 - [`interfaces/labs`](./specs/interfaces/labs.md) — Prompt-first labs under `examples/NN-<slug>/` that each test one thing (README frontmatter, `PROMPT.md`, `FINDINGS.md`, offline `--smoke`), independent lab code, and the site's per-lab pages grouped by track.
+- [`interfaces/voice-interaction`](./specs/interfaces/voice-interaction.md) *(candidate)* — Streaming conversational voice prototypes (cascaded STT→LLM→TTS, OpenAI-compatible BYO-LLM voice edge, dual-brain Gemini 3.8 Live + `DurableAgent` `NON_BLOCKING` delegation) over zero-dependency `@umwelten/substrate` Shell components.
 
 ---
 
 ## Ledgers & Immutable Verification Runs
 
-- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-59`).
+- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-63`).
 - [`runs/`](./runs/) — Immutable timestamped verification outputs (`<YYYY-MM-DDTHH-MM-SSZ>_<short-sha[-dirty]>/`).

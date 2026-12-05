@@ -1,8 +1,11 @@
 /**
  * Umwelten Shell built-in component: `beats`
  *
- * Beat Lens timeline + side-question fork panel (`/api/beats`, `/api/beats/ask`).
- * Asks lens or free-form questions on a tool-less fork of any finished beat.
+ * Dual-scope introspection panel (`/api/beats`, `/api/beats/ask`, `/api/beats/session/ask`):
+ * - `Session` (default): whole-conversation `spec-distill` introspection anchored to
+ *   the latest finished beat, grounded in active workspace `docs/standards/` & `docs/specs/`.
+ * - `Turns`: per-beat evaluation ("Is it over?", "Is it good?", "Still open") on isolated
+ *   tool-less forks per turn.
  */
 
 import { serviceKey } from "../substrate/index.js";
@@ -13,9 +16,11 @@ const baseKey = serviceKey("shell:base");
 
 const STYLE_CSS = `
 .umw-beats { display: flex; flex-direction: column; gap: 10px; }
-.umw-beats-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.umw-beats-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .umw-beats-head h2 { margin: 0; }
-.umw-beats-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.umw-beats-head-right { display: flex; align-items: center; gap: 6px; }
+.umw-beats-modes { display: inline-flex; gap: 4px; }
+.umw-beats-list { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
 .umw-beat-btn {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   text-align: left; padding: 6px 10px; border: 1px solid var(--border);
@@ -28,6 +33,11 @@ const STYLE_CSS = `
   box-shadow: inset 3px 0 0 var(--ink);
 }
 .umw-beat-prompt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.umw-session-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle);
+  font-size: 12px;
+}
 .umw-lenses { display: flex; flex-wrap: wrap; gap: 6px; }
 .umw-lens-pill { border-radius: 999px; }
 .umw-qa-list { display: flex; flex-direction: column; gap: 8px; }
@@ -60,11 +70,27 @@ export default {
     const head = document.createElement("div");
     head.className = "umw-beats-head";
     const heading = document.createElement("h2");
-    heading.textContent = "Beats";
+    heading.textContent = "Session & Beats";
+
+    const headRight = document.createElement("div");
+    headRight.className = "umw-beats-head-right";
+    const modeSwitch = document.createElement("div");
+    modeSwitch.className = "umw-beats-modes";
+    modeSwitch.setAttribute("role", "tablist");
+    modeSwitch.setAttribute("aria-label", "Introspection scope");
+    const sessionTabBtn = document.createElement("button");
+    sessionTabBtn.type = "button";
+    sessionTabBtn.textContent = "Session";
+    const turnsTabBtn = document.createElement("button");
+    turnsTabBtn.type = "button";
+    turnsTabBtn.textContent = "Turns";
+    modeSwitch.append(sessionTabBtn, turnsTabBtn);
+
     const countTag = document.createElement("span");
     countTag.className = "tag";
     countTag.textContent = "0";
-    head.append(heading, countTag);
+    headRight.append(modeSwitch, countTag);
+    head.append(heading, headRight);
 
     const body = document.createElement("div");
     body.className = "umw-beats";
@@ -81,7 +107,6 @@ export default {
     qInput.className = "input";
     qInput.type = "text";
     qInput.autocomplete = "off";
-    qInput.placeholder = "Ask a side-question on this beat…";
     const askBtn = document.createElement("button");
     askBtn.type = "submit";
     askBtn.className = "btn primary sm";
@@ -98,9 +123,10 @@ export default {
     let disposed = false;
     let pollTimer;
     let abort = null;
+    let mode = "session"; // "session" | "turns"
     let selectedIndex;
     let autoSelect = true;
-    let lastData = { lenses: [], beats: [] };
+    let lastData = { lenses: [], sessionLenses: [], beats: [], session: null };
     let lastSig = "";
 
     async function requestJson(path, payload) {
@@ -136,22 +162,144 @@ export default {
       }
     }
 
-    function render(data) {
+    async function askSession(q) {
+      showErr("");
+      try {
+        await requestJson("/api/beats/session/ask", {
+          ...(lastData.conversationId !== undefined ? { conversationId: lastData.conversationId } : {}),
+          ...q,
+        });
+        await poll();
+      } catch (err) {
+        showErr(err.message);
+      }
+    }
+
+    function renderQaItems(qaItems, lensDefs, pendingLabel) {
+      const qaList = document.createElement("div");
+      qaList.className = "umw-qa-list";
+      for (const qa of qaItems) {
+        const item = document.createElement("div");
+        item.className = "umw-qa-item";
+        const qEl = document.createElement("div");
+        qEl.className = "q umw-qa-q";
+        const lensDef = lensDefs.find((l) => l.id === qa.lens);
+        qEl.textContent = lensDef ? lensDef.label : qa.question;
+        item.append(qEl);
+
+        if (qa.answer !== undefined) {
+          const aEl = document.createElement("div");
+          aEl.className = "umw-qa-a";
+          aEl.append(renderMarkdown(String(qa.answer)));
+          item.append(aEl);
+        } else if (qa.error) {
+          const eEl = document.createElement("div");
+          eEl.style.color = "var(--danger)";
+          eEl.textContent = String(qa.error);
+          item.append(eEl);
+        } else {
+          const waitEl = document.createElement("div");
+          waitEl.className = "note";
+          waitEl.textContent = pendingLabel;
+          item.append(waitEl);
+        }
+        qaList.append(item);
+      }
+      return qaList;
+    }
+
+    function renderSession(data) {
+      const sess = data.session || {
+        totalBeats: (data.beats || []).length,
+        finishedBeats: 0,
+        stale: false,
+        asking: false,
+        qa: [],
+      };
+      const sessionLenses = Array.isArray(data.sessionLenses) ? data.sessionLenses : [];
+
+      if (!sess.latestAnswerEntryId) {
+        const empty = document.createElement("p");
+        empty.className = "note";
+        empty.textContent =
+          sess.totalBeats > 0
+            ? "Waiting for a finished turn before running whole-session spec distillation."
+            : "No conversation yet. Send a message, then distill whole-session intent, decisions, standards compliance, and OGIS questions.";
+        body.append(empty);
+        form.hidden = true;
+        forkFoot.textContent = "";
+        return;
+      }
+
+      const bar = document.createElement("div");
+      bar.className = "umw-session-bar";
+      const scopeText = document.createElement("span");
+      if (!sess.asOfBeatIndex) {
+        scopeText.textContent = `Ready across beats 1–${sess.latestBeatIndex} (spec-distill · Tier 0–2)`;
+      } else if (sess.stale) {
+        scopeText.textContent = `Snapshot covers beats 1–${sess.asOfBeatIndex} (stale · beat ${sess.latestBeatIndex} available)`;
+      } else {
+        scopeText.textContent = `Introspecting entire session · beats 1–${sess.asOfBeatIndex}`;
+      }
+      bar.append(scopeText);
+
+      if (sess.stale) {
+        const refreshTag = document.createElement("span");
+        refreshTag.className = "tag warn";
+        refreshTag.textContent = "updates cleanly on next ask";
+        bar.append(refreshTag);
+      }
+      body.append(bar);
+
+      const askedLenses = new Set(
+        sess.stale ? [] : (sess.qa || []).map((q) => q.lens).filter(Boolean),
+      );
+      const pillWrap = document.createElement("div");
+      pillWrap.className = "umw-lenses";
+      for (const l of sessionLenses) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "btn secondary sm umw-lens-pill";
+        pill.textContent = l.label;
+        pill.disabled = askedLenses.has(l.id) || Boolean(sess.asking);
+        pill.onclick = () => void askSession({ lens: l.id });
+        pillWrap.append(pill);
+      }
+      body.append(pillWrap);
+
+      if ((sess.qa || []).length > 0) {
+        body.append(
+          renderQaItems(
+            sess.qa,
+            sessionLenses,
+            `Distilling across beats 1–${sess.asOfBeatIndex || sess.latestBeatIndex} on tool-less fork…`,
+          ),
+        );
+      }
+
+      form.hidden = false;
+      qInput.placeholder = "Ask about the entire session (intent, standards conflicts, decisions)…";
+      qInput.disabled = askBtn.disabled = Boolean(sess.asking);
+
+      forkFoot.textContent = sess.forkId !== undefined
+        ? `session fork #${sess.forkId} · beats 1–${sess.asOfBeatIndex} (entry #${sess.asOfEntryId}) · tools: none`
+        : `forks at beat #${sess.latestBeatIndex} (entry #${sess.latestAnswerEntryId}) on first ask · tools: none`;
+    }
+
+    function renderTurns(data) {
       const beats = Array.isArray(data.beats) ? data.beats : [];
       const lenses = Array.isArray(data.lenses) ? data.lenses : [];
-      countTag.textContent = String(beats.length);
 
       if (autoSelect || !beats.some((b) => b.index === selectedIndex)) {
         selectedIndex = beats.at(-1)?.index;
       }
       const cur = beats.find((b) => b.index === selectedIndex);
-      body.replaceChildren();
 
       if (!beats.length) {
         const empty = document.createElement("p");
         empty.className = "note";
         empty.textContent =
-          "No beats yet. Each user turn and its tool calls form one beat; finished beats can be inspected on a tool-less fork.";
+          "No turns yet. Each user turn and its tool calls form one beat for single-turn quality checks.";
         body.append(empty);
         form.hidden = true;
         forkFoot.textContent = "";
@@ -192,12 +340,13 @@ export default {
 
       const askable = Boolean(cur && cur.status === "finished" && cur.answerEntryId);
       form.hidden = !askable;
+      qInput.placeholder = cur ? `Evaluate beat #${cur.index} (finished? good?)…` : "Evaluate this beat…";
       qInput.disabled = askBtn.disabled = !askable || Boolean(cur?.lens?.asking);
 
       if (cur?.status === "running") {
         const note = document.createElement("p");
         note.className = "note";
-        note.textContent = `Beat ${cur.index} is running; lenses unlock once it completes.`;
+        note.textContent = `Beat ${cur.index} is running; evaluation lenses unlock once it finishes.`;
         body.append(note);
         forkFoot.textContent = "";
       } else if (cur && !cur.answerEntryId) {
@@ -221,43 +370,50 @@ export default {
         }
         body.append(pillWrap);
 
-        const qaList = document.createElement("div");
-        qaList.className = "umw-qa-list";
-        for (const qa of cur.lens?.qa ?? []) {
-          const item = document.createElement("div");
-          item.className = "umw-qa-item";
-          const qEl = document.createElement("div");
-          qEl.className = "q umw-qa-q";
-          const lensDef = lenses.find((l) => l.id === qa.lens);
-          qEl.textContent = lensDef ? lensDef.label : qa.question;
-          item.append(qEl);
-
-          if (qa.answer !== undefined) {
-            const aEl = document.createElement("div");
-            aEl.className = "umw-qa-a";
-            aEl.append(renderMarkdown(String(qa.answer)));
-            item.append(aEl);
-          } else if (qa.error) {
-            const eEl = document.createElement("div");
-            eEl.style.color = "var(--danger)";
-            eEl.textContent = String(qa.error);
-            item.append(eEl);
-          } else {
-            const waitEl = document.createElement("div");
-            waitEl.className = "note";
-            waitEl.textContent = "Answering on tool-less fork…";
-            item.append(waitEl);
-          }
-          qaList.append(item);
+        if ((cur.lens?.qa ?? []).length > 0) {
+          body.append(
+            renderQaItems(
+              cur.lens.qa,
+              lenses,
+              `Evaluating beat #${cur.index} on tool-less fork…`,
+            ),
+          );
         }
-        body.append(qaList);
 
         forkFoot.textContent =
           cur.lens?.forkId !== undefined
-            ? `fork #${cur.lens.forkId} at entry #${cur.answerEntryId} · tools: none`
-            : `fork at entry #${cur.answerEntryId} on first question · tools: none`;
+            ? `beat #${cur.index} fork #${cur.lens.forkId} at entry #${cur.answerEntryId} · single turn · tools: none`
+            : `forks at beat #${cur.index} (entry #${cur.answerEntryId}) on first check · tools: none`;
       }
     }
+
+    function render(data) {
+      const beats = Array.isArray(data.beats) ? data.beats : [];
+      countTag.textContent = `${beats.length} turn${beats.length === 1 ? "" : "s"}`;
+
+      sessionTabBtn.className = mode === "session" ? "btn primary sm" : "btn secondary sm";
+      sessionTabBtn.setAttribute("aria-selected", String(mode === "session"));
+      turnsTabBtn.className = mode === "turns" ? "btn primary sm" : "btn secondary sm";
+      turnsTabBtn.setAttribute("aria-selected", String(mode === "turns"));
+
+      body.replaceChildren();
+      if (mode === "session") {
+        renderSession(data);
+      } else {
+        renderTurns(data);
+      }
+    }
+
+    sessionTabBtn.onclick = () => {
+      mode = "session";
+      showErr("");
+      render(lastData);
+    };
+    turnsTabBtn.onclick = () => {
+      mode = "turns";
+      showErr("");
+      render(lastData);
+    };
 
     async function poll() {
       if (disposed) return;
@@ -289,9 +445,13 @@ export default {
       e.preventDefault();
       const question = qInput.value.trim();
       if (!question) return;
+      qInput.value = "";
+      if (mode === "session") {
+        await askSession({ question });
+        return;
+      }
       const cur = (lastData.beats ?? []).find((b) => b.index === selectedIndex);
       if (!cur) return;
-      qInput.value = "";
       await askBeat(cur, { question });
     };
 

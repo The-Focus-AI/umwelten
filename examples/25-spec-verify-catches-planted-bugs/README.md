@@ -1,6 +1,6 @@
 ---
 title: spec-verify catches planted bugs
-track: code-ship
+track: evals-specs
 status: learned
 tests: Run by our own coding agent against a small service with known planted violations, spec-verify marks exactly the violated rules fail and the rest pass.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/25-spec-verify-catches-planted-bugs/run.ts
 # spec-verify catches planted bugs
 
 Built from [`PROMPT.md`](./PROMPT.md). What it taught us is in [`FINDINGS.md`](./FINDINGS.md).
+
+![spec-verify catches planted bugs](./preview.png)
 
 Split out of Lab 21 (moved to `habitats-agent`), whose plan graded spec-verify against specs it had just written itself, so a gate that passed everything would have looked fine. Here the ground truth is planted: a small agent service with a spec pack of, say, six rules, two of which the code deliberately breaks.
 

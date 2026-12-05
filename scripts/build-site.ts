@@ -4,15 +4,14 @@
  *
  * Reads ONLY committed machine-generated benchmark & example outputs under
  * `reports/data/*.json` (produced by `pnpm run site:bench` and
- * `pnpm run site:extract-archives`) plus live TypeScript sources in `examples/`.
- *
- * Visual language: TheFocus.AI Labs ("Bell Labs Warm Paper" / Ledger v2.0.1)
- * matching `../labs`.
+ * `pnpm run site:extract-archives`), live TypeScript sources in `examples/`,
+ * and canonical theme tokens from `design.md` / `@umwelten/substrate`.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { formatModelSpecString } from "@umwelten/pi";
+import { THEME_PRESETS } from "../packages/substrate/src/theme.js";
 import {
   hydrateEntryWithCatalog,
   loadModelMatrix,
@@ -477,7 +476,7 @@ function highlightTs(source: string): string {
     .join("\n");
 }
 
-type NavKey = "watch" | "local" | "labs" | "architecture";
+type NavKey = "overview" | "components" | "labs" | "models" | "local" | "architecture";
 
 function renderShell(opts: {
   title: string;
@@ -491,19 +490,32 @@ function renderShell(opts: {
 }): string {
   const p = opts.prefix;
   const navItems: Array<{ key: NavKey; href: string; label: string }> = [
-    { key: "watch", href: `${p}/index.html`, label: "Model Watch" },
+    { key: "overview", href: `${p}/index.html`, label: "Overview" },
+    { key: "components", href: `${p}/components.html`, label: "Components" },
+    { key: "labs", href: `${p}/labs.html`, label: `Labs (${opts.labCount ?? 23})` },
+    { key: "models", href: `${p}/models.html`, label: "Model Watch" },
     { key: "local", href: `${p}/local.html`, label: "Local Models" },
-    { key: "labs", href: `${p}/labs.html`, label: `Labs (${opts.labCount ?? 21})` },
     { key: "architecture", href: `${p}/architecture.html`, label: "Architecture" },
   ];
 
   return `<!DOCTYPE html>
-<html lang="en" data-theme="paper">
+<html lang="en" data-theme="dark-amber">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${esc(opts.title)}</title>
   <meta name="description" content="${esc(opts.description)}" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1014'/%3E%3Crect x='4' y='4' width='24' height='24' fill='none' stroke='%23F2B33D' stroke-width='3'/%3E%3Crect x='11' y='11' width='10' height='10' fill='%23F2B33D'/%3E%3C/svg%3E" />
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem("umwelten-site-theme");
+        if (saved === "cream" || saved === "dark-amber") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch {}
+    })();
+  </script>
   <link rel="stylesheet" href="${p}/styles/labs.css" />
 </head>
 <body>
@@ -514,13 +526,13 @@ function renderShell(opts: {
       <div class="masthead-brand">
         <a href="${p}/index.html" class="wordmark" aria-label="TheFocus.AI Umwelten">
           <span class="wordmark-glyph" aria-hidden="true"></span>
-          <span class="wordmark-text">TheFocus</span>
+          <span class="wordmark-text">TheFocus.AI</span>
           <span class="wordmark-divider">/</span>
           <span class="wordmark-sub">Umwelten</span>
         </a>
-        <a href="https://github.com/The-Focus-AI/umwelten/blob/main/examples/_model-watch/run.ts" class="masthead-issue-pill" title="Reproduce all live telemetry with pnpm run site:bench">
+        <a href="${p}/architecture.html" class="masthead-issue-pill" title="Pi + Pi-Durable Architecture & Specs">
           <span class="masthead-issue-dot" aria-hidden="true"></span>
-          <span>Pi + Pi-Durable &middot; v0.6</span>
+          <span>Pi + Pi-Durable</span>
         </a>
       </div>
 
@@ -540,6 +552,10 @@ function renderShell(opts: {
         <a href="https://github.com/The-Focus-AI/umwelten" class="site-nav-gh" target="_blank" rel="noopener">
           <span>GitHub &nearr;</span>
         </a>
+        <button type="button" id="site-theme-toggle" class="theme-toggle-btn" title="Switch Dark & Amber / Cream">
+          <span class="theme-toggle-swatch" aria-hidden="true"></span>
+          <span id="site-theme-label">Cream</span>
+        </button>
       </nav>
     </div>
   </header>
@@ -552,15 +568,19 @@ function renderShell(opts: {
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>Published by <a href="https://thefocus.ai">TheFocus.AI</a> &middot; Data reproduced via <code>pnpm run site:bench</code></span>
+      <span>Published by <a href="https://thefocus.ai">TheFocus.AI</a> &middot; Built on Pi &amp; Pi-Durable &middot; Styled via <code>design.md</code></span>
       <span>
+        <a href="${p}/index.html">Overview</a>
+        &middot;
+        <a href="${p}/components.html">Components</a>
+        &middot;
         <a href="${p}/labs.html">Labs</a>
         &middot;
-        <a href="${p}/architecture.html">Specs &amp; Verdicts</a>
+        <a href="${p}/models.html">Model Watch</a>
         &middot;
-        <a href="${p}/presentations/durable-agents-architecture/index.html">Architecture Deck</a>
+        <a href="${p}/architecture.html">Architecture</a>
         &middot;
-        <a href="https://github.com/The-Focus-AI/umwelten">Source</a>
+        <a href="https://github.com/The-Focus-AI/umwelten">GitHub</a>
       </span>
     </div>
   </footer>
@@ -574,6 +594,23 @@ function renderShell(opts: {
         setTimeout(() => { btn.textContent = orig; }, 1600);
       });
     }
+    (() => {
+      const btn = document.getElementById("site-theme-toggle");
+      const label = document.getElementById("site-theme-label");
+      const syncLabel = () => {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark-amber";
+        if (label) label.textContent = cur === "dark-amber" ? "Cream" : "Dark";
+      };
+      syncLabel();
+      btn?.addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark-amber";
+        const next = cur === "dark-amber" ? "cream" : "dark-amber";
+        document.documentElement.setAttribute("data-theme", next);
+        try { localStorage.setItem("umwelten-site-theme", next); } catch {}
+        syncLabel();
+        window.dispatchEvent(new CustomEvent("umwelten:themechange", { detail: { theme: next } }));
+      });
+    })();
   </script>
   ${opts.scriptHtml ?? ""}
 </body>
@@ -740,7 +777,667 @@ function renderCodingBenchSection(codingBench: CodingBenchArtifact | null): stri
     </section>`;
 }
 
-function buildIndexPage(
+function buildLandingPage(
+  liveWatch: LiveWatchArtifact,
+  codingBench: CodingBenchArtifact | null,
+  labs: LoadedLab[],
+  localLabs: LocalModelLabsArtifact | null,
+): string {
+  const live = summarizeLiveWatch(liveWatch);
+  const explorer = buildExplorerCatalog(liveWatch);
+  const builtLabs = labs.filter((l) => l.status !== "proposed").length;
+  const codingCount = codingBench?.models.length ?? 0;
+  const topCoding = codingBench && codingBench.models.length > 0
+    ? [...codingBench.models].sort((a, b) => b.passRate - a.passRate || a.totalCostUsd - b.totalCostUsd)[0]
+    : null;
+  const localRecipeCount = localLabs ? localLabs.machines.reduce((acc, m) => acc + m.recipes.length, 0) : 0;
+
+  const pillars = [
+    {
+      num: "01 // Measure",
+      title: "Model Watch & Evals",
+      desc: "Compare open-weight laptop models and Frontier APIs across reasoning, coding, calibration (Jev), and real multi-turn coding sessions.",
+      pkg: "@umwelten/evaluation",
+      href: "./models.html",
+      cta: "Explore Model Watch",
+    },
+    {
+      num: "02 // Persist",
+      title: "Durable Ledger",
+      desc: "Append-only SQLite/Postgres conversation journals, copy-nothing forks for beat lenses, idle-eviction cron timers, and repo guards on pi-durable.",
+      pkg: "@umwelten/agent",
+      href: "./labs.html#track-durable-runtime",
+      cta: "Durable Runtime Labs",
+    },
+    {
+      num: "03 // Connect",
+      title: "MCP & A2A Protocols",
+      desc: "Serve agents over A2A 1.0, coordinate subagents with per-agent bearer tokens, bridge A2A to MCP, and project cross-harness sessions.",
+      pkg: "@umwelten/protocols · @umwelten/sessions",
+      href: "./labs.html#track-protocols",
+      cta: "Protocol Labs",
+    },
+    {
+      num: "04 // Surface",
+      title: "Substrate UI & Voice",
+      desc: "Zero-build ESM workbench panels, single-file design.md theming, interactive ui:// MCP Apps, and full-duplex streaming voice.",
+      pkg: "@umwelten/substrate",
+      href: "./components.html",
+      cta: "Components & Themes",
+    },
+  ];
+
+  const featuredShowcases = [
+    {
+      kicker: "Surfaces · design.md",
+      title: "15-Component Dark & Amber Workbench",
+      desc: "3-rail zero-reload workbench with swappable ADR 0034 layouts, live terminal, fleet connections, and Dark & Amber design.md branding.",
+      img: "./labs/32-substrate-layout-stress-test/preview.png",
+      href: "./components.html",
+    },
+    {
+      kicker: "Voice · Dual-Brain Live",
+      title: "Dual-Brain Live Audio + SQLite Memory",
+      desc: "Fast S2S Talker handles chitchat directly and delegates heavy work via NON_BLOCKING tools while both brains stay synced to SQLite.",
+      img: "./labs/31-voice-live-dual-brain/preview.png",
+      href: "./labs/31-voice-live-dual-brain.html",
+    },
+    {
+      kicker: "Voice · Cascaded Streaming",
+      title: "Full-Duplex Cascaded Voice + Voice Selector",
+      desc: "AudioWorklet PCM capture, SpeakabilityChunker delta synthesis, runtime voice dropdown, self-updatable set_voice tool, and instant barge-in.",
+      img: "./labs/29-voice-cascaded-stream/preview.png",
+      href: "./labs/29-voice-cascaded-stream.html",
+    },
+  ];
+
+  const bodyHtml = `<div class="container">
+    <section class="landing-hero">
+      <div class="landing-hero-grid">
+        <div>
+          <div class="landing-eyebrow">TheFocus.AI // Agent Craft, Surfaces &amp; Evaluation Toolkit</div>
+          <h1>One Durable Ledger,<br><span>Many Surfaces.</span></h1>
+          <p class="landing-lead">
+            <strong>Umwelten</strong> extends <code>@earendil-works/pi-ai</code> and <code>pi-durable</code> into a cohesive toolkit for building
+            observable, crash-safe agents: measure models honestly, persist every turn in SQLite, expose clean A2A &amp; MCP contracts,
+            and render crisp <code>design.md</code> UIs and full-duplex voice without frontend build pipelines.
+          </p>
+          <div class="landing-cta-row">
+            <a class="btn-primary" href="./components.html">Explore 15 Components &amp; design.md &rarr;</a>
+            <a class="btn-secondary" href="./labs.html">Browse ${labs.length} Labs (${builtLabs} Runnable)</a>
+            <a class="btn-secondary" href="./models.html">Model Watch (${explorer.models.length} Models)</a>
+          </div>
+        </div>
+
+        <aside class="recipe-box" aria-label="Quickstart pnpm recipes">
+          <div class="recipe-box-head">
+            <span>Quickstart Recipes (pnpm)</span>
+            <span>Offline &amp; Zero-Build</span>
+          </div>
+          <div class="recipe-step">
+            <div class="recipe-step-label">1 · Launch 15-Component Branded Workbench</div>
+            <div class="recipe-cmd-row">
+              <code>pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts</code>
+              <button type="button" class="copy-btn-sm" data-copy-cmd="pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts">Copy</button>
+            </div>
+          </div>
+          <div class="recipe-step">
+            <div class="recipe-step-label">2 · Run Dual-Brain Live Voice Agent</div>
+            <div class="recipe-cmd-row">
+              <code>pnpm exec tsx examples/31-voice-live-dual-brain/run.ts</code>
+              <button type="button" class="copy-btn-sm" data-copy-cmd="pnpm exec tsx examples/31-voice-live-dual-brain/run.ts">Copy</button>
+            </div>
+          </div>
+          <div class="recipe-step">
+            <div class="recipe-step-label">3 · Verify Offline Spec &amp; Smoke Contracts</div>
+            <div class="recipe-cmd-row">
+              <code>pnpm run specs:check</code>
+              <button type="button" class="copy-btn-sm" data-copy-cmd="pnpm run specs:check">Copy</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-num">01 &mdash; How The Toolkit Fits Together</div>
+      <h2 class="section-title">Four layers over Pi &amp; Pi-Durable</h2>
+      <p class="body-text">
+        Every capability lives in a small, acyclic TypeScript package backed by prompt-first labs that verify one claim each offline before folding fixes back into core.
+      </p>
+      <div class="pillar-grid">
+        ${pillars
+          .map(
+            (p) => `<article class="pillar-card">
+          <div class="pillar-num">${esc(p.num)}</div>
+          <h3>${esc(p.title)}</h3>
+          <p>${esc(p.desc)}</p>
+          <div class="pillar-pkg">
+            <a href="${esc(p.href)}">${esc(p.cta)} &rarr;</a><br />
+            <code>${esc(p.pkg)}</code>
+          </div>
+        </article>`,
+          )
+          .join("\n        ")}
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-num">02 &mdash; Surfaces, Components &amp; Voice</div>
+      <h2 class="section-title">Live workbench views compiled straight from ESM + <code>design.md</code></h2>
+      <p class="body-text">
+        <code>serveAgent()</code> and <code>createShellHandler()</code> mount 15 built-in <code>@umwelten/substrate</code> components plus custom voice/lens panels directly over HTTP with zero bundler step.
+      </p>
+      <div class="showcase-grid">
+        ${featuredShowcases
+          .map(
+            (s) => `<a class="showcase-card" href="${esc(s.href)}">
+          <div class="showcase-img-wrap">
+            <img src="${esc(s.img)}" alt="${esc(s.title)}" />
+          </div>
+          <div class="showcase-body">
+            <div class="showcase-kicker">${esc(s.kicker)}</div>
+            <h3>${esc(s.title)}</h3>
+            <p>${esc(s.desc)}</p>
+          </div>
+        </a>`,
+          )
+          .join("\n        ")}
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-num">03 &mdash; ${labs.length} Labs Across 5 Capability Tracks</div>
+      <h2 class="section-title">Prompt &rarr; Build &rarr; Offline Smoke &rarr; Fold Back</h2>
+      <p class="body-text">
+        Every lab tests one isolated capability offline against deterministic fakes cleanly, then optionally runs against real providers. Click any track to jump straight to its visual labs.
+      </p>
+      <div class="track-overview-grid">
+        ${LAB_TRACKS.map((t) => {
+          const count = labs.filter((l) => l.track === t.id).length;
+          return `<a class="track-overview-card" href="./labs.html#track-${t.id}">
+          <div class="track-overview-count">${esc(t.eyebrow)} &middot; ${count} Labs</div>
+          <h3>${esc(t.label)}</h3>
+          <p>${esc(t.description)}</p>
+        </a>`;
+        }).join("\n        ")}
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-num">04 &mdash; Empirical Model Watch &amp; Hardware Benchmarks</div>
+      <h2 class="section-title">Live data across cloud frontier, coding sessions &amp; local GPUs</h2>
+      <div class="stats-row" style="margin-top:1.25rem">
+        <div class="stat-card s-accent">
+          <div class="stat-num">${explorer.models.length}</div>
+          <div class="stat-label">Roster Models</div>
+          <div class="stat-sub">${liveWatch.models.length} live run ${esc(live.liveRunDate)}</div>
+        </div>
+        <div class="stat-card s-green">
+          <div class="stat-num">${topCoding ? `${topCoding.passRate.toFixed(0)}%` : "—"}</div>
+          <div class="stat-label">Top Coding Pass@1</div>
+          <div class="stat-sub">${topCoding ? esc(shortModelId(topCoding.id)) : `${codingCount} sessions`}</div>
+        </div>
+        <div class="stat-card s-local">
+          <div class="stat-num">${localRecipeCount || explorer.laptopCount}</div>
+          <div class="stat-label">Local Recipes</div>
+          <div class="stat-sub">M4 Max + Jetson AGX Thor</div>
+        </div>
+        <div class="stat-card s-yellow">
+          <div class="stat-num">${builtLabs}/${labs.length}</div>
+          <div class="stat-label">Verified Labs</div>
+          <div class="stat-sub">offline smoke PASS</div>
+        </div>
+      </div>
+      <div class="landing-cta-row">
+        <a class="btn-primary" href="./models.html">Open Model Explorer &amp; Pareto Frontier &rarr;</a>
+        <a class="btn-secondary" href="./local.html">Local Hardware Benchmarks &rarr;</a>
+        <a class="btn-secondary" href="./architecture.html">Architecture &amp; Spec Verdicts &rarr;</a>
+      </div>
+    </section>
+  </div>`;
+
+  const scriptHtml = `<script>
+    document.querySelectorAll("[data-copy-cmd]").forEach((btn) => {
+      btn.addEventListener("click", function () {
+        copyTextWithFeedback(this, this.getAttribute("data-copy-cmd") || "", "Copied ✓");
+      });
+    });
+  </script>`;
+
+  return renderShell({
+    title: "Umwelten · TheFocus.AI Agent Craft, Surfaces & Evaluation Toolkit",
+    description:
+      "One Durable Ledger, Many Surfaces: @umwelten/agent, @umwelten/substrate design.md workbench, full-duplex streaming Voice, MCP/A2A protocols, and Model Watch.",
+    activeNav: "overview",
+    prefix: ".",
+    labCount: labs.length,
+    bodyHtml,
+    scriptHtml,
+  });
+}
+
+function buildComponentsPage(labs: LoadedLab[]): string {
+  const componentZones: Array<{
+    zone: string;
+    subtitle: string;
+    items: Array<{ name: string; slot: string; file: string; desc: string; labSlug: string; labLabel: string }>;
+  }> = [
+    {
+      zone: "Layout, Chrome & Theming (3 Built-Ins)",
+      subtitle: "Swappable shells (ADR 0034), single-file design.md runtime tokens, and live metric strips.",
+      items: [
+        {
+          name: "workbench-layout",
+          slot: "shell",
+          file: "packages/substrate/shell/components/workbench-layout.js",
+          desc: "3-rail desktop workbench with zero DOM re-parenting, collapsible rails, dynamic closeable tabs, and WAI-ARIA tablists.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "theme-switcher",
+          slot: "panels",
+          file: "packages/substrate/shell/components/theme-switcher.js",
+          desc: "Runtime preset picker + compact/comfortable/spacious density selector + live design.md CSS inspection.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "kpi-strip",
+          slot: "main",
+          file: "packages/substrate/shell/components/kpi-strip.js",
+          desc: "Responsive metric cards with sparklines, delta chips, and semantic live/warn/danger status colors.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+      ],
+    },
+    {
+      zone: "Left Navigation Rail (3 Built-Ins)",
+      subtitle: "Persistent navigation targets for local threads, remote A2A agents, and sandbox files.",
+      items: [
+        {
+          name: "connections",
+          slot: "nav",
+          file: "packages/substrate/shell/components/connections.js",
+          desc: "Lists connected MCP servers, remote URLs, and bearer auth health indicators.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "fleet-connections",
+          slot: "nav",
+          file: "packages/substrate/shell/components/fleet-connections.js",
+          desc: "Multi-node Habitat & A2A agent fleet roster showing live online/idle/in-flight status.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "workspace",
+          slot: "nav",
+          file: "packages/substrate/shell/components/workspace.js",
+          desc: "Navigates git working files, recent commits, and sandboxed artifact previews.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+      ],
+    },
+    {
+      zone: "Center Workspace Views (5 Built-Ins)",
+      subtitle: "Primary human collaboration views, forms, tabular drill-downs, and documentation.",
+      items: [
+        {
+          name: "chat",
+          slot: "main",
+          file: "packages/substrate/shell/components/chat.js",
+          desc: "Streaming thread chat with conversation switcher, tool call cards, inline ui:// iframes, and interrupt handling.",
+          labSlug: "31-voice-live-dual-brain",
+          labLabel: "Dual-Brain Voice",
+        },
+        {
+          name: "beats",
+          slot: "panels",
+          file: "packages/substrate/shell/components/beats.js",
+          desc: "Semantic Beat Lens panel running tool-less side questions & spec checks on forked SQLite entries.",
+          labSlug: "28-beat-lens-in-chat",
+          labLabel: "Beat Lens",
+        },
+        {
+          name: "data-table",
+          slot: "main",
+          file: "packages/substrate/shell/components/data-table.js",
+          desc: "Sortable tabular inspector wired into cross-component row selection events.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "form-panel",
+          slot: "panels",
+          file: "packages/substrate/shell/components/form-panel.js",
+          desc: "Declarative schema-driven action forms submitting structured parameters back to host endpoints.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "markdown-doc",
+          slot: "main",
+          file: "packages/substrate/shell/components/markdown-doc.js",
+          desc: "Clean typographic Markdown viewer for design.md specs, runbooks, and agent findings.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+      ],
+    },
+    {
+      zone: "Right Inspector & Telemetry (4 Built-Ins)",
+      subtitle: "Deep introspection of selected objects, live execution traces, logs, and interactive WebSocket terminals.",
+      items: [
+        {
+          name: "detail-inspector",
+          slot: "panels",
+          file: "packages/substrate/shell/components/detail-inspector.js",
+          desc: "Reactive key/value & Raw JSON inspector synchronized with row/object selections across rails.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "activity-log",
+          slot: "panels",
+          file: "packages/substrate/shell/components/activity-log.js",
+          desc: "Filterable chronological stream of host lifecycle events, errors, and state mutations.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "traces",
+          slot: "panels",
+          file: "packages/substrate/shell/components/traces.js",
+          desc: "Hierarchical execution span timeline showing LLM latency, tool timings, and fork ancestry.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+        {
+          name: "terminal",
+          slot: "panels",
+          file: "packages/substrate/shell/components/terminal.js",
+          desc: "Zero-dependency live WebSocket terminal viewer bound to agent sandbox shell streams.",
+          labSlug: "32-substrate-layout-stress-test",
+          labLabel: "Workbench Gallery",
+        },
+      ],
+    },
+    {
+      zone: "Custom Drop-In Voice Extensions (3 Panels)",
+      subtitle: "Plain ESM plugins auto-mounted from shell.customDir with full bidirectional audio & SQLite sync.",
+      items: [
+        {
+          name: "voice-cascaded",
+          slot: "panels (custom)",
+          file: "examples/29-voice-cascaded-stream/components/voice-cascaded.js",
+          desc: "AudioWorklet mic capture, Multi-Context TTS streaming waveform/log, runtime voice selector dropdown, and instant barge-in.",
+          labSlug: "29-voice-cascaded-stream",
+          labLabel: "Cascaded Voice",
+        },
+        {
+          name: "voice-byo-edge",
+          slot: "panels (custom)",
+          file: "examples/30-voice-byo-llm-bridge/components/voice-byo-edge.js",
+          desc: "SSE wire telemetry, ElevenLabs / Deepgram / Vapi config generator, HTTP disconnect barge-in test, and mic tester.",
+          labSlug: "30-voice-byo-llm-bridge",
+          labLabel: "BYO-LLM Edge",
+        },
+        {
+          name: "voice-dual-brain",
+          slot: "panels (custom)",
+          file: "examples/31-voice-live-dual-brain/components/voice-dual-brain.js",
+          desc: "Separate Fast Talker (Gemini 3.8 Live) + Durable Thinker (DurableAgent) lanes, SQLite voice persistence, and GoAway resumption.",
+          labSlug: "31-voice-live-dual-brain",
+          labLabel: "Dual-Brain Voice",
+        },
+      ],
+    },
+  ];
+
+  const presetList = Object.values(THEME_PRESETS).map((t) => ({
+    id: t.id,
+    name: t.name,
+    description: t.description ?? "",
+    mode: t.mode,
+    bg: t.colors.bg,
+    subtle: t.colors.bgSubtle,
+    surface: t.colors.surface,
+    border: t.colors.border,
+    borderStrong: t.colors.borderStrong,
+    ink: t.colors.ink,
+    ink2: t.colors.ink2,
+    action: t.colors.action,
+    onAction: t.colors.onAction,
+    accent: t.colors.accent,
+    radius: t.shape.rMd,
+    borderW: t.shape.borderW,
+    sans: t.fonts.sans,
+    mono: t.fonts.mono,
+  }));
+
+  const presetsJson = JSON.stringify(presetList).replace(/<\//g, "<\\/");
+  const rootDesignMd = fs.existsSync(path.join(ROOT, "design.md"))
+    ? fs.readFileSync(path.join(ROOT, "design.md"), "utf8").trim()
+    : "";
+
+  const bodyHtml = `<div class="container">
+    <div class="hero">
+      <div class="hero-label">@umwelten/substrate &middot; Zero-Build ESM Shell &amp; design.md System</div>
+      <h1>15 Workbench Components,<br><em>One design.md</em></h1>
+      <p class="hero-subtitle">
+        No Webpack, Vite, or React runtime. <code>serveAgent()</code> and <code>createShellHandler()</code> serve semantic HTML + plain ESM modules
+        directly into <code>nav</code>, <code>main</code>, and <code>panels</code> slots, restyled at load time from any Markdown <code>design.md</code> file.
+      </p>
+      <div class="hero-meta">
+        <span><strong>0</strong> npm runtime dependencies</span>
+        <span><strong>15</strong> built-in shell components</span>
+        <span><strong>3</strong> custom voice extensions</span>
+        <span><strong>5</strong> built-in presets in <code>theme.ts</code></span>
+      </div>
+    </div>
+
+    <section class="report-section" id="theme-playground">
+      <div class="section-num">01 &mdash; Interactive Live design.md Theme Playground</div>
+      <h2 class="section-title">Click any preset from <code>packages/substrate/src/theme.ts</code></h2>
+      <p class="body-text">
+        Every token below updates the mini 3-rail Substrate workbench instantaneously using the exact palette, border weights, typography, and corner radii returned by <code>parseDesignMd()</code>.
+      </p>
+
+      <div class="comp-playground">
+        <div class="comp-preset-bar">
+          <div class="comp-preset-buttons" id="comp-preset-buttons">
+            ${presetList
+              .map(
+                (p, i) => `<button type="button" class="comp-preset-btn${i === 1 ? " is-active" : ""}" data-preset-id="${esc(p.id)}">${esc(p.name)}</button>`,
+              )
+              .join("\n            ")}
+          </div>
+          <span class="cost-cell" id="comp-preset-mode">DARK · 0PX SQUARE · 2PX BORDER</span>
+        </div>
+
+        <div class="comp-preview-shell">
+          <div class="comp-preview-frame" id="comp-preview-frame">
+            <div class="comp-preview-top">
+              <span>Shell // Branded Workbench (Live Tokens)</span>
+              <span class="comp-preview-badge" id="comp-preview-badge">thefocus-dark-amber</span>
+            </div>
+            <div class="comp-preview-cols">
+              <div class="comp-preview-rail">
+                <div class="comp-preview-kicker">Nav Rail [slot="nav"]</div>
+                <div class="comp-preview-item is-on">Ontology Metrics</div>
+                <div class="comp-preview-item">Company Objects</div>
+                <div class="comp-preview-item">Fleet Connections</div>
+                <div class="comp-preview-item">Workspace Files</div>
+              </div>
+              <div class="comp-preview-stage">
+                <div class="comp-preview-kicker">Center Stage [slot="main"]</div>
+                <div class="comp-preview-item is-on"><strong>KPI Strip:</strong> 42 Active Feeds · 98.4% Pass Rate · 284ms Latency</div>
+                <div class="comp-preview-item"><strong>Chat:</strong> User asked about Overdue A/R &rarr; Agent returned split <code>ui://</code> table view cleanly.</div>
+              </div>
+              <div class="comp-preview-inspector">
+                <div class="comp-preview-kicker">Inspector [slot="panels"]</div>
+                <div class="comp-preview-item is-on"><strong>Detail Inspector:</strong> feed-02 · Roku · status ok</div>
+                <div class="comp-preview-item"><strong>Voice / Beats:</strong> Tool-less fork ready · SQLite synced</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="comp-token-strip" id="comp-token-strip"></div>
+      </div>
+    </section>
+
+    <section class="report-section" id="catalog">
+      <div class="section-num">02 &mdash; Complete Component Catalog</div>
+      <h2 class="section-title">Built-in panels &amp; custom voice extensions by slot zone</h2>
+      ${componentZones
+        .map(
+          (z) => `<div style="margin-top:2rem">
+        <h3 class="sub-title" style="margin-top:0">${esc(z.zone)}</h3>
+        <p class="body-text" style="margin-bottom:0.85rem">${esc(z.subtitle)}</p>
+        <div class="comp-zone-grid">
+          ${z.items
+            .map(
+              (item) => `<article class="comp-card">
+            <div class="comp-card-head">
+              <span class="comp-card-name">${esc(item.name)}</span>
+              <span class="comp-card-slot">${esc(item.slot)}</span>
+            </div>
+            <p>${esc(item.desc)}</p>
+            <div class="comp-card-foot">
+              <span><code>${esc(item.file.split("/").slice(-1)[0])}</code></span>
+              <a href="./labs/${esc(item.labSlug)}.html">${esc(item.labLabel)} &rarr;</a>
+            </div>
+          </article>`,
+            )
+            .join("\n          ")}
+        </div>
+      </div>`,
+        )
+        .join("\n      ")}
+    </section>
+
+    <section class="report-section" id="visual-proof">
+      <div class="section-num">03 &mdash; Live Screenshots &amp; Usage Recipe</div>
+      <h2 class="section-title">Same components, switched via single-file <code>design.md</code></h2>
+      <div class="showcase-grid">
+        <a class="showcase-card" href="./labs/32-substrate-layout-stress-test.html">
+          <div class="showcase-img-wrap">
+            <img src="./labs/32-substrate-layout-stress-test/preview.png" alt="Lab 32 Dark and Amber branded shell" />
+          </div>
+          <div class="showcase-body">
+            <div class="showcase-kicker">/branded/shell/ · thefocus-dark-amber</div>
+            <h3>TheFocus.AI Dark &amp; Amber</h3>
+            <p>Compiled directly from <code>design.md</code> with 0px square corners and 2px borders.</p>
+          </div>
+        </a>
+        <a class="showcase-card" href="./labs/32-substrate-layout-stress-test.html">
+          <div class="showcase-img-wrap">
+            <img src="./labs/32-substrate-layout-stress-test/habitats-light.png" alt="Lab 32 Habitats Light 15-component catalog" />
+          </div>
+          <div class="showcase-body">
+            <div class="showcase-kicker">/catalog/shell/ · habitats-light</div>
+            <h3>Habitats Light (15 Components)</h3>
+            <p>Default v0.2 Shell palette without any external stylesheet overrides.</p>
+          </div>
+        </a>
+        <a class="showcase-card" href="./labs/32-substrate-layout-stress-test.html">
+          <div class="showcase-img-wrap">
+            <img src="./labs/32-substrate-layout-stress-test/gallery.png" alt="Lab 32 live scenario index" />
+          </div>
+          <div class="showcase-body">
+            <div class="showcase-kicker">/ · 6 Live Gallery Routes</div>
+            <h3>ADR 0034 Layout Stress Gallery</h3>
+            <p>Interactive launcher for 14-tab overflow, Gaia replica, and live layout swaps.</p>
+          </div>
+        </a>
+      </div>
+
+      ${
+        rootDesignMd
+          ? `<div class="code-sheet" style="margin-top:2rem">
+        <div class="code-sheet-head">
+          <span class="code-sheet-path">design.md (Canonical Root Theme Spec)</span>
+          <button type="button" class="copy-btn-sm" id="copy-design-md-btn">Copy design.md</button>
+        </div>
+        <pre><code>${esc(rootDesignMd)}</code></pre>
+      </div>`
+          : ""
+      }
+    </section>
+  </div>`;
+
+  const designMdJson = JSON.stringify(rootDesignMd).replace(/<\//g, "<\\/");
+  const scriptHtml = `<script>
+  (() => {
+    const PRESETS = ${presetsJson};
+    const DESIGN_MD_TEXT = ${designMdJson};
+    const frame = document.getElementById("comp-preview-frame");
+    const badge = document.getElementById("comp-preview-badge");
+    const modeEl = document.getElementById("comp-preset-mode");
+    const stripEl = document.getElementById("comp-token-strip");
+    const buttons = Array.from(document.querySelectorAll("[data-preset-id]"));
+
+    function applyPreset(id) {
+      const p = PRESETS.find((x) => x.id === id) || PRESETS[0];
+      if (!p || !frame) return;
+      frame.style.setProperty("--pv-bg", p.bg);
+      frame.style.setProperty("--pv-subtle", p.subtle);
+      frame.style.setProperty("--pv-surface", p.surface);
+      frame.style.setProperty("--pv-border", p.border);
+      frame.style.setProperty("--pv-border-strong", p.borderStrong);
+      frame.style.setProperty("--pv-ink", p.ink);
+      frame.style.setProperty("--pv-ink2", p.ink2);
+      frame.style.setProperty("--pv-action", p.action);
+      frame.style.setProperty("--pv-on-action", p.onAction);
+      frame.style.setProperty("--pv-accent", p.accent);
+      frame.style.setProperty("--pv-radius", p.radius);
+      frame.style.setProperty("--pv-border-w", p.borderW);
+      frame.style.setProperty("--pv-sans", p.sans);
+      frame.style.setProperty("--pv-mono", p.mono);
+      if (badge) badge.textContent = p.id;
+      if (modeEl) modeEl.textContent = p.mode.toUpperCase() + " · " + p.radius + " RADIUS · " + p.borderW + " BORDER";
+      if (stripEl) {
+        stripEl.innerHTML = [
+          "bg: <code>" + p.bg + "</code>",
+          "surface: <code>" + p.surface + "</code>",
+          "ink: <code>" + p.ink + "</code>",
+          "action: <code>" + p.action + "</code>",
+          "border: <code>" + p.borderStrong + "</code>",
+        ].join("");
+      }
+      buttons.forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-preset-id") === p.id));
+    }
+
+    buttons.forEach((b) => {
+      b.addEventListener("click", () => applyPreset(b.getAttribute("data-preset-id")));
+    });
+    applyPreset("thefocus-dark-amber");
+
+    document.getElementById("copy-design-md-btn")?.addEventListener("click", function () {
+      copyTextWithFeedback(this, DESIGN_MD_TEXT, "Copied design.md ✓");
+    });
+  })();
+  </script>`;
+
+  return renderShell({
+    title: "Components & design.md Playground · Umwelten",
+    description:
+      "Explore all 15 built-in @umwelten/substrate components, 3 Voice extensions, and the interactive design.md theme preset compiler.",
+    activeNav: "components",
+    prefix: ".",
+    labCount: labs.length,
+    bodyHtml,
+    scriptHtml,
+  });
+}
+
+function buildModelsPage(
   mockWatch: LiveWatchArtifact,
   liveWatch: LiveWatchArtifact,
   archives: HistoricalArchivesArtifact,
@@ -1117,15 +1814,15 @@ function buildIndexPage(
           </div>
           <div class="pareto-legend">
             <span class="legend-item">
-              <span class="legend-swatch" style="border:2px solid #0055aa;background:#fff"></span>
+              <span class="legend-swatch" style="border:2px solid var(--signal);background:var(--paper)"></span>
               <span>Pareto Frontier</span>
             </span>
             <span class="legend-item">
-              <span class="legend-swatch" style="border:2px solid #5b2c6f;background:#f4ecf7"></span>
+              <span class="legend-swatch" style="border:2px solid var(--local);background:var(--local-bg)"></span>
               <span>Local $0</span>
             </span>
             <span class="legend-item">
-              <span class="legend-swatch" style="background:#7b7669;border-radius:999px;width:8px;height:8px"></span>
+              <span class="legend-swatch" style="background:var(--muted);border-radius:999px;width:8px;height:8px"></span>
               <span>Dominated</span>
             </span>
           </div>
@@ -1957,7 +2654,23 @@ function buildIndexPage(
       \`;
     }
 
+    function svgPal() {
+      const s = getComputedStyle(document.documentElement);
+      const get = (k, fb) => (s.getPropertyValue(k) || "").trim() || fb;
+      return {
+        ink: get("--ink", "#F3F1EA"),
+        paper: get("--paper", "#1A1E26"),
+        muted: get("--muted", "#8D929C"),
+        signal: get("--signal", "#F2B33D"),
+        local: get("--local", "#C084FC"),
+        localBg: get("--local-bg", "rgba(192,132,252,0.14)"),
+        danger: get("--red", "#F87171"),
+        grid: get("--border", "rgba(255,255,255,0.12)"),
+      };
+    }
+
     function renderChart() {
+      const pal = svgPal();
       const mount = document.getElementById("pareto-svg-mount");
       if (!mount) return;
       const list = scopedRows();
@@ -2029,8 +2742,8 @@ function buildIndexPage(
       let yGrid = "";
       for (let v = Math.ceil(yMin / yStep) * yStep; v <= 100; v += yStep) {
         const y = yOf(v);
-        yGrid += \`<line x1="\${padL}" y1="\${y.toFixed(1)}" x2="\${apiRight}" y2="\${y.toFixed(1)}" stroke="rgba(26,26,26,0.11)" stroke-width="1"/>\`;
-        yGrid += \`<text x="\${padL - 8}" y="\${(y + 4).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#524f47">\${v}%</text>\`;
+        yGrid += \`<line x1="\${padL}" y1="\${y.toFixed(1)}" x2="\${apiRight}" y2="\${y.toFixed(1)}" stroke="\${pal.grid}" stroke-width="1"/>\`;
+        yGrid += \`<text x="\${padL - 8}" y="\${(y + 4).toFixed(1)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="\${pal.muted}">\${v}%</text>\`;
       }
 
       const tickCandidates = currentX === "cost"
@@ -2041,8 +2754,8 @@ function buildIndexPage(
       for (const tk of xTicks) {
         const x = xOf(tk, 0);
         const lbl = currentX === "cost" ? (tk < 0.01 ? "$" + tk.toFixed(3) : "$" + tk.toFixed(2)) : fmtTime(tk);
-        xGrid += \`<line x1="\${x.toFixed(1)}" y1="\${padT - 12}" x2="\${x.toFixed(1)}" y2="\${H - padB}" stroke="rgba(26,26,26,0.09)" stroke-width="1"/>\`;
-        xGrid += \`<text x="\${x.toFixed(1)}" y="\${H - padB + 18}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#524f47">\${lbl}</text>\`;
+        xGrid += \`<line x1="\${x.toFixed(1)}" y1="\${padT - 12}" x2="\${x.toFixed(1)}" y2="\${H - padB}" stroke="\${pal.grid}" stroke-width="1"/>\`;
+        xGrid += \`<text x="\${x.toFixed(1)}" y="\${H - padB + 18}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="\${pal.muted}">\${lbl}</text>\`;
       }
 
       // Label Pareto models and (when <= 20 models) all points that fit without collision
@@ -2103,41 +2816,41 @@ function buildIndexPage(
       const nodesSvg = pts.map((p) => {
         const sel = p.k === selectedKey;
         const isLocal = p.m.tier === "local";
-        const stroke = isLocal ? "#5b2c6f" : "#0055aa";
+        const stroke = isLocal ? pal.local : pal.signal;
         const ek = escHtml(p.k);
         if (p.pareto) {
           const sz = sel ? 12 : 10;
           const half = sz / 2;
           return \`<g class="chart-pt" data-key="\${ek}" style="cursor:pointer">
-            \${sel ? \`<rect x="\${(p.x - 9).toFixed(1)}" y="\${(p.y - 9).toFixed(1)}" width="18" height="18" fill="none" stroke="#d93025" stroke-width="1.5"/>\` : ""}
-            <rect x="\${(p.x - half).toFixed(1)}" y="\${(p.y - half).toFixed(1)}" width="\${sz}" height="\${sz}" fill="#ffffff" stroke="\${stroke}" stroke-width="2"/>
+            \${sel ? \`<rect x="\${(p.x - 9).toFixed(1)}" y="\${(p.y - 9).toFixed(1)}" width="18" height="18" fill="none" stroke="\${pal.danger}" stroke-width="1.5"/>\` : ""}
+            <rect x="\${(p.x - half).toFixed(1)}" y="\${(p.y - half).toFixed(1)}" width="\${sz}" height="\${sz}" fill="\${pal.paper}" stroke="\${stroke}" stroke-width="2"/>
             <rect x="\${(p.x - 2).toFixed(1)}" y="\${(p.y - 2).toFixed(1)}" width="4" height="4" fill="\${stroke}"/>
           </g>\`;
         }
-        const fill = isLocal ? "#5b2c6f" : "#7b7669";
+        const fill = isLocal ? pal.local : pal.muted;
         return \`<g class="chart-pt" data-key="\${ek}" style="cursor:pointer">
-          \${sel ? \`<circle cx="\${p.x.toFixed(1)}" cy="\${p.y.toFixed(1)}" r="8" fill="none" stroke="#d93025" stroke-width="1.5"/>\` : ""}
-          <circle cx="\${p.x.toFixed(1)}" cy="\${p.y.toFixed(1)}" r="4.8" fill="\${fill}" fill-opacity="0.78" stroke="#ffffff" stroke-width="1"/>
+          \${sel ? \`<circle cx="\${p.x.toFixed(1)}" cy="\${p.y.toFixed(1)}" r="8" fill="none" stroke="\${pal.danger}" stroke-width="1.5"/>\` : ""}
+          <circle cx="\${p.x.toFixed(1)}" cy="\${p.y.toFixed(1)}" r="4.8" fill="\${fill}" fill-opacity="0.82" stroke="\${pal.paper}" stroke-width="1"/>
         </g>\`;
       }).join("");
 
       const labelsSvg = placed.map((l) => {
-        const color = l.p.pareto ? (l.p.m.tier === "local" ? "#5b2c6f" : "#141310") : "#5c584e";
+        const color = l.p.pareto ? (l.p.m.tier === "local" ? pal.local : pal.ink) : pal.muted;
         const weight = l.p.pareto ? "600" : "500";
-        const halo = hasZeroCost && l.p.m.cost === 0 && l.x2 <= padL + localLaneW ? "#f8f3fa" : "#ffffff";
+        const halo = pal.paper;
         const targetY = l.ly < l.p.y ? l.ly + 2 : l.ly - 9;
         const targetX = Math.max(l.x1 + 4, Math.min(l.x2 - 4, l.p.x));
         return \`
-          <line x1="\${l.p.x.toFixed(1)}" y1="\${l.p.y.toFixed(1)}" x2="\${targetX.toFixed(1)}" y2="\${targetY.toFixed(1)}" stroke="rgba(26,26,26,0.28)" stroke-width="0.85"/>
-          <text x="\${l.lx.toFixed(1)}" y="\${l.ly.toFixed(1)}" text-anchor="\${l.anchor}" font-family="IBM Plex Mono, monospace" font-size="10.5" font-weight="\${weight}" fill="\${color}" stroke="\${halo}" stroke-width="4" stroke-linejoin="round" style="paint-order:stroke;cursor:pointer" data-key="\${escHtml(l.p.k)}" class="chart-pt">\${escHtml(l.text)}</text>
+          <line x1="\${l.p.x.toFixed(1)}" y1="\${l.p.y.toFixed(1)}" x2="\${targetX.toFixed(1)}" y2="\${targetY.toFixed(1)}" stroke="\${pal.muted}" stroke-opacity="0.45" stroke-width="0.85"/>
+          <text x="\${l.lx.toFixed(1)}" y="\${l.ly.toFixed(1)}" text-anchor="\${l.anchor}" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="\${weight}" fill="\${color}" stroke="\${halo}" stroke-width="4" stroke-linejoin="round" style="paint-order:stroke;cursor:pointer" data-key="\${escHtml(l.p.k)}" class="chart-pt">\${escHtml(l.text)}</text>
         \`;
       }).join("");
 
       const localLaneSvg = hasZeroCost ? \`
-        <rect x="\${padL}" y="\${padT - 12}" width="\${localLaneW}" height="\${H - padT - padB + 12}" fill="#f4ecf7" fill-opacity="0.55"/>
-        <line x1="\${padL + localLaneW}" y1="\${padT - 12}" x2="\${padL + localLaneW}" y2="\${H - padB}" stroke="#5b2c6f" stroke-width="1" stroke-dasharray="4 3"/>
-        <text x="\${padL + localLaneW / 2}" y="\${padT + 2}" text-anchor="middle" font-family="Courier Prime, monospace" font-size="9.5" font-weight="700" fill="#5b2c6f" letter-spacing="0.08em">LOCAL $0</text>
-        <text x="\${padL + localLaneW / 2}" y="\${H - padB + 18}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#5b2c6f">$0.00</text>
+        <rect x="\${padL}" y="\${padT - 12}" width="\${localLaneW}" height="\${H - padT - padB + 12}" fill="\${pal.localBg}"/>
+        <line x1="\${padL + localLaneW}" y1="\${padT - 12}" x2="\${padL + localLaneW}" y2="\${H - padB}" stroke="\${pal.local}" stroke-width="1" stroke-dasharray="4 3"/>
+        <text x="\${padL + localLaneW / 2}" y="\${padT + 2}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="\${pal.local}" letter-spacing="0.08em">LOCAL $0</text>
+        <text x="\${padL + localLaneW / 2}" y="\${H - padB + 18}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="\${pal.local}">$0.00</text>
       \` : "";
 
       const xAxisCaption = currentX === "cost"
@@ -2148,12 +2861,12 @@ function buildIndexPage(
         \${localLaneSvg}
         \${yGrid}
         \${xGrid}
-        <line x1="\${padL}" y1="\${H - padB}" x2="\${apiRight}" y2="\${H - padB}" stroke="#1a1a1a" stroke-width="1.5"/>
-        <line x1="\${padL}" y1="\${padT - 12}" x2="\${padL}" y2="\${H - padB}" stroke="#1a1a1a" stroke-width="1.5"/>
-        <path d="\${stepPath}" fill="none" stroke="#0055aa" stroke-width="2.2"/>
+        <line x1="\${padL}" y1="\${H - padB}" x2="\${apiRight}" y2="\${H - padB}" stroke="\${pal.ink}" stroke-width="1.5"/>
+        <line x1="\${padL}" y1="\${padT - 12}" x2="\${padL}" y2="\${H - padB}" stroke="\${pal.ink}" stroke-width="1.5"/>
+        <path d="\${stepPath}" fill="none" stroke="\${pal.signal}" stroke-width="2.2"/>
         \${labelsSvg}
         \${nodesSvg}
-        <text x="\${(apiLeft + apiRight) / 2}" y="\${H - 8}" text-anchor="middle" font-family="Courier Prime, monospace" font-size="10.5" font-weight="700" fill="#524f47" letter-spacing="0.12em">\${xAxisCaption}</text>
+        <text x="\${(apiLeft + apiRight) / 2}" y="\${H - 8}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="\${pal.muted}" letter-spacing="0.12em">\${xAxisCaption}</text>
       </svg>\`;
 
       mount.querySelectorAll(".chart-pt").forEach((node) => {
@@ -2523,11 +3236,12 @@ function buildIndexPage(
         codingSelectedKey = firstP.k;
       }
 
+      const pal = svgPal();
       let grid = "";
       for (const yv of [0, 25, 50, 75, 100]) {
         const y = cyOf(yv);
-        grid += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + apiRight + '" y2="' + y.toFixed(1) + '" stroke="rgba(26,26,26,0.11)" stroke-width="1"/>';
-        grid += '<text x="' + (padL - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#524f47">' + yv + "%</text>";
+        grid += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + apiRight + '" y2="' + y.toFixed(1) + '" stroke="' + pal.grid + '" stroke-width="1"/>';
+        grid += '<text x="' + (padL - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="' + pal.muted + '">' + yv + "%</text>";
       }
 
       const fPts = pts.filter((p) => p.pareto).sort((a, b) => a.x - b.x || b.y - a.y);
@@ -2545,27 +3259,27 @@ function buildIndexPage(
 
       const xAxisLabel = codingXKey === "totalCostUsd" ? "Total Session Cost (USD · log)" : "Total Session Time (sec · log)";
       const localLane = hasZero
-        ? '<rect x="' + (padL - 2) + '" y="' + (padT - 8) + '" width="78" height="' + (H - padT - padB + 14) + '" fill="#f4ecf7" stroke="#c39bd3" stroke-dasharray="3 3"/><text x="' + (padL + 37) + '" y="' + (padT + 8) + '" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700" fill="#5b2c6f">LOCAL $0</text>'
+        ? '<rect x="' + (padL - 2) + '" y="' + (padT - 8) + '" width="78" height="' + (H - padT - padB + 14) + '" fill="' + pal.localBg + '" stroke="' + pal.local + '" stroke-dasharray="3 3"/><text x="' + (padL + 37) + '" y="' + (padT + 8) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="' + pal.local + '">LOCAL $0</text>'
         : "";
 
       const nodesSvg = pts.map((p) => {
         const isSel = p.k === codingSelectedKey;
-        const fill = p.m.totalCostUsd === 0 && codingXKey === "totalCostUsd" ? "#f4ecf7" : p.pareto ? "#ffffff" : "#7b7669";
-        const stroke = p.m.totalCostUsd === 0 && codingXKey === "totalCostUsd" ? "#5b2c6f" : p.pareto ? "#0055aa" : "#ffffff";
+        const fill = p.m.totalCostUsd === 0 && codingXKey === "totalCostUsd" ? pal.localBg : p.pareto ? pal.paper : pal.muted;
+        const stroke = p.m.totalCostUsd === 0 && codingXKey === "totalCostUsd" ? pal.local : p.pareto ? pal.signal : pal.paper;
         const lbl = shortLabel(p.m);
         return '<g class="coding-pt" data-ck="' + escHtml(p.k) + '" style="cursor:pointer">' +
-          (isSel ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="12" fill="none" stroke="#c62828" stroke-width="2" stroke-dasharray="3 2"/>' : "") +
+          (isSel ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="12" fill="none" stroke="' + pal.danger + '" stroke-width="2" stroke-dasharray="3 2"/>' : "") +
           '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + (p.pareto ? 7 : 5.5) + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2"/>' +
-          '<text x="' + (p.x + 10).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#1a1a1a">' + escHtml(lbl) + " (" + p.m.passedTasks + "/" + p.m.totalTasks + ")</text>" +
+          '<text x="' + (p.x + 10).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '" font-family="JetBrains Mono, monospace" font-size="10.5" fill="' + pal.ink + '">' + escHtml(lbl) + " (" + p.m.passedTasks + "/" + p.m.totalTasks + ")</text>" +
           "</g>";
       }).join("");
 
       mount.innerHTML =
         '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Coding benchmark Pass@1 vs cost/time Pareto scatter">' +
         grid + localLane +
-        (stepPath ? '<path d="' + stepPath + '" fill="none" stroke="#0055aa" stroke-width="1.8" stroke-dasharray="5 4"/>' : "") +
+        (stepPath ? '<path d="' + stepPath + '" fill="none" stroke="' + pal.signal + '" stroke-width="1.8" stroke-dasharray="5 4"/>' : "") +
         nodesSvg +
-        '<text x="' + ((apiLeft + apiRight) / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600" fill="#524f47">' + xAxisLabel + "</text>" +
+        '<text x="' + ((apiLeft + apiRight) / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="' + pal.muted + '">' + xAxisLabel + "</text>" +
         "</svg>";
 
       mount.querySelectorAll(".coding-pt").forEach((g) => {
@@ -2671,14 +3385,19 @@ function buildIndexPage(
     renderCodingSection();
     renderChart();
     renderTable();
+    window.addEventListener("umwelten:themechange", () => {
+      renderChart();
+      renderCodingSection();
+    });
   })();
   </script>`;
 
   return renderShell({
-    title: "Umwelten — Reproducible Model Watch & Prompt-First Pi Examples",
+    title: "Model Watch & Benchmarks · Umwelten",
     description: `Reproducible Cost & Speed Pareto frontiers on @earendil-works/pi-ai, Apple M4 Max & NVIDIA Jetson AGX Thor local labs, and ${labs.length} prompt-first labs.`,
-    activeNav: "watch",
+    activeNav: "models",
     prefix: ".",
+    labCount: labs.length,
     bodyHtml,
     scriptHtml,
   });
@@ -2695,6 +3414,7 @@ function statusBadgeCls(status: string): string {
 function buildLocalPage(
   archives: HistoricalArchivesArtifact,
   localLabs: LocalModelLabsArtifact | null,
+  labCount: number,
 ): string {
   const localShowdown = archives.showdown.rows.filter((r) => r.tier === "local");
   const headroomRows = archives.headroom.rows;
@@ -3136,6 +3856,7 @@ function buildLocalPage(
       "Live Apple M4 Max (80.6 tok/s) and NVIDIA Jetson AGX Thor (122.8 GB, 3,306 tok/s prefill) hardware lab benchmarks, generic local-model-lab harness, and concurrency physics.",
     activeNav: "local",
     prefix: ".",
+    labCount,
     bodyHtml,
     scriptHtml,
   });
@@ -3167,8 +3888,8 @@ function renderDeckFeatureBanner(prefix: "." | ".."): string {
           </p>
         </div>
         <div class="deck-feature-actions">
-          <a class="button-primary" style="display:inline-flex;align-items:center;padding:0.55rem 1.05rem;background:var(--signal);color:#fff;border:1px solid var(--signal);font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none;" href="${prefix}/presentations/durable-agents-architecture/index.html">Launch Slide Deck (12 Slides) &rarr;</a>
-          <a class="filter-btn" href="https://github.com/The-Focus-AI/umwelten/tree/main/examples">Browse Agent Labs &rarr;</a>
+          <a class="btn-primary" href="${prefix}/presentations/durable-agents-architecture/index.html">Launch Slide Deck (12 Slides) &rarr;</a>
+          <a class="btn-secondary" href="https://github.com/The-Focus-AI/umwelten/tree/main/examples">Browse Agent Labs &rarr;</a>
         </div>
       </div>
     </section>`;
@@ -3176,12 +3897,16 @@ function renderDeckFeatureBanner(prefix: "." | ".."): string {
 
 function renderLabCard(lab: LoadedLab, prefix: "." | ".."): string {
   const shortGoal = lab.goal.length > 160 ? lab.goal.slice(0, 157).trimEnd() + "…" : lab.goal;
+  const thumbHtml = lab.previewImage
+    ? `<div class="lab-card-thumb-wrap"><img class="lab-card-thumb" src="${prefix}/labs/${esc(lab.slug)}/${esc(lab.previewImage)}" alt="${esc(lab.title)}" /></div>`
+    : "";
   return `<a class="item-card" href="${prefix}/labs/${lab.slug}.html" data-track="${lab.track}" data-status="${lab.status}">
     <div>
+      ${thumbHtml}
       <div class="item-meta">
         <span class="item-kind">
           <span class="telemetry-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span>Lab ${esc(lab.num)} &middot; ${esc(lab.trackLabel)}</span>
+          <span>${esc(lab.trackLabel)}</span>
         </span>
         <span class="lab-status lab-status-${lab.status}">${esc(lab.badge)}</span>
       </div>
@@ -3195,13 +3920,15 @@ function renderLabCard(lab: LoadedLab, prefix: "." | ".."): string {
   </a>`;
 }
 
-/** Labs grouped under their four tracks, in folder order. */
+/** Labs grouped under their 5 capability tracks, in folder order. */
 function renderLabsByTrack(labs: LoadedLab[], prefix: "." | ".."): string {
   return LAB_TRACKS.map((t) => {
     const inTrack = labs.filter((l) => l.track === t.id);
     if (inTrack.length === 0) return "";
-    return `<div class="lab-track-group" data-track-group="${t.id}">
-      <h3 class="lab-sub-heading">${esc(t.label)} <span class="dept-pill-count">${inTrack.length}</span></h3>
+    return `<div class="lab-track-group" id="track-${t.id}" data-track-group="${t.id}">
+      <div class="section-num" style="margin-bottom:0.35rem">${esc(t.eyebrow)}</div>
+      <h3 class="lab-sub-heading" style="margin-top:0">${esc(t.label)} <span class="dept-pill-count">${inTrack.length}</span></h3>
+      <p class="lab-track-desc">${esc(t.description)}</p>
       <div class="drafting-bento" style="margin-top:0">
         <div class="example-grid">
           ${inTrack.map((lab) => renderLabCard(lab, prefix)).join("\n          ")}
@@ -3215,11 +3942,11 @@ function buildLabsHubPage(labs: LoadedLab[]): string {
   const built = labs.filter((l) => l.status !== "proposed").length;
   const bodyHtml = `<div class="container">
     <div class="hero">
-      <div class="hero-label">${labs.length} Labs &middot; ${built} built &middot; ${labs.length - built} proposed</div>
+      <div class="hero-label">${labs.length} Labs Across ${LAB_TRACKS.length} Tracks &middot; ${built} Runnable &middot; ${labs.length - built} Proposed</div>
       <h1>Labs: Prompt, Build,<br><em>Learn, Fold Back</em></h1>
       <p class="hero-subtitle">
-        Each lab tests one thing about building agents on Pi and Pi Durable. It starts as a prompt, a coding agent builds it,
-        we run its smoke test and write down what we learned, and fixes go back into the packages. Status shows how far each one got.
+        Each lab tests one focused claim about building agents on Pi and Pi Durable. Every runnable lab verifies cleanly offline against deterministic
+        fakes (with live UI captures or offline smoke logs shown below) and folds fixes back into core packages.
       </p>
     </div>
 
@@ -3242,22 +3969,25 @@ function buildLabsHubPage(labs: LoadedLab[]): string {
   (() => {
     const switcher = document.getElementById("lab-switcher");
     const groups = Array.from(document.querySelectorAll("[data-track-group]"));
-    switcher?.querySelectorAll("button[data-track]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        switcher.querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
-        btn.classList.add("is-active");
-        const track = btn.getAttribute("data-track") || "all";
-        groups.forEach((g) => {
-          g.style.display = track === "all" || g.getAttribute("data-track-group") === track ? "" : "none";
-        });
+    const applyTrack = (track) => {
+      switcher?.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-track") === track));
+      groups.forEach((g) => {
+        g.style.display = track === "all" || g.getAttribute("data-track-group") === track ? "" : "none";
       });
+    };
+    switcher?.querySelectorAll("button[data-track]").forEach((btn) => {
+      btn.addEventListener("click", () => applyTrack(btn.getAttribute("data-track") || "all"));
     });
+    const hashMatch = /^#track-([a-z0-9-]+)$/i.exec(window.location.hash || "");
+    if (hashMatch && groups.some((g) => g.getAttribute("data-track-group") === hashMatch[1])) {
+      applyTrack(hashMatch[1]);
+    }
   })();
   </script>`;
 
   return renderShell({
     title: "Labs · Umwelten",
-    description: `${labs.length} prompt-first labs on Pi and Pi Durable: running models locally and through Mycel, durable agents, tools and ui:// views, and the coding bench.`,
+    description: `${labs.length} prompt-first labs across 5 tracks on Pi and Pi Durable: Durable Runtime, Protocols & Multi-Agent, Workbench & Surfaces, Conversational Voice, and Evals & Specs.`,
     activeNav: "labs",
     prefix: ".",
     labCount: labs.length,
@@ -3269,13 +3999,12 @@ function buildLabsHubPage(labs: LoadedLab[]): string {
 function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[]): string {
   const prev = allLabs[(index - 1 + allLabs.length) % allLabs.length];
   const next = allLabs[(index + 1) % allLabs.length];
-  const padTotal = String(allLabs.length).padStart(2, "0");
 
   const storylineHtml = `<div class="issue-storyline">
     <div class="storyline-inner">
       <a class="storyline-back" href="../labs.html">&larr; All Labs</a>
       <span class="storyline-center">
-        <span class="storyline-pill">Lab ${esc(lab.num)} / ${padTotal}</span>
+        <span class="storyline-pill">${esc(lab.trackLabel)}</span>
         <span class="storyline-title">${esc(lab.title)}</span>
       </span>
       <div class="storyline-actions">
@@ -3287,7 +4016,7 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
 
   const bodyHtml = `<div class="container">
     <div class="hero">
-      <div class="hero-label">Lab ${esc(lab.num)} &middot; ${esc(lab.trackLabel)} &middot; ${esc(lab.badge)}</div>
+      <div class="hero-label">${esc(lab.trackLabel)} &middot; ${esc(lab.badge)}</div>
       <h1>${esc(lab.title)}</h1>
       <p class="hero-subtitle">${esc(lab.goal)}</p>
       <div class="hero-meta">
@@ -3318,8 +4047,8 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
       <a class="item-card" href="./${prev.slug}.html">
         <div>
           <div class="item-meta">
-            <span class="item-kind">&larr; Previous Lab</span>
-            <span>Lab ${esc(prev.num)}</span>
+            <span class="item-kind">&larr; Previous</span>
+            <span>${esc(prev.trackLabel)}</span>
           </div>
           <h3>${esc(prev.title)}</h3>
         </div>
@@ -3331,8 +4060,8 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
       <a class="item-card" href="./${next.slug}.html">
         <div>
           <div class="item-meta">
-            <span class="item-kind">Next Lab &rarr;</span>
-            <span>Lab ${esc(next.num)}</span>
+            <span class="item-kind">Next &rarr;</span>
+            <span>${esc(next.trackLabel)}</span>
           </div>
           <h3>${esc(next.title)}</h3>
         </div>
@@ -3372,23 +4101,34 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
   </script>
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    const isCream = document.documentElement.getAttribute("data-theme") === "cream";
     mermaid.initialize({
       startOnLoad: true,
-      theme: "base",
-      themeVariables: {
-        primaryColor: "#faf8f2",
-        primaryBorderColor: "#1a1a1a",
-        primaryTextColor: "#1a1a1a",
-        lineColor: "#0055aa",
-        secondaryColor: "#e6eef7",
-        tertiaryColor: "#e8e6df",
-        fontFamily: "Inter, system-ui, sans-serif",
-      },
+      theme: isCream ? "base" : "dark",
+      themeVariables: isCream
+        ? {
+            primaryColor: "#FAF8F3",
+            primaryBorderColor: "#0E1014",
+            primaryTextColor: "#0E1014",
+            lineColor: "#9A6300",
+            secondaryColor: "#E9E5D8",
+            tertiaryColor: "#F3F1EA",
+            fontFamily: "Inter, system-ui, sans-serif",
+          }
+        : {
+            primaryColor: "#1A1E26",
+            primaryBorderColor: "#F2B33D",
+            primaryTextColor: "#F3F1EA",
+            lineColor: "#F2B33D",
+            secondaryColor: "#141820",
+            tertiaryColor: "#0E1014",
+            fontFamily: "Inter, system-ui, sans-serif",
+          },
     });
   </script>`;
 
   return renderShell({
-    title: `Lab ${lab.num}: ${lab.title} · Umwelten Labs`,
+    title: `${lab.title} · Umwelten Labs`,
     description: lab.goal,
     activeNav: "labs",
     prefix: "..",
@@ -3399,7 +4139,7 @@ function buildSingleLabPage(lab: LoadedLab, index: number, allLabs: LoadedLab[])
   });
 }
 
-function buildArchitecturePage(): string {
+function buildArchitecturePage(labCount: number): string {
   const decisionsPath = path.join(ROOT, "docs", "decisions.jsonl");
   const decisions = fs.existsSync(decisionsPath)
     ? fs
@@ -3571,9 +4311,10 @@ function buildArchitecturePage(): string {
 
   return renderShell({
     title: "Architecture & Spec Verification · Umwelten",
-    description: `The 10-package Umwelten architecture on Pi & Pi Durable, ratified decisions (including D-11 Client Environments), and ${passCount}/${verdicts.length} passing session-spec-verify verdicts.`,
+    description: `The Umwelten package architecture on Pi & Pi Durable, ratified decisions (including D-11 Client Environments), and ${passCount}/${verdicts.length} passing session-spec-verify verdicts.`,
     activeNav: "architecture",
     prefix: ".",
+    labCount,
     bodyHtml,
   });
 }
@@ -3593,17 +4334,23 @@ function main() {
   fs.writeFileSync(path.join(OUT_DIR, "styles", "labs.css"), LABS_CSS, "utf8");
   fs.writeFileSync(
     path.join(OUT_DIR, "index.html"),
-    buildIndexPage(mockWatch, liveWatch, archives, jevLive, codingBench, labs, localLabs),
+    buildLandingPage(liveWatch, codingBench, labs, localLabs),
     "utf8",
   );
-  fs.writeFileSync(path.join(OUT_DIR, "local.html"), buildLocalPage(archives, localLabs), "utf8");
+  fs.writeFileSync(path.join(OUT_DIR, "components.html"), buildComponentsPage(labs), "utf8");
+  fs.writeFileSync(
+    path.join(OUT_DIR, "models.html"),
+    buildModelsPage(mockWatch, liveWatch, archives, jevLive, codingBench, labs, localLabs),
+    "utf8",
+  );
+  fs.writeFileSync(path.join(OUT_DIR, "local.html"), buildLocalPage(archives, localLabs, labs.length), "utf8");
   fs.writeFileSync(
     path.join(OUT_DIR, "examples.html"),
     '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./labs.html"><title>Moved to Labs</title><a href="./labs.html">Examples are now Labs</a>\n',
     "utf8",
   );
   fs.writeFileSync(path.join(OUT_DIR, "labs.html"), buildLabsHubPage(labs), "utf8");
-  fs.writeFileSync(path.join(OUT_DIR, "architecture.html"), buildArchitecturePage(), "utf8");
+  fs.writeFileSync(path.join(OUT_DIR, "architecture.html"), buildArchitecturePage(labs.length), "utf8");
 
   labs.forEach((lab, i) => {
     const labDir = path.join(ROOT, "examples", lab.slug);
@@ -3631,7 +4378,7 @@ function main() {
   }
 
   console.log(
-    `Built umwelten.thefocus.ai static site (${5 + labs.length + 1} HTML pages + labs.css) from reports/data/*.json + examples/NN-* -> ${OUT_DIR}`,
+    `Built umwelten.thefocus.ai static site (${7 + labs.length + 1} HTML pages + labs.css) from reports/data/*.json + examples/NN-* -> ${OUT_DIR}`,
   );
 }
 

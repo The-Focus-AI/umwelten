@@ -1,6 +1,6 @@
 ---
 title: "Mounted repos stay read-only"
-track: durable-agents
+track: durable-runtime
 status: learned
 tests: createRepoScopeExtension lets an Agent read a Mounted directory but blocks writes to it, leaving its checksum unchanged.
 needs: [tool-calling]
@@ -12,6 +12,8 @@ deck: https://artifacts.thefocus.ai/a/bkgFgo2ilkg
 # Mounted repos stay read-only
 
 A `DurableAgent` with `env: "local"` gets an Owned git repo and a Mounted library. `DurableAgent.open` installs `createRepoScopeExtension`. The lab asks for a `read` and a `write` on `mounted-lib/version.txt` and checks that only the read goes through.
+
+![Mounted repos stay read-only](./preview.png)
 
 ## Run it
 

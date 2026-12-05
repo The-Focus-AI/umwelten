@@ -1,6 +1,6 @@
 ---
 title: A plain tool returns a ui:// view
-track: tools-ui
+track: surfaces
 status: folded
 tests: A plain tool passed to DurableAgent.open({ tools }) that returns withUIResources gives the model a short summary and the user a ui:// view, and the view stays with the conversation.
 needs: [tool-calling]
@@ -12,6 +12,8 @@ deck: https://artifacts.thefocus.ai/a/ooNhZe16stg
 # A plain tool returns a ui:// view
 
 A pi-durable `DurableAgent` that answers Acme finance questions from the Acme FinOps ontology. Each answer goes two ways: the model gets a one-line summary, and the user gets a `ui://` view of the facts. The ontology's display hints pick that view's default layout; the model never writes HTML.
+
+![A plain tool returns a ui:// view](./preview.png)
 
 ```zsh
 pnpm exec tsx examples/13-ui-views-from-tools/run.ts            # agent :7704 + chat UI :7740, offline demo model

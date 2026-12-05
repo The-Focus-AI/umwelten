@@ -1,6 +1,6 @@
 ---
 title: "Forks copy nothing"
-track: durable-agents
+track: durable-runtime
 status: learned
 tests: Forking a DurableAgent conversation at an entry creates one conversations row with a parent, copies no entries, and leaves the parent's entries unchanged.
 needs: [tool-calling]
@@ -11,6 +11,8 @@ smoke: pnpm exec tsx examples/07-durable-forks/run.ts --smoke
 # Forks copy nothing
 
 The lab runs two turns on a `DurableAgent` root, forks at the first answer, and runs a different turn on the fork. It checks what the fork sees and that the parent is untouched, then reads `agent.sqlite` to show the fork is one row that points at its parent and stores only its own entries.
+
+![Forks copy nothing](./preview.png)
 
 ## Run it
 
