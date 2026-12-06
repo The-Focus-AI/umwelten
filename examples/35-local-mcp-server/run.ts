@@ -21,6 +21,7 @@ interface CliOpts {
   smoke: boolean;
   port: number;
   token?: string;
+  model?: string;
 }
 
 function parseArgs(): CliOpts {
@@ -28,14 +29,16 @@ function parseArgs(): CliOpts {
   let smoke = false;
   let port = 7465;
   let token: string | undefined;
+  let model: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--smoke") smoke = true;
     else if (a === "--port" && argv[i + 1]) port = Number(argv[++i]);
     else if (a === "--token" && argv[i + 1]) token = argv[++i];
+    else if (a === "--model" && argv[i + 1]) model = argv[++i];
   }
-  return { smoke, port, token };
+  return { smoke, port, token, model };
 }
 
 function modelsWithFaux(faux: ReturnType<typeof fauxProvider>) {
@@ -242,14 +245,10 @@ async function runInteractive(opts: CliOpts): Promise<void> {
   const wsDir = join(root, "workspace");
   await seedSkillWorkspace(wsDir);
 
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
-  faux.setResponses([fauxAssistantMessage("Lab 35 MCP server is ready.")]);
-
   const srv = await serveAgent({
     workspaceDir: wsDir,
     port: opts.port,
-    models: modelsWithFaux(faux),
-    model: { provider: "faux", modelId: "faux-1" },
+    ...(opts.model ? { model: opts.model } : {}),
     ...(opts.token
       ? { bearerToken: opts.token, allowUnauthenticatedLoopback: false }
       : {}),
@@ -261,6 +260,13 @@ async function runInteractive(opts: CliOpts): Promise<void> {
   });
 
   console.log(`Lab 35 Local MCP Server listening at ${srv.mcpUrl}`);
+  console.log(
+    `Model: ${
+      srv.model
+        ? `${srv.model.provider}:${srv.model.modelId}`
+        : "none (start local-model-labs-m4-max, start Ollama, or set UMWELTEN_MODEL / MYCEL_API_KEY)"
+    }`,
+  );
   console.log(`Workbench UI: ${srv.url}/shell/`);
   if (opts.token) {
     console.log(`Authorization: Bearer ${opts.token}`);

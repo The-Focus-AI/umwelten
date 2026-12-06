@@ -31,6 +31,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import {
   getPiModels,
   parseModelSpecString,
+  resolveDefaultRuntimeModel,
   type ExecutableTool as UmweltenTool,
 } from "@umwelten/pi";
 import {
@@ -229,6 +230,7 @@ export interface RunningAgentServer {
   host: McpSkillHost;
   beatLens: BeatLens;
   manifest?: ResolvedAgentManifest;
+  model?: ModelRef;
   httpServer: Server;
   server: Server;
   connect(url: string, label?: string): Promise<ConnectedEndpoint>;
@@ -818,6 +820,14 @@ export async function serveAgent(
   if (!agent) {
     const models = options.models ?? getPiModels();
     modelRef = resolveModelOption(options.model, manifest);
+    if (!options.models) {
+      const resolved = await resolveDefaultRuntimeModel(models, {
+        ...(modelRef ? { explicitModel: modelRef } : {}),
+      });
+      if (resolved) {
+        modelRef = { provider: resolved.provider, modelId: resolved.modelId };
+      }
+    }
 
     let executionEnv: ExecutionEnv | "local" | undefined =
       options.env === "local"
@@ -1830,6 +1840,7 @@ export async function serveAgent(
     host,
     beatLens,
     manifest,
+    ...(modelRef ? { model: modelRef } : {}),
     httpServer,
     server: httpServer,
     connect,

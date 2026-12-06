@@ -187,7 +187,14 @@ interface LocalEndpointDefaults {
   extraBody?: Record<string, unknown>;
 }
 
+function normalizeOpenAiBaseUrl(raw: string): string {
+  const trimmed = raw.replace(/\/$/, "");
+  return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+}
+
 const LOCAL_PROVIDERS = new Set([
+  "local",
+  "local-lab",
   "ollama",
   "lmstudio",
   "vllm",
@@ -200,9 +207,23 @@ const LOCAL_PROVIDERS = new Set([
 ]);
 
 const LOCAL_AND_EXCHANGE_ENDPOINTS: Record<string, LocalEndpointDefaults> = {
+  local: {
+    baseUrl: () =>
+      normalizeOpenAiBaseUrl(
+        process.env.LOCAL_LAB_URL ?? "http://127.0.0.1:8000/v1",
+      ),
+  },
+  "local-lab": {
+    baseUrl: () =>
+      normalizeOpenAiBaseUrl(
+        process.env.LOCAL_LAB_URL ?? "http://127.0.0.1:8000/v1",
+      ),
+  },
   ollama: {
     baseUrl: () =>
-      `${(process.env.OLLAMA_HOST ?? "http://localhost:11434").replace(/\/$/, "")}/v1`,
+      normalizeOpenAiBaseUrl(
+        process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434",
+      ),
   },
   lmstudio: { baseUrl: () => "http://localhost:1234/v1" },
   vllm: {
@@ -479,11 +500,6 @@ export interface ResolvedPiInvocationTarget {
   extraBody?: Record<string, unknown>;
 }
 
-function normalizeOpenAiBaseUrl(raw: string): string {
-  const trimmed = raw.replace(/\/$/, "");
-  return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
-}
-
 function mergePayloadObjects(
   base: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -673,6 +689,9 @@ function createAdHocTarget(input: {
             ...(input.providerId === "openrouter"
               ? { thinkingFormat: "openrouter" as const }
               : {}),
+            ...(input.providerId === "mycel"
+              ? { cacheControlFormat: "anthropic" as const }
+              : {}),
           },
         }
       : {}),
@@ -719,6 +738,323 @@ function createAdHocTarget(input: {
     headers: input.headers,
     extraBody: input.extraBody,
   };
+}
+
+// ── Local Lab / Ollama / Mycel Default Discovery (Read-Only) ─────────────────
+
+export const DEFAULT_LOCAL_LAB_MODEL = "qwen4-35b-a3b-llamacpp";
+export const DEFAULT_OLLAMA_MODEL_PREFERENCE = [
+  "gemma4:26b",
+  "gemma4:12b",
+  "gemma4:31b",
+  "gemma4:latest",
+  "gpt-oss:latest",
+] as const;
+
+export async function probeLocalLabModels(
+  baseUrl?: string,
+  timeoutMs = 500,
+): Promise<string[]> {
+  const v1Base = normalizeOpenAiBaseUrl(
+    baseUrl ?? process.env.LOCAL_LAB_URL ?? "http://127.0.0.1:8000/v1",
+  );
+  try {
+    const res = await fetch(`${v1Base}/models`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return [];
+    const body = (await res.json()) as {
+      data?: Array<{ id?: unknown }>;
+      models?: Array<{ id?: unknown; name?: unknown }>;
+    };
+    const ids: string[] = [];
+    if (Array.isArray(body?.data)) {
+      for (const item of body.data) {
+        if (typeof item?.id === "string" && item.id.trim()) {
+          ids.push(item.id.trim());
+        }
+      }
+    } else if (Array.isArray(body?.models)) {
+      for (const item of body.models) {
+        const id = typeof item?.id === "string" ? item.id : item?.name;
+        if (typeof id === "string" && id.trim()) {
+          ids.push(id.trim());
+        }
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+export async function probeOllamaModels(
+  host?: string,
+  timeoutMs = 500,
+): Promise<string[]> {
+  const base = (host ?? process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434").replace(
+    /\/$/,
+    "",
+  );
+  try {
+    const res = await fetch(`${base}/api/tags`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return [];
+    const body = (await res.json()) as {
+      models?: Array<{ name?: unknown; model?: unknown }>;
+    };
+    if (!Array.isArray(body?.models)) return [];
+    const ids: string[] = [];
+    for (const item of body.models) {
+      const name = typeof item?.name === "string" ? item.name : item?.model;
+      if (typeof name === "string" && name.trim() && !/embed/i.test(name)) {
+        ids.push(name.trim());
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+export function registerOpenAiCompatibleProviderOn(
+  models: MutableModels,
+  input: {
+    providerId: string;
+    name?: string;
+    baseUrl: string;
+    modelIds: string[];
+    apiKey?: string;
+    headers?: Record<string, string>;
+    cacheControlFormat?: "anthropic";
+  },
+): void {
+  if (LOCAL_PROVIDERS.has(input.providerId)) {
+    ensureLocalFetchDispatcher();
+  }
+  const baseUrl = normalizeOpenAiBaseUrl(input.baseUrl);
+  const existingProvider = models.getProvider(input.providerId);
+  const existingModels = models.getModels(input.providerId);
+  const byId = new Map<string, PiModel<PiApi>>();
+  for (const m of existingModels) {
+    byId.set(m.id, m);
+  }
+  for (const rawId of input.modelIds) {
+    const id = rawId.trim();
+    if (!id || byId.has(id)) continue;
+    byId.set(id, {
+      id,
+      name: id,
+      api: "openai-completions",
+      provider: input.providerId,
+      baseUrl,
+      input: ["text", "image"],
+      cost: DEFAULT_COST,
+      reasoning: true,
+      contextWindow: 131072,
+      maxTokens: 32768,
+      compat: {
+        supportsUsageInStreaming: true,
+        maxTokensField: "max_tokens",
+        ...(input.cacheControlFormat
+          ? { cacheControlFormat: input.cacheControlFormat }
+          : {}),
+      },
+      ...(input.headers ? { headers: input.headers } : {}),
+    } as PiModel<PiApi>);
+  }
+
+  const effectiveHeaders = input.headers ?? existingProvider?.headers;
+  models.setProvider(
+    createProvider({
+      id: input.providerId,
+      name: input.name ?? existingProvider?.name ?? input.providerId,
+      baseUrl,
+      ...(effectiveHeaders ? { headers: effectiveHeaders } : {}),
+      auth: {
+        apiKey: {
+          name: `${input.providerId} API key`,
+          resolve: async () => ({
+            source: "explicit",
+            auth: {
+              apiKey: input.apiKey || "local-keyless",
+              baseUrl,
+              ...(effectiveHeaders ? { headers: effectiveHeaders } : {}),
+            },
+          }),
+        },
+      },
+      models: Array.from(byId.values()),
+      api: openAICompletionsApi(),
+    }),
+  );
+}
+
+export async function ensureModelProviderOn(
+  models: MutableModels,
+  ref: { provider: string; modelId: string },
+  options?: {
+    localLabUrl?: string;
+    ollamaHost?: string;
+    mycelUrl?: string;
+    mycelApiKey?: string;
+  },
+): Promise<void> {
+  if (models.getModel(ref.provider, ref.modelId)) return;
+
+  if (ref.provider === "mycel") {
+    const baseUrl = normalizeOpenAiBaseUrl(
+      options?.mycelUrl ?? process.env.MYCEL_URL ?? "https://mycel.thefocus.ai",
+    );
+    const apiKey = options?.mycelApiKey ?? process.env.MYCEL_API_KEY;
+    const endUser =
+      process.env.MYCEL_END_USER?.trim() || process.env.USER || "umwelten";
+    registerOpenAiCompatibleProviderOn(models, {
+      providerId: "mycel",
+      name: "Mycel Exchange",
+      baseUrl,
+      modelIds: Array.from(new Set([ref.modelId, "default"])),
+      apiKey,
+      headers: { "X-Mycel-End-User": endUser },
+      cacheControlFormat: "anthropic",
+    });
+    return;
+  }
+
+  const endpoint = LOCAL_AND_EXCHANGE_ENDPOINTS[ref.provider];
+  if (!endpoint) return;
+
+  const baseUrl =
+    (ref.provider === "local" || ref.provider === "local-lab") &&
+    options?.localLabUrl
+      ? normalizeOpenAiBaseUrl(options.localLabUrl)
+      : ref.provider === "ollama" && options?.ollamaHost
+        ? normalizeOpenAiBaseUrl(options.ollamaHost)
+        : endpoint.baseUrl();
+
+  registerOpenAiCompatibleProviderOn(models, {
+    providerId: ref.provider,
+    baseUrl,
+    modelIds: [ref.modelId],
+    apiKey: endpoint.apiKey?.(),
+    headers: endpoint.headers?.(),
+  });
+}
+
+export interface ResolvedDefaultRuntimeModel {
+  provider: string;
+  modelId: string;
+  source: "explicit" | "env" | "local-lab" | "ollama" | "mycel";
+  baseUrl?: string;
+}
+
+function pickPreferredOllamaModel(available: string[]): string {
+  for (const preferred of DEFAULT_OLLAMA_MODEL_PREFERENCE) {
+    if (available.includes(preferred)) return preferred;
+  }
+  const nonCloud = available.find((m) => !m.endsWith(":cloud"));
+  return nonCloud ?? available[0]!;
+}
+
+export async function resolveDefaultRuntimeModel(
+  models: MutableModels,
+  options?: {
+    explicitModel?: string | { provider: string; modelId: string };
+    probeTimeoutMs?: number;
+    localLabUrl?: string;
+    ollamaHost?: string;
+    mycelUrl?: string;
+    mycelApiKey?: string;
+  },
+): Promise<ResolvedDefaultRuntimeModel | undefined> {
+  loadEnv();
+  const timeoutMs = options?.probeTimeoutMs ?? 500;
+
+  if (options?.explicitModel) {
+    const ref =
+      typeof options.explicitModel === "string"
+        ? (() => {
+            const spec = parseModelSpecString(options.explicitModel);
+            return { provider: spec.provider, modelId: spec.name };
+          })()
+        : options.explicitModel;
+    await ensureModelProviderOn(models, ref, options);
+    return { ...ref, source: "explicit" };
+  }
+
+  const envModel = process.env.UMWELTEN_MODEL?.trim();
+  if (envModel) {
+    const spec = parseModelSpecString(envModel);
+    const ref = { provider: spec.provider, modelId: spec.name };
+    await ensureModelProviderOn(models, ref, options);
+    return { ...ref, source: "env" };
+  }
+
+  const localLabBase = normalizeOpenAiBaseUrl(
+    options?.localLabUrl ?? process.env.LOCAL_LAB_URL ?? "http://127.0.0.1:8000/v1",
+  );
+  const labModels = await probeLocalLabModels(localLabBase, timeoutMs);
+  if (labModels.length > 0) {
+    registerOpenAiCompatibleProviderOn(models, {
+      providerId: "local",
+      name: "Local Model Lab",
+      baseUrl: localLabBase,
+      modelIds: labModels,
+    });
+    const modelId = labModels.includes(DEFAULT_LOCAL_LAB_MODEL)
+      ? DEFAULT_LOCAL_LAB_MODEL
+      : labModels[0]!;
+    return {
+      provider: "local",
+      modelId,
+      source: "local-lab",
+      baseUrl: localLabBase,
+    };
+  }
+
+  const ollamaHost = (
+    options?.ollamaHost ??
+    process.env.OLLAMA_HOST ??
+    "http://127.0.0.1:11434"
+  ).replace(/\/$/, "");
+  const ollamaModels = await probeOllamaModels(ollamaHost, timeoutMs);
+  if (ollamaModels.length > 0) {
+    const ollamaBase = normalizeOpenAiBaseUrl(ollamaHost);
+    registerOpenAiCompatibleProviderOn(models, {
+      providerId: "ollama",
+      name: "Ollama (local)",
+      baseUrl: ollamaBase,
+      modelIds: ollamaModels,
+    });
+    const modelId = pickPreferredOllamaModel(ollamaModels);
+    return {
+      provider: "ollama",
+      modelId,
+      source: "ollama",
+      baseUrl: ollamaBase,
+    };
+  }
+
+  const mycelApiKey = (options?.mycelApiKey ?? process.env.MYCEL_API_KEY)?.trim();
+  if (mycelApiKey) {
+    const mycelBase = normalizeOpenAiBaseUrl(
+      options?.mycelUrl ?? process.env.MYCEL_URL ?? "https://mycel.thefocus.ai",
+    );
+    await ensureModelProviderOn(
+      models,
+      { provider: "mycel", modelId: "default" },
+      options,
+    );
+    return {
+      provider: "mycel",
+      modelId: "default",
+      source: "mycel",
+      baseUrl: mycelBase,
+    };
+  }
+
+  return undefined;
 }
 
 // ── Direct Pi Turn & Constrained-Sampling Execution ──────────────────────────
