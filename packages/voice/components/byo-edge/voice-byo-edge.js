@@ -1,9 +1,9 @@
 /**
- * Umwelten Shell custom component: `voice-byo-edge` (Lab 30)
+ * Umwelten Shell custom component: `voice-byo-edge`
  *
  * Interactive simulator + config inspector for Managed Bidirectional Voice Edges
  * (ElevenLabs Agents Custom LLM, Deepgram Voice Agent API, Vapi) calling
- * `POST /api/v1/chat/completions` with disconnect-triggered `conv.abort()`.
+ * `POST /api/v1/chat/completions` with tool-safe disconnect-triggered barge-in.
  */
 
 import { serviceKey } from "../substrate/index.js";
@@ -229,7 +229,7 @@ export default {
         if (err.name === "AbortError") {
           tag.textContent = "aborted";
           tag.className = "tag danger";
-          appendLog("Client aborted HTTP stream -> server triggers conv.abort()");
+          appendLog("Client aborted HTTP stream -> server handles tool-safe barge-in");
         } else {
           appendLog(`Error: ${err.message}`);
         }
@@ -292,7 +292,13 @@ export default {
           const msg = JSON.parse(ev.data);
           if (msg.kind === "ttft") appendLog(`Wire TTFT: ${msg.ms}ms`);
           else if (msg.kind === "tool") appendLog(`Tool ${msg.name}: ${msg.status}`);
-          else if (msg.kind === "client_abort") appendLog(`Server detected disconnect (${msg.emittedChars} chars) -> conv.abort()`);
+          else if (msg.kind === "client_abort") {
+            appendLog(
+              msg.hasRunningTool
+                ? `Server detected disconnect (${msg.emittedChars} chars) -> preserved running tool`
+                : `Server detected disconnect (${msg.emittedChars} chars) -> conv.abort()`,
+            );
+          }
         } catch {}
       };
     }

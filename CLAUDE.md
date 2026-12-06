@@ -18,18 +18,19 @@ Umwelten builds **strictly what is not built into Pi (`@earendil-works/pi-*`) an
 5. **Environment variables**: Prefix live CLI/eval commands with `dotenvx run --` when reading keys from `.env`. `loadEnv()` automatically bridges `GOOGLE_GENERATIVE_AI_API_KEY` → `GEMINI_API_KEY`.
 6. **Host-agnostic Durable Agents**: Keep `DurableAgent` and `AgentHost` generic over `pi-durable` `Storage` and `ExecutionEnv` — never couple to Cloudflare Workers / `workerd`.
 
-## Workspace DAG (8 Packages)
+## Workspace DAG (9 Packages)
 
 ```text
-@umwelten/substrate   (0 internal deps — isomorphic component/service runtime + Umwelten Shell)
-@umwelten/protocols   (0 internal deps — OAuth 2.1 mcp-serve + RemoteMcpClient on MCP SDK 2.x, McpSkillHost, @leocavalcante/pi-a2a)
+@umwelten/substrate   (0 internal deps — isomorphic component/service runtime + Umwelten Shell, 17 built-ins)
+@umwelten/protocols   (0 internal deps — OAuth 2.1 mcp-serve + RemoteMcpClient on MCP SDK 2.x, McpSkillHost, @leocavalcante/pi-a2a, createA2AToMcpBridge)
 @umwelten/sessions    (0 internal deps — Pi JSONL, Pi Durable SQLite, Claude Code, Cursor → Explorations, search, promotion)
-  └── @umwelten/pi    (Installable pi-package extension + thin @earendil-works/pi-ai turn/structured helpers + HTTP Mycel client)
+  └── @umwelten/pi    (Installable pi-package extension + thin @earendil-works/pi-ai turn/structured helpers)
         ├── @umwelten/evaluation (EvalSuite, PairwiseRanker Elo, calibrated Jev judgments, scorecards)
-        └── @umwelten/agent      (DurableAgent, AgentHost, & self-contained serveAgent() runtime + A2A 1.0 + repo guards + ui://)
+        └── @umwelten/agent      (DurableAgent, AgentHost, & self-contained serveAgent() runtime + /mcp + /api/terminal + observeLiveGeneration + OpenAI SSE + A2A 1.0 + repo guards + ui://)
               ↑ (also depends on @umwelten/protocols & @umwelten/substrate)
+              └── @umwelten/voice (Streaming voice: cascaded STT/TTS, BYO-LLM edge, dual-brain Gemini Live, tool-safe barge-in, AudioWorklet Substrate panels)
 
-@umwelten/cli + umwelten (CLI entry `sessions | agent up` & published tsup bundle)
+@umwelten/cli + umwelten (CLI entry `sessions | agent up` & published tsup bundle with `.`, `./mcp-serve`, `./substrate`, `./substrate/serve`, `./voice`)
 ```
 
 Note: Operational services were extracted to separate repositories:
@@ -41,7 +42,7 @@ Note: Operational services were extracted to separate repositories:
 
 ```bash
 pnpm run specs:check                                  # Validate docs/specs, standards, decisions, and runs
-pnpm typecheck                                        # Typecheck all 8 packages + examples/**/*.ts + apps/focus-skills
+pnpm typecheck                                        # Typecheck all 9 packages + examples/**/*.ts + apps/focus-skills
 pnpm test:run                                         # Offline contract test suite (~20s)
 pnpm lint                                             # ESLint across packages and examples
 pnpm -r build                                         # Build packages/umwelten/dist

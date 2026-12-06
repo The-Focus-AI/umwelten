@@ -1,7 +1,7 @@
 ---
 title: Substrate layout, 15-component framework & design.md theming stress test
 track: surfaces
-status: learned
+status: folded
 tests: 20 Chrome CDP checks spanning zero DOM re-parenting, WAI-ARIA tablists, 10 dynamic closeable tabs, text selection/scroll retention, reload persistence, sibling HMR, 6-viewport sweep, Gaia replica, live ADR 0034 layout swaps, 15-component catalog + mock WS terminal, cross-component selection/form loops, 5 theme presets, 3 densities, and server/client design.md round-trip
 needs: none
 run: pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts
@@ -29,7 +29,7 @@ Then open:
 - **`/branded/shell/`** — Server-injected **TheFocus.AI Dark & Amber `design.md`** (`Ink #0E1014`, `Slate #1A1E26`, `Cream #F3F1EA`, `Amber #F2B33D`, `0px` square corners, `2px` borders) applied automatically across both full workbench and `/branded/shell/solo/kpi-strip/`
 - **`/workbench/shell/`** — 3-rail IDE workbench with `nav-status`, `stress-controls`, `selectable-text`, `hmr-clock`, `chat`, `Overview`, `iframe-probe`, `live-editor`, and `traces`
 - **`/gaia-clone/shell/`** — 9-component Gaia Hub replica (`fleet-connections` left; `Chat`/`Agents`/`Nodes`/`Keys`/`Users` center; `Inspector` iframe + `Traces` right)
-- **`/custom-layout/shell/`** — Runtime ADR 0034 layout swapper (`3-Rail Workbench` ↔ `Bottom-Dock Drawer` ↔ `Focus Mode` ↔ `Bare Grid`) via manifest reconciliation with zero page reload
+- **`/custom-layout/shell/`** — Runtime ADR 0034 layout swapper (`workbench-layout` ↔ `bottom-dock-layout` ↔ `focus-layout` ↔ Bare Grid) via manifest reconciliation with zero page reload
 - **`/tab-overflow/shell/`** — 14-tab overflow bar with horizontal scrolling, WAI-ARIA `ArrowLeft`/`ArrowRight`/`Home`/`End` navigation, and sibling HMR reload
 - **`/bare/shell/`** — ADR 0034 base CSS auto-fill grid when no layout component is active
 
@@ -39,4 +39,4 @@ Then open:
 pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts --smoke
 ```
 
-Checks `node --check` on all 15 built-ins + 10 Lab 32 components, fetches all 13 HTTP routes (`200 OK`), and drives headless Chrome over CDP through all 20 stress checks with strict zero console/page error enforcement.
+Checks `node --check` on all 17 built-ins + 8 Lab 32 components, fetches all 13 HTTP routes (`200 OK`), and drives headless Chrome over CDP through all 20 stress checks with strict zero console/page error enforcement.

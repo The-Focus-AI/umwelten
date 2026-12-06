@@ -1,19 +1,16 @@
 /**
  * Lab 13: a plain tool's result splits two ways, a short summary for the
- * model and a `ui://` view for the user, behind the existing chat client.
+ * model and a `ui://` view for the user, served via `@umwelten/agent`'s
+ * `serveAgent()` and built-in `/shell/`.
  *
- *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts                 # agent :7704 + chat UI :7740, offline demo model
+ *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts                 # shell + agent on :7740, offline demo model
  *   pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke         # offline, PASS/FAIL per check, exits 0/1
  *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/13-ui-views-from-tools/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
- *
- * The chat client is `examples/_chat/chat-ui.ts`, unchanged: it serves
- * a page and forwards `/api/*` to whichever agent it is pointed at.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { startChatUi } from "../_chat/chat-ui.js";
 import { startAgent, type RunningAgent, type TranscriptMessage } from "./agent.js";
 
 interface Check {
@@ -26,7 +23,11 @@ const tokens = (s: string): number => Math.ceil(s.length / 4);
 
 async function ask(agent: RunningAgent, text: string, timeoutMs: number): Promise<TranscriptMessage[]> {
   const before = (await agent.transcript()).length;
-  const res = await fetch(`${agent.url}/api/chat`, { method: "POST", body: JSON.stringify({ text }) });
+  const res = await fetch(`${agent.url}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
   if (res.status !== 202) throw new Error(`POST /api/chat → ${res.status}: ${await res.text()}`);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -113,7 +114,6 @@ async function main(): Promise<void> {
       smoke: { type: "boolean", default: false },
       model: { type: "string" },
       port: { type: "string", default: "7740" },
-      "agent-port": { type: "string", default: "7704" },
     },
   });
   if (values.smoke) {
@@ -125,11 +125,9 @@ async function main(): Promise<void> {
     process.exitCode = failed ? 1 : 0;
     return;
   }
-  const agent = await startAgent({ port: Number(values["agent-port"]), model: values.model });
-  const chat = await startChatUi({ port: Number(values.port), agentUrl: agent.url });
-  console.log(`Ontology agent (${agent.modelLabel}) ${agent.url}\nChat UI ${chat.url}  — try "Which invoices count as Overdue A/R?", "Who owes us the most?", "Why isn't INV-1051 overdue?"`);
+  const agent = await startAgent({ port: Number(values.port), model: values.model });
+  console.log(`Ontology agent (${agent.modelLabel}) ${agent.url}/shell/  — try "Which invoices count as Overdue A/R?", "Who owes us the most?", "Why isn't INV-1051 overdue?"`);
   const stop = async (): Promise<void> => {
-    await chat.close();
     await agent.close();
     process.exit(0);
   };

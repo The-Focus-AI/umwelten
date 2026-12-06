@@ -4,11 +4,12 @@
  *
  * A DurableAgent with one tool that returns a summary plus a ui:// view
  * (`withUIResources`), driven by an offline faux model, is served over A2A
- * with `createA2ASurface({ uiResources: true, bearerToken })`. A thin bridge
- * holds that token and serves one MCP tool, `ask_<agent>(message)`, on an
- * official-SDK MCP server. A call sends the message over A2A (pi-a2a client),
- * waits for the task, fetches each text/html URL artifact with the token, and
- * returns the answer text plus one ui:// embedded resource per view.
+ * with `createA2ASurface({ uiResources: true, bearerToken })`.
+ * `createA2AToMcpBridge` from `@umwelten/protocols` holds that token and serves
+ * one MCP tool, `ask_<agent>(message)`, on an official-SDK MCP server. A call
+ * sends the message over A2A (pi-a2a client), waits for the task, fetches each
+ * same-origin text/html URL artifact with the token, and returns the answer
+ * text plus one ui:// embedded resource per view.
  *
  *   pnpm exec tsx examples/17-a2a-to-mcp-bridge/run.ts           # serve the bridge until Ctrl-C
  *   pnpm exec tsx examples/17-a2a-to-mcp-bridge/run.ts --smoke   # checks, then exit
@@ -22,10 +23,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { connectAgent, isTask, newMessageId, sendText, terminal, textOf, waitForTask, type Task } from "@leocavalcante/pi-a2a/client";
 import { buildAgentUIResource, DurableAgent, withUIResources } from "@umwelten/agent";
-import { RemoteMcpClient } from "@umwelten/protocols/mcp/client/remote.js";
-import { createTestMcpServer, type TestMcpServer } from "@umwelten/protocols/mcp/testing.js";
+import { createA2AToMcpBridge, RemoteMcpClient } from "@umwelten/protocols";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
 
@@ -93,67 +92,6 @@ async function startAgent(workDir: string): Promise<Running> {
   };
 }
 
-// ── The bridge: A2A behind, one MCP tool in front; the token never leaves it ──
-
-/** Each text/html URL artifact as its original ui:// URI plus the HTML fetched with the token. */
-async function fetchViews(task: Task, agentOrigin: string, token: string): Promise<Array<{ uri: string; html: string }>> {
-  const views: Array<{ uri: string; html: string }> = [];
-  for (const artifact of task.artifacts) {
-    for (const part of artifact.parts) {
-      if (part.content?.$case !== "url" || !part.mediaType.startsWith("text/html")) continue;
-      const url = new URL(part.content.value);
-      // Only ever send the token back to the agent that issued the artifact.
-      if (url.origin !== agentOrigin) continue;
-      const uri = typeof part.metadata?.uri === "string" ? part.metadata.uri : artifact.name;
-      if (!uri.startsWith("ui://")) continue;
-      const res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, redirect: "error" });
-      if (!res.ok) throw new Error(`view artifact ${artifact.artifactId} → HTTP ${res.status}`);
-      views.push({ uri, html: await res.text() });
-    }
-  }
-  return views;
-}
-
-async function startBridge(agentUrl: string, token: string): Promise<Running & { toolName: string }> {
-  const agent = await connectAgent(agentUrl, {
-    allowHttpLoopback: true,
-    headers: () => ({ authorization: `Bearer ${token}` }),
-  });
-  const card = await agent.getAgentCard();
-  const toolName = `ask_${card.name.replace(/[^a-zA-Z0-9]+/g, "_")}`;
-  const agentOrigin = new URL(agentUrl).origin;
-
-  const mcp: TestMcpServer = createTestMcpServer({
-    name: `${card.name}-bridge`,
-    register: (server) => {
-      server.registerTool(
-        toolName,
-        {
-          description: `Ask the ${card.name} agent. ${card.description}`,
-          inputSchema: z.object({ message: z.string().describe("What to ask the agent") }),
-        },
-        async ({ message }) => {
-          const sent = await sendText(agent, message, { messageId: newMessageId() });
-          const task = isTask(sent) ? (terminal(sent) ? sent : await waitForTask(agent, sent.id)) : undefined;
-          if (!task) return { content: [{ type: "text" as const, text: textOf(sent) }] };
-          const views = await fetchViews(task, agentOrigin, token);
-          return {
-            content: [
-              { type: "text" as const, text: textOf(task) },
-              ...views.map((v) => ({
-                type: "resource" as const,
-                resource: { uri: v.uri, mimeType: "text/html", text: v.html },
-              })),
-            ],
-          };
-        },
-      );
-    },
-  });
-  const url = await mcp.listen();
-  return { url, toolName, close: () => mcp.close() };
-}
-
 // ── Smoke ──
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -209,11 +147,16 @@ const smokeMode = process.argv.includes("--smoke");
 try {
   const agent = await startAgent(join(root, "agent"));
   running.push(agent);
-  const bridge = await startBridge(agent.url, TOKEN);
-  running.push(bridge);
-  console.log(`agent A2A:  ${agent.url}/a2a (bearer token held by the bridge)\nbridge MCP: ${bridge.url} (tool ${bridge.toolName})`);
+  const bridge = await createA2AToMcpBridge({
+    agentUrl: agent.url,
+    bearerToken: TOKEN,
+    allowHttpLoopback: true,
+  });
+  const bridgeUrl = await bridge.listen();
+  running.push({ url: bridgeUrl, close: () => bridge.close() });
+  console.log(`agent A2A:  ${agent.url}/a2a (bearer token held by the bridge)\nbridge MCP: ${bridgeUrl} (tool ${bridge.toolName})`);
   if (smokeMode) {
-    await smoke(bridge.url, bridge.toolName);
+    await smoke(bridgeUrl, bridge.toolName);
   } else {
     console.log("Connect an MCP client to the bridge URL. Ctrl-C to stop.");
     await new Promise<void>((r) => process.once("SIGINT", () => r()));

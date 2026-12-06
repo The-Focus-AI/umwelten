@@ -1,7 +1,7 @@
 ---
 title: A beat lens in the chat sidebar
 track: surfaces
-status: learned
+status: folded
 tests: The chat example's Beats tab asks lens questions about a finished beat on one tool-less fork per beat, while the main chat keeps running; the lens never reaches a tool or changes the main transcript, and a running beat is refused.
 needs: [tool-calling]
 run: pnpm exec tsx examples/28-beat-lens-in-chat/run.ts
@@ -17,28 +17,25 @@ Lab 27 showed you can ask questions *about* a session on a fork made at a beat's
 ![A beat lens in the chat sidebar](./preview.png)
 
 - a list of the conversation's beats (one user message and everything the agent does until it waits again), each with how many questions it has had;
-- four lens chips for the selected beat: **Intent**, **Is it over?**, **Decisions**, **Still open**. A chip is disabled once asked;
+- three beat lens chips for the selected beat (`BEAT_LENSES`): **Is it over?**, **Is it good?**, **Still open**. A chip is disabled once asked;
 - the questions and answers so far, with "answering…" while the fork works, and a box for your own question;
 - a footer like `fork #54 at answer #45 · tools: none`.
 
 The first question on a beat creates its fork; follow-ups go to the same fork, so they build on earlier answers. A running beat can't be asked about until the agent waits again, but earlier beats can, and their answers arrive while the main turn runs. Clicking a beat highlights it in the chat.
 
 ```zsh
-pnpm exec tsx examples/28-beat-lens-in-chat/run.ts            # agent :7782 + chat UI :7780, offline faux model, temp git workspace
+pnpm exec tsx examples/28-beat-lens-in-chat/run.ts            # serveAgent() + /shell/ on :7780, offline faux model, temp git workspace
 pnpm exec tsx examples/28-beat-lens-in-chat/run.ts --smoke    # PASS/FAIL lines, exit 1 on any failure
 MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/28-beat-lens-in-chat/run.ts \
   --model mycel:deepseek/deepseek-v4.1-flash
 ```
 
-The default mode makes a temp `git init` workspace and starts the `_chat` agent with `--workspace` (a coding agent with `read`, `write`, `edit`, `bash`) and `--data` (SQLite), plus the chat page. `--delay <ms>` slows the faux model's answer after each tool call so you can watch a beat run; `--keep` keeps the temp root. Open the page, send "Add a slugify(text) function … Write src/slug.ts.", then open **Beats**.
-
-The same tab appears on any `_chat` agent: `pnpm tsx examples/_chat/agent.ts --workspace ./some-repo --data ./.chat-data`.
+The default mode makes a temp `git init` workspace and starts `serveAgent()` from `@umwelten/agent` (with `env: "local"`, SQLite data dir, and the built-in `/shell/` workbench). `--delay <ms>` slows the faux model's answer after each tool call so you can watch a beat run; `--keep` keeps the temp root. Open `/shell/`, send "Add a slugify(text) function … Write src/slug.ts.", then open **Beats**.
 
 ## How it fits together
 
-- [`_chat/beats.ts`](../_chat/beats.ts) lists beats from the conversation's entries and asks questions. `ask` checks the beat is finished, claims the beat's lens before any `await` (so two quick clicks make one fork), forks with `agent.fork(answerEntryId, { from, tools: [], instructions })`, and runs `agent.ask` on the fork in the background.
-- [`_chat/agent.ts`](../_chat/agent.ts) adds `state.beats` (and `state.beatsError` if listing fails), `state.ui.beats.lenses`, and `POST /api/beats/ask` → `202 { forkId }`. It records the main turn in flight (`beatsBefore`, `prompt`), so the right beat shows as running even before its user entry is committed.
-- [`_chat/ui/index.html`](../_chat/ui/index.html) shows the tab only when `state.beats` exists and wraps each beat's messages in the stream in a group it can highlight.
+- [`packages/agent/src/runtime/beats.ts`](../../packages/agent/src/runtime/beats.ts) lists beats from the conversation's entries (`BEAT_LENSES`: `over`, `quality`, `open`) and asks questions. `ask` checks the beat is finished, claims the beat's lens before any `await` (so two quick clicks make one fork), forks with `agent.fork(answerEntryId, { from, tools: [], instructions })`, and runs `agent.ask` on the fork in the background.
+- [`packages/agent/src/runtime/server.ts`](../../packages/agent/src/runtime/server.ts) (`serveAgent()`) serves `GET /api/beats`, `POST /api/beats/ask` → `202 { forkId }`, and the built-in `beats` shell component. It records the main turn in flight (`beatsBefore`, `prompt`), so the right beat shows as running even before its user entry is committed.
 
 ## Checks
 
@@ -58,7 +55,7 @@ All requests go through the chat page's `/api/*` proxy, as the browser sends the
 
 ## Break it
 
-In [`_chat/beats.ts`](../_chat/beats.ts), drop `tools: []` from the `agent.fork(at, …)` call. The fork keeps the parent's coding tools, the adversarial model writes `lens-leak.txt`, and four checks fail (`lens-answer-arrives`, `lens-never-reaches-a-tool`, `earlier-beat-askable-while-running`, `main-continues-unchanged`); the smoke exits 1.
+In [`packages/agent/src/runtime/beats.ts`](../../packages/agent/src/runtime/beats.ts), drop `tools: []` from the `agent.fork(at, …)` call. The fork keeps the parent's coding tools, the adversarial model writes `lens-leak.txt`, and four checks fail (`lens-answer-arrives`, `lens-never-reaches-a-tool`, `earlier-beat-askable-while-running`, `main-continues-unchanged`); the smoke exits 1.
 
 ## Files
 

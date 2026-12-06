@@ -5,25 +5,6 @@ import type { AgentConfig } from "../types.js";
 
 const AGENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-const AgentIdentityScopeSchema = z.object({
-  env: z.array(z.string()).optional(),
-});
-
-const AgentEntrySchema = z.object({
-  id: z.string(),
-  name: z.string().optional(),
-  kind: z.string().optional(),
-  mode: z.enum(["read", "write"]).optional(),
-  gitRemote: z.string().optional(),
-  gitBranch: z.string().optional(),
-  secrets: z.array(z.string()).optional(),
-  identity: z
-    .object({
-      scopes: z.array(AgentIdentityScopeSchema).optional(),
-    })
-    .optional(),
-});
-
 export const McpEndpointConfigSchema = z.union([
   z.string().min(1),
   z.object({
@@ -73,18 +54,15 @@ export const AgentManifestSchema = z
     instructions: z.string().optional(),
     skills: z.union([z.string(), z.array(z.string())]).optional(),
     readOnly: z.array(z.string()).optional(),
-    keys: z.array(z.string()).optional(),
     mcp: z.array(McpEndpointConfigSchema).optional(),
     shell: AgentShellConfigSchema.optional(),
     app: AgentAppConfigSchema.optional(),
-    autostart: z.boolean().optional(),
     // AgentConfig compatibility fields
     defaultProvider: z.string().optional(),
     defaultModel: z.string().optional(),
     projectDir: z.string().optional(),
     gitUrl: z.string().optional(),
     gitBranch: z.string().optional(),
-    agents: z.array(AgentEntrySchema).optional(),
     skillsFromGit: z.array(z.string()).optional(),
   })
   .passthrough();

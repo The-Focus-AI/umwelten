@@ -790,7 +790,7 @@ export default {
       if (!nodes.length) {
         const empty = document.createElement("div");
         empty.className = "note";
-        empty.textContent = "Send a message to start this Habitat.";
+        empty.textContent = "Send a message to start a conversation.";
         nodes.push(empty);
       }
 

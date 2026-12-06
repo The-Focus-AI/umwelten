@@ -1,20 +1,3 @@
-export interface AgentIdentityScope {
-  env?: string[];
-}
-
-export interface AgentEntry {
-  id: string;
-  name?: string;
-  kind?: "repo" | "mcp-agent" | "remote-habitat" | "service" | string;
-  mode?: "read" | "write";
-  gitRemote?: string;
-  gitBranch?: string;
-  secrets?: string[];
-  identity?: {
-    scopes?: AgentIdentityScope[];
-  };
-}
-
 export interface AgentConfig {
   name?: string;
   defaultProvider?: string;
@@ -22,6 +5,5 @@ export interface AgentConfig {
   projectDir?: string;
   gitUrl?: string;
   gitBranch?: string;
-  agents?: AgentEntry[];
   skillsFromGit?: string[];
 }

@@ -1,13 +1,15 @@
 # Umwelten (`LLM.txt`)
 
-Umwelten provides multi-model evaluation (`EvalSuite`, `PairwiseRanker`, `Jev`), cross-harness session sensemaking (`@umwelten/sessions`, `@umwelten/pi`), host-agnostic `DurableHabitat` / `HabitatHost` orchestration (`@umwelten/habitat`), OAuth 2.1 `mcp-serve` (`@umwelten/protocols`), and the `Mycel` token Exchange (`@umwelten/mycel`, `@umwelten/supplier`) on top of `@earendil-works/pi-ai` and `@earendil-works/pi-durable`.
+Umwelten provides multi-model evaluation (`EvalSuite`, `PairwiseRanker`, `Jev`), cross-harness session sensemaking (`@umwelten/sessions`, `@umwelten/pi`), host-agnostic `DurableAgent` / `AgentHost` / `serveAgent` orchestration (`@umwelten/agent`), composable UI panels (`@umwelten/substrate`), OAuth 2.1 `mcp-serve` + MCP Skills + A2A 1.0 / A2A-to-MCP bridging (`@umwelten/protocols`), and streaming conversational voice (`@umwelten/voice`) on top of `@earendil-works/pi-ai` and `@earendil-works/pi-durable`.
 
 ## Entry Points
 
+- Published bundle (`umwelten`): `.`, `./mcp-serve`, `./substrate`, `./substrate/serve`, `./voice`
 - Pi CLI extension: `pi install ./packages/pi` (`umwelten_session_search`, `umwelten_promote_knowledge`, `/umwelten-explorations`)
 - Evaluations: `import { EvalSuite, PairwiseRanker } from "@umwelten/evaluation"`
-- Durable Habitats: `import { DurableHabitat, HabitatHost } from "@umwelten/habitat"`
+- Durable Agents & Runtime: `import { DurableAgent, AgentHost, serveAgent, observeLiveGeneration, createOpenAiCompletionsHandler } from "@umwelten/agent"`
+- Conversational Voice: `import { createCascadedVoiceBridge, createByoLlmVoiceBridge, createDualBrainLiveBridge, handleVoiceBargeIn, SpeakabilityChunker } from "umwelten/voice"`
 - Session Sensemaking: `import { projectSessions, searchSessions, PromotionRouter } from "@umwelten/sessions"`
-- OAuth MCP Server / Client (MCP SDK 2.x, protocol 2026-07-28): `import { createMcpServer, RemoteMcpClient } from "@umwelten/protocols"`
-- MCP Skills: `import { loadSkills, McpSkillHost } from "@umwelten/protocols"`; in a Harness `import { createMcpSkillsExtension } from "@umwelten/habitat"`
+- OAuth MCP Server / Client & A2A→MCP Bridge (MCP SDK 2.x, protocol 2026-07-28): `import { createMcpServer, RemoteMcpClient, createA2AToMcpBridge } from "@umwelten/protocols"`
+- MCP Skills: `import { loadSkills, McpSkillHost } from "@umwelten/protocols"`; in a Harness `import { createMcpSkillsExtension } from "@umwelten/agent"`
 - Specifications & Verdicts: `docs/INDEX.md` (`pnpm run specs:check`)

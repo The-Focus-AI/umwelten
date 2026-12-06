@@ -18,12 +18,12 @@ const DEFAULT_SANDBOX_ENV_KEYS = [
   "https_proxy",
   "NO_PROXY",
   "no_proxy",
+  "NODE_USE_ENV_PROXY",
   "NODE_EXTRA_CA_CERTS",
   "SSL_CERT_FILE",
   "REQUESTS_CA_BUNDLE",
   "CURL_CA_BUNDLE",
   "DATABASE_PATH",
-  "MYCEL_URL",
 ] as const;
 
 export interface SandboxOptions {

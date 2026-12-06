@@ -16,18 +16,18 @@ A pi-durable `DurableAgent` that answers Acme finance questions from the Acme Fi
 ![A plain tool returns a ui:// view](./preview.png)
 
 ```zsh
-pnpm exec tsx examples/13-ui-views-from-tools/run.ts            # agent :7704 + chat UI :7740, offline demo model
+pnpm exec tsx examples/13-ui-views-from-tools/run.ts            # serveAgent() + /shell/ on :7740, offline demo model
 pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke    # offline, 7 checks, exit 0/1
 MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/13-ui-views-from-tools/run.ts --model mycel:z-ai/glm-5.3-flash [--smoke]
-pnpm exec tsx examples/13-ui-views-from-tools/agent.ts --port 7704 [--work-dir dir]   # the agent alone
+pnpm exec tsx examples/13-ui-views-from-tools/agent.ts --port 7704 [--work-dir dir]   # standalone serveAgent()
 ```
 
 Try "Which invoices count as Overdue A/R?", "Who owes us the most?" and "Why isn't INV-1051 overdue?".
 
 - `ontology.ts`: classes with display hints, example QuickBooks data, the Overdue A/R rule, the three queries, and `chooseView`.
 - `views.ts`: one self-contained HTML page per result, with table, by-customer, graph and facts views and a "Show excluded" toggle.
-- `agent.ts`: the `DurableAgent`, the `query_ontology` tool (a plain `tool()` returning `withUIResources`), an offline demo model, the host API, and A2A with views as artifacts.
-- `run.ts`: starts the agent behind the existing chat client `examples/_chat/chat-ui.ts`, or runs the smoke test.
+- `agent.ts`: wraps `serveAgent()` from `@umwelten/agent` with the `query_ontology` tool (a plain `tool()` returning `withUIResources`), an offline demo model, the built-in shell (`workbench-layout`, `chat`, `beats`), and A2A with views as artifacts.
+- `run.ts`: starts `serveAgent()` in interactive mode at `/shell/`, or runs the smoke test.
 
 ## What the smoke checks
 

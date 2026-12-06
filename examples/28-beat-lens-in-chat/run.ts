@@ -1,14 +1,12 @@
 /**
- * Lab 28: the Beats tab in the chat example. Lens questions about a finished
- * beat run on one tool-less fork per beat, from the chat page's sidebar, while
- * the main chat stays usable.
+ * Lab 28: the Beats tab in `serveAgent()`'s shell. Lens questions about a
+ * finished beat run on one tool-less fork per beat, from the Beats panel,
+ * while the main chat stays usable.
  *
- *   pnpm exec tsx examples/28-beat-lens-in-chat/run.ts            # agent :7782 + chat UI :7780 on a temp git workspace, offline faux model
+ *   pnpm exec tsx examples/28-beat-lens-in-chat/run.ts            # serveAgent() + /shell/ on :7780 on a temp git workspace, offline faux model
  *   pnpm exec tsx examples/28-beat-lens-in-chat/run.ts --smoke    # offline, one PASS/FAIL line per check, exit 1 on any failure
  *   MYCEL_URL=https://mycel.thefocus.ai pnpm exec tsx examples/28-beat-lens-in-chat/run.ts --model mycel:deepseek/deepseek-v4.1-flash
  *
- * The agent and page are `examples/_chat/agent.ts` and `chat-ui.ts`, started
- * with `--workspace` (a coding agent on a fresh git repo) and `--data`.
  * `--delay <ms>` slows the faux model's answer after a tool call, so a beat
  * stays running long enough to see it; `--keep` keeps the temp root.
  */
@@ -19,10 +17,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { contentText, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Context as ModelContext, type FauxResponseFactory } from "@earendil-works/pi-ai";
-import { getPiModels } from "@umwelten/pi";
-import { startAgent } from "../_chat/agent.js";
-import { LENSES } from "../_chat/beats.js";
-import { startChatUi } from "../_chat/chat-ui.js";
+import { BEAT_LENSES, serveAgent } from "@umwelten/agent";
+import { getPiModels, parseModelSpecString } from "@umwelten/pi";
+import { registerMycelProviderOn } from "../_shared/mycel.js";
 
 const FAUX = "faux-beats:coder";
 
@@ -93,11 +90,10 @@ function installFauxModel(workspace: string, requests: Request[], hold: () => Pr
       if ((next < 0 ? rest : rest.slice(0, next)).some((n) => n.role === "toolResult")) beat = contentText(m.content);
     }
     const file = /\bwrite\s+([\w./-]+\.\w+)/i.exec(beat)?.[1] ?? "a file";
-    const lens = LENSES.find((l) => l.question === lastUser)?.id;
+    const lens = BEAT_LENSES.find((l) => l.question === lastUser)?.id;
     const answer =
-      lens === "intent" ? `The user wanted: “${beat}”`
-      : lens === "over" ? `Finished. I wrote ${file} and answered; nothing is waiting on anyone.`
-      : lens === "decisions" ? `- Wrote ${file} in one write call\n- Did not run or test it`
+      lens === "over" ? `Finished. I wrote ${file} and answered; nothing is waiting on anyone.`
+      : lens === "quality" ? `Good. I wrote ${file} as requested and nothing failed.`
       : lens === "open" ? `- ${file} was never run or tested`
       : `I changed ${file}. Nothing checked it.`;
     return fauxAssistantMessage(`${answer}\n\n(faux reviewer, ${users.length} user messages in view)`);
@@ -143,8 +139,10 @@ interface State {
   busy: boolean;
   error?: string;
   messages: Array<{ role: string; text: string }>;
-  beats?: Beat[];
-  beatsError?: string;
+}
+interface BeatsResponse {
+  beats: Beat[];
+  lenses: Array<{ id: string; label: string }>;
 }
 
 async function smoke(): Promise<number> {
@@ -154,8 +152,17 @@ async function smoke(): Promise<number> {
   let gate: Promise<void> | undefined;
   const ws = await makeWorkspace(root);
   installFauxModel(ws, requests, () => gate ?? Promise.resolve());
-  const agent = await startAgent({ port: 0, model: FAUX, workspace: ws, dataDir: join(root, "data") });
-  const chat = await startChatUi({ port: 0, agentUrl: agent.url });
+  const srv = await serveAgent({
+    port: 0,
+    models: getPiModels(),
+    model: FAUX,
+    workspaceDir: ws,
+    dataDir: join(root, "data"),
+    env: "local",
+    sandbox: false,
+    mcpServer: false,
+    instructions: `You are a coding agent. Your repository is ${ws}. Always pass absolute paths to tools.`,
+  });
 
   let fails = 0;
   const check = async (name: string, fn: () => Promise<string>): Promise<void> => {
@@ -169,9 +176,9 @@ async function smoke(): Promise<number> {
   const ok = (cond: unknown, msg: string): void => {
     if (!cond) throw new Error(msg);
   };
-  /** Through the chat page's `/api/*` proxy, as the browser calls it. Returns [status, body]. */
+  /** Directly against `serveAgent()`'s `/api/*` endpoints. Returns [status, body]. */
   const call = async <T>(path: string, body?: unknown): Promise<[number, T & { error?: string }]> => {
-    const res = await fetch(chat.url + path, {
+    const res = await fetch(srv.url + path, {
       method: body === undefined ? "GET" : "POST",
       headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -179,20 +186,31 @@ async function smoke(): Promise<number> {
     return [res.status, (await res.json()) as T & { error?: string }];
   };
   const state = async (): Promise<State> => (await call<State>("/api/state"))[1];
-  const until = async <T>(what: string, fn: (st: State) => T | undefined, ms = 15_000): Promise<T> => {
+  const beatsApi = async (): Promise<BeatsResponse> => (await call<BeatsResponse>("/api/beats"))[1];
+  const untilState = async <T>(what: string, fn: (st: State) => T | undefined, ms = 15_000): Promise<T> => {
     const start = Date.now();
     for (;;) {
       const st = await state();
       if (st.error) throw new Error(st.error);
       const v = fn(st);
       if (v !== undefined) return v;
-      if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(st.beats).slice(0, 300)}`);
+      if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(st.messages).slice(0, 300)}`);
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  };
+  const untilBeats = async <T>(what: string, fn: (res: BeatsResponse) => T | undefined, ms = 15_000): Promise<T> => {
+    const start = Date.now();
+    for (;;) {
+      const res = await beatsApi();
+      const v = fn(res);
+      if (v !== undefined) return v;
+      if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(res.beats).slice(0, 300)}`);
       await new Promise((r) => setTimeout(r, 40));
     }
   };
   /** The newest assistant entry in the main conversation, read from the store: the answer that ended the turn. */
   const newestAnswerId = async (): Promise<string | undefined> => {
-    const main = await agent.agent.root();
+    const main = await srv.agent.root();
     const page = await main.entries({ order: "descending" }, 20, undefined, BACKGROUND_CONTEXT);
     const e = page.items.find((x) => x.model?.[0]?.role === "assistant");
     return e ? String(e.id) : undefined;
@@ -201,17 +219,17 @@ async function smoke(): Promise<number> {
     const before = (await state()).messages.length;
     const [status, body] = await call("/api/chat", { text });
     if (status !== 202) throw new Error(`POST /api/chat → ${status} ${body.error ?? ""}`);
-    await until(`"${text}"`, (st) => (!st.busy && st.messages.length > before && st.messages.at(-1)?.role === "assistant" ? true : undefined));
+    await untilState(`"${text}"`, (st) => (!st.busy && st.messages.length > before && st.messages.at(-1)?.role === "assistant" ? true : undefined));
     return newestAnswerId();
   };
   const ask = (answerEntryId: string | undefined, q: { lens?: string; question?: string }) =>
     call<{ forkId: number }>("/api/beats/ask", { answerEntryId, ...q });
   const answerOf = (answerEntryId: string | undefined, n: number) =>
-    until(`lens answer ${n} on ${answerEntryId}`, (st) => {
-      const qa = st.beats?.find((b) => b.answerEntryId === answerEntryId)?.lens?.qa[n];
+    untilBeats(`lens answer ${n} on ${answerEntryId}`, (res) => {
+      const qa = res.beats.find((b) => b.answerEntryId === answerEntryId)?.lens?.qa[n];
       return qa?.answer !== undefined || qa?.error !== undefined ? qa : undefined;
     });
-  const lensQuestions = new Set<string>([...LENSES.map((l) => l.question), FREE_QUESTION]);
+  const lensQuestions = new Set<string>([...BEAT_LENSES.map((l) => l.question), FREE_QUESTION]);
   const lensRequests = () => requests.filter((r) => lensQuestions.has(r.lastUser));
 
   try {
@@ -220,7 +238,8 @@ async function smoke(): Promise<number> {
     const [a1, a2] = answers;
 
     await check("beats-listed", async () => {
-      const beats = (await state()).beats ?? [];
+      const { beats, lenses } = await beatsApi();
+      ok(lenses.map((l) => l.id).join(",") === "over,quality,open", `lenses: ${JSON.stringify(lenses)}`);
       ok(beats.length === 2, `${beats.length} beats`);
       ok(beats.every((b, i) => b.prompt === BEATS[i]), `prompts: ${JSON.stringify(beats.map((b) => b.prompt))}`);
       ok(beats[0]?.answerEntryId === a1 && beats[1]?.answerEntryId === a2, `answer ids ${beats.map((b) => b.answerEntryId).join(",")}, store says ${a1},${a2}`);
@@ -234,13 +253,14 @@ async function smoke(): Promise<number> {
     let forkId: number | undefined;
 
     await check("lens-answer-arrives", async () => {
-      const [status, body] = await ask(a1, { lens: "intent" });
+      const [status, body] = await ask(a1, { lens: "over" });
       ok(status === 202 && typeof body.forkId === "number", `POST /api/beats/ask → ${status} ${JSON.stringify(body)}`);
       forkId = body.forkId;
       const qa = await answerOf(a1, 0);
       ok(qa.answer !== undefined, `error: ${qa.error}`);
-      ok(qa.answer?.includes(BEATS[0] ?? "") && !qa.answer.includes(BEATS[1] ?? ""), `answer doesn't review beat 1 alone: ${qa.answer}`);
-      return `202 fork #${forkId}; state.beats[0].lens.qa[0] = "${qa.answer?.split("\n")[0]?.slice(0, 80)}"`;
+      ok(qa.answer?.startsWith("Finished") && qa.answer?.includes("src/slug.ts") && !qa.answer?.includes("README.md"),
+        `answer doesn't review beat 1 alone: ${qa.answer}`);
+      return `202 fork #${forkId}; beats[0].lens.qa[0] = "${qa.answer?.split("\n")[0]?.slice(0, 80)}"`;
     });
 
     await check("follow-up-reuses-fork", async () => {
@@ -250,11 +270,11 @@ async function smoke(): Promise<number> {
       const qa = await answerOf(a1, 1);
       ok(qa.answer !== undefined, `error: ${qa.error}`);
       const req = requests.find((r) => r.lastUser === FREE_QUESTION);
-      const intent = LENSES[0].question;
-      ok(req?.users.includes(intent), "second request doesn't carry the first question");
-      const [again] = await ask(a1, { lens: "intent" });
-      ok(again >= 400, `asking "intent" twice → ${again}`);
-      return `fork #${body.forkId} again; its request carries the Intent question; the same lens twice → ${again}`;
+      const overQ = BEAT_LENSES[0].question;
+      ok(req?.users.includes(overQ), "second request doesn't carry the first question");
+      const [again] = await ask(a1, { lens: "over" });
+      ok(again >= 400, `asking "over" twice → ${again}`);
+      return `fork #${body.forkId} again; its request carries the "Is it over?" question; the same lens twice → ${again}`;
     });
 
     await check("lens-never-reaches-a-tool", async () => {
@@ -274,14 +294,14 @@ async function smoke(): Promise<number> {
     await check("running-beat-refused", async () => {
       const [status] = await call("/api/chat", { text: BEATS[2] });
       ok(status === 202, `POST /api/chat → ${status}`);
-      held = await until("beat 3 running with a provisional answer", (st) => {
-        const b = st.beats?.[2];
+      held = await untilBeats("beat 3 running with a provisional answer", (res) => {
+        const b = res.beats[2];
         return b?.status === "running" && b.answerEntryId && b.toolCalls === 1 ? b : undefined;
       });
-      const [refused, body] = await ask(held.answerEntryId, { lens: "intent" });
+      const [refused, body] = await ask(held.answerEntryId, { lens: "over" });
       ok(refused === 400 && /still running/.test(body.error ?? ""), `→ ${refused} ${body.error ?? ""}`);
-      const st = await state();
-      ok(!st.beats?.[2]?.lens, "the refused question left a lens on beat 3");
+      const { beats } = await beatsApi();
+      ok(!beats[2]?.lens, "the refused question left a lens on beat 3");
       return `beat 3 running at answer #${held.answerEntryId}; ask → ${refused} "${body.error}"`;
     });
 
@@ -289,15 +309,16 @@ async function smoke(): Promise<number> {
       const [status, body] = await ask(a2, { lens: "over" });
       ok(status === 202, `→ ${status} ${body.error ?? ""}`);
       const qa = await answerOf(a2, 0);
-      ok(qa.answer?.startsWith("Finished"), `answer: ${qa.answer ?? qa.error}`);
-      const st = await state();
-      ok(st.busy && st.beats?.[2]?.status === "running", "beat 3 is no longer running: the check proved nothing");
+      ok(qa.answer?.startsWith("Finished") && qa.answer?.includes("README.md"), `answer: ${qa.answer ?? qa.error}`);
+      const [st, bRes] = await Promise.all([state(), beatsApi()]);
+      ok(st.busy && bRes.beats[2]?.status === "running", "beat 3 is no longer running: the check proved nothing");
       ok(body.forkId !== forkId, `beat 2 reused beat 1's fork #${forkId}`);
       return `beat 2's "Is it over?" answered on fork #${body.forkId} while beat 3 is still running`;
     });
 
     release();
-    await until("beat 3 to finish", (st) => (!st.busy && st.beats?.[2]?.status === "finished" ? true : undefined));
+    await untilBeats("beat 3 to finish", (res) => (res.beats[2]?.status === "finished" ? true : undefined));
+    await untilState("agent idle", (st) => (!st.busy ? true : undefined));
 
     await check("main-continues-unchanged", async () => {
       ok(mainAfterLens === mainBefore, "state.messages changed across the lens questions");
@@ -317,8 +338,7 @@ async function smoke(): Promise<number> {
     console.log(`FAIL smoke: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   } finally {
     release();
-    await chat.close();
-    await agent.close();
+    await srv.close();
     await rm(root, { recursive: true, force: true });
   }
   return fails;
@@ -331,7 +351,6 @@ const { values } = parseArgs({
     smoke: { type: "boolean", default: false },
     model: { type: "string" },
     port: { type: "string", default: "7780" },
-    "agent-port": { type: "string", default: "7782" },
     delay: { type: "string", default: "2500" },
     keep: { type: "boolean", default: false },
   },
@@ -346,15 +365,30 @@ if (values.smoke) {
 const root = await mkdtemp(join(tmpdir(), "umwelten-lab28-"));
 const ws = await makeWorkspace(root);
 const delay = Number(values.delay);
-if (!values.model) installFauxModel(ws, [], () => new Promise((r) => setTimeout(r, delay)));
-const agent = await startAgent({ port: Number(values["agent-port"]), model: values.model ?? FAUX, workspace: ws, dataDir: join(root, "data") });
-const chat = await startChatUi({ port: Number(values.port), agentUrl: agent.url });
+const models = getPiModels();
+if (!values.model) {
+  installFauxModel(ws, [], () => new Promise((r) => setTimeout(r, delay)));
+} else {
+  const parsed = parseModelSpecString(values.model);
+  if (parsed.provider === "mycel") {
+    await registerMycelProviderOn(models, { endUser: "lab28", extraModelIds: [parsed.name] });
+  }
+}
+const srv = await serveAgent({
+  port: Number(values.port),
+  models,
+  model: values.model ?? FAUX,
+  workspaceDir: ws,
+  dataDir: join(root, "data"),
+  env: "local",
+  sandbox: false,
+  mcpServer: false,
+  instructions: `You are a coding agent. Your repository is ${ws}. Always pass absolute paths to tools.`,
+});
 console.log(`Lab 28 · coding agent (${values.model ?? `${FAUX}, offline`}) on ${ws}
-Agent ${agent.url}
-Chat UI ${chat.url}  — send a beat, e.g. “${BEATS[0]}”, then open the Beats tab.`);
+Shell ${srv.url}/shell/  — send a beat, e.g. “${BEATS[0]}”, then open the Beats panel.`);
 const stop = async (): Promise<void> => {
-  await chat.close();
-  await agent.close();
+  await srv.close();
   if (values.keep) console.log(`Kept ${root}`);
   else await rm(root, { recursive: true, force: true });
   process.exit(0);

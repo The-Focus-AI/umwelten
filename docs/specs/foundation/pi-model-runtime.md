@@ -3,7 +3,7 @@ kind: spec
 id: pi-model-runtime
 title: Direct Pi-AI Model Resolution and Uncapped Turn Execution
 layer: foundation
-version: 4
+version: 5
 uses:
   - standards/uncapped-benchmark-generation@1
   - standards/per-speaker-agent-identity@1
@@ -28,11 +28,11 @@ Execute model turns, tool loops, and constrained structured outputs directly thr
 
 ## Implementation Notes
 
-- **pi-ai adds breakpoints only for `openrouter` with `anthropic/` models.** Mycel relays to OpenRouter-style upstreams under its own provider id, so `@umwelten/pi` sets `compat.cacheControlFormat: "anthropic"` for `mycel`; without it Opus through Mycel cached nothing (0 → 6,612 cached tokens once added).
+- **pi-ai adds breakpoints only for `openrouter` with `anthropic/` models.** Mycel relays to OpenRouter-style upstreams under its own provider id, so `The-Focus-AI/habitats-mycel` (and the example-only helper `examples/_shared/mycel.ts`) set `compat.cacheControlFormat: "anthropic"` for `mycel`, keeping `@umwelten/pi` provider-agnostic; without it Opus through Mycel cached nothing (0 → 6,612 cached tokens once added).
 - **`MYCEL_URL` defaults to `http://localhost:7438`**; hosted Mycel needs it set explicitly.
 - **Importing `@umwelten/pi` runs `loadEnv()`**, which loads the nearest `.env` walking up from `process.cwd()` (see D-15).
 
 ## Verification
 
-1. **Direct Pi-AI Suite**: Run `pnpm exec vitest run packages/pi/src/models.test.ts` (note: `@umwelten/supplier` moved to `The-Focus-AI/habitats-mycel`).
-2. **Mycel prompt caching**: `compat.cacheControlFormat: "anthropic"` is wired in `packages/pi/src/models.ts` (note: the end-to-end caching lab `03-mycel-prompt-caching` moved to `The-Focus-AI/habitats-mycel`).
+1. **Direct Pi-AI Suite**: Run `pnpm exec vitest run packages/pi/src/models.test.ts` (note: `@umwelten/supplier` and Mycel provider registration moved to `The-Focus-AI/habitats-mycel`).
+2. **Mycel prompt caching**: `compat.cacheControlFormat: "anthropic"` is wired in `examples/_shared/mycel.ts` and `The-Focus-AI/habitats-mycel` (the end-to-end caching lab `03-mycel-prompt-caching` moved to `The-Focus-AI/habitats-mycel`).

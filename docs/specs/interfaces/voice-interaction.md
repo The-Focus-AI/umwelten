@@ -4,8 +4,8 @@ id: voice-interaction
 title: Streaming Conversational Voice over DurableAgent and Umwelten Shell
 domain: interfaces
 tier: 1
-status: candidate
-version: 1
+status: active
+version: 2
 uses:
   - standards/per-speaker-agent-identity@1
 ---
@@ -38,10 +38,12 @@ Treat streaming conversational voice (cascaded STT→LLM→TTS, managed BYO-LLM 
 
 ## Oracles
 
-- **[voice-labs-offline-smoke-oracle]**: Running `examples/29-voice-cascaded-stream/run.ts --smoke`, `examples/30-voice-byo-llm-bridge/run.ts --smoke`, and `examples/31-voice-live-dual-brain/run.ts --smoke` with all `*_API_KEY` env vars unset exits `0` (`15/15` `PASS` lines) and `node --check` passes on all three `components/*.js` Substrate panels.
+- **[voice-labs-offline-smoke-oracle]**: Running `examples/29-voice-cascaded-stream/run.ts --smoke`, `examples/30-voice-byo-llm-bridge/run.ts --smoke`, and `examples/31-voice-live-dual-brain/run.ts --smoke` with all `*_API_KEY` env vars unset exits `0` (`PASS` on all checks including tool-safe barge-in and chitchat `VoiceMetaEntry` Golden Pins), `vitest run packages/voice/` passes, and `node --check` passes on all shared `packages/voice/components/**/*.js` Substrate panels.
 - **[barge-in-during-running-tool-pin]**: Golden Pin (D-62) — when a user interrupts or drops the BYO-LLM HTTP stream while a durable `ToolTask` (`lookup_status` or `run_project_check`) is already executing before TTS starts, the tool finishes without cancellation and the interrupting speech queues via `whenBusy: "steer"`; interrupting mid-generation/TTS aborts generation and increments `VoiceSessionDoc.bargeIns`.
 - **[dual-brain-chitchat-mirror-pin]**: Golden Pin (D-62) — when the Dual-Brain Fast Talker answers pure chitchat (*"Hi there, how are you?"*) without calling `delegate_to_durable_agent`, the exchange is mirrored as passive `VoiceMetaEntry` / transcript records in `agent.sqlite` so chat, Beat Lens, and Explorations see the whole spoken session.
 
 ## Open Callouts
 
-- Prototype Labs `29`, `30`, and `31` currently call `conv.abort(ctx)` unconditionally on barge-in (not yet distinguishing an already-running durable `ToolTask` from active text generation per `[tool-safe-voice-barge-in]` / `[barge-in-during-running-tool-pin]`), and Lab `31` does not yet mirror pure Talker chitchat into `VoiceMetaEntry` per `[dual-brain-chitchat-mirror-pin]`. Close both deltas before ratifying `status: candidate` → `active` and promoting into `@umwelten/agent`.
+*Resolved (v2)* — All three voice prototypes have been folded into `@umwelten/voice` (`packages/voice/`) over `@umwelten/agent`'s `observeLiveGeneration`, `hasRunningTool`, and `createOpenAiCompletionsHandler`:
+- `handleVoiceBargeIn()` checks `pi.live` (`hasRunningTool`) before calling `conv.abort(ctx)`, preserving executing durable `ToolTask`s while steering interrupting speech (`whenBusy: "steer"`) and recording `VoiceMetaEntry(event: "barge_in_tool_preserved")`.
+- `createDualBrainLiveBridge()` mirrors pure Talker chitchat into both `UserEntry`/`AssistantEntry` and `VoiceMetaEntry(event: "talker_chitchat")`.

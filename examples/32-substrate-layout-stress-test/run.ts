@@ -19,7 +19,6 @@
  */
 
 import ts from "typescript";
-import { createHash } from "node:crypto";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -29,6 +28,7 @@ import type { Duplex } from "node:stream";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
+import { WebSocketServer } from "ws";
 import {
   createShellHandler,
   type ShellManifestEntry,
@@ -103,7 +103,7 @@ Welcome to the **15-Component Zero-Build Substrate Framework**.
 ## Architecture
 
 - Every panel is an ES module registered via \`manifest.json\`.
-- Layouts (\`workbench-layout\`, \`custom-bottom-dock\`, \`custom-focus-layout\`) own placement cleanly via ADR 0034.
+- Layouts (\`workbench-layout\`, \`bottom-dock-layout\`, \`focus-layout\`) own placement cleanly via ADR 0034.
 - Inactive panels stay mounted inside permanent zone containers so iframes, WebSockets, and scroll positions never reset.
 
 ## Cross-Component Messaging
@@ -246,52 +246,6 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   } catch {
     return {};
   }
-}
-
-/** Encode a single RFC 6455 unmasked server->client text frame. */
-function encodeWsTextFrame(text: string): Buffer {
-  const payload = Buffer.from(text, "utf8");
-  const len = payload.length;
-  if (len < 126) {
-    return Buffer.concat([Buffer.from([0x81, len]), payload]);
-  }
-  const hdr = Buffer.alloc(4);
-  hdr[0] = 0x81;
-  hdr[1] = 126;
-  hdr.writeUInt16BE(len, 2);
-  return Buffer.concat([hdr, payload]);
-}
-
-/** Decode client->server masked WebSocket text frames (sufficient for mock terminal). */
-function decodeWsFrames(chunk: Buffer): string[] {
-  const out: string[] = [];
-  let offset = 0;
-  while (offset + 2 <= chunk.length) {
-    const byte1 = chunk[offset];
-    const byte2 = chunk[offset + 1];
-    const opcode = byte1 & 0x0f;
-    const masked = (byte2 & 0x80) !== 0;
-    let len = byte2 & 0x7f;
-    let pos = offset + 2;
-    if (len === 126) {
-      if (pos + 2 > chunk.length) break;
-      len = chunk.readUInt16BE(pos);
-      pos += 2;
-    } else if (len === 127) {
-      break;
-    }
-    if (opcode === 0x8) break; // close frame
-    const mask = masked ? chunk.subarray(pos, pos + 4) : null;
-    if (masked) pos += 4;
-    if (pos + len > chunk.length) break;
-    const data = Buffer.from(chunk.subarray(pos, pos + len));
-    if (mask) {
-      for (let i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
-    }
-    if (opcode === 0x1) out.push(data.toString("utf8"));
-    offset = pos + len;
-  }
-  return out;
 }
 
 export async function startExamplesServer(port = 0): Promise<{
@@ -578,40 +532,31 @@ export async function startExamplesServer(port = 0): Promise<{
   const customLayoutHandler = createShellHandler({
     prefix: "/custom-layout/shell",
     componentsDir,
-    builtInComponents: ["workbench-layout"],
-    extraEntries: async () => {
-      const entries: ShellManifestEntry[] = [
-        { id: "nav-status", url: "./components/nav-status.js" },
-        {
-          id: "stress-controls",
-          url: "./components/stress-controls.js",
-          config: { showLayoutSwitcher: true },
-        },
-        { id: "selectable-text", url: "./components/selectable-text.js" },
-        { id: "iframe-probe", url: "./components/iframe-probe.js", config: { src: "../../iframe-child.html" } },
-        { id: "live-editor", url: "./components/live-editor.js" },
-      ];
-      if (state.layoutMode === "bottom-dock") {
-        entries.unshift({
-          id: "custom-bottom-dock",
-          url: "./components/custom-bottom-dock.js",
-          provides: true,
-        });
-      } else if (state.layoutMode === "focus") {
-        entries.unshift({
-          id: "custom-focus-layout",
-          url: "./components/custom-focus-layout.js",
-          provides: true,
-        });
-      }
-      return entries;
-    },
+    builtInComponents: ["workbench-layout", "bottom-dock-layout", "focus-layout"],
+    extraEntries: [
+      { id: "nav-status", url: "./components/nav-status.js" },
+      {
+        id: "stress-controls",
+        url: "./components/stress-controls.js",
+        config: { showLayoutSwitcher: true },
+      },
+      { id: "selectable-text", url: "./components/selectable-text.js" },
+      { id: "iframe-probe", url: "./components/iframe-probe.js", config: { src: "../../iframe-child.html" } },
+      { id: "live-editor", url: "./components/live-editor.js" },
+    ],
     transformEntries: (entries) =>
-      entries.map((e) =>
-        e.id === "workbench-layout"
-          ? { ...e, disabled: state.layoutMode !== "workbench" }
-          : e,
-      ),
+      entries.map((e) => {
+        if (e.id === "workbench-layout") {
+          return { ...e, disabled: state.layoutMode !== "workbench" };
+        }
+        if (e.id === "bottom-dock-layout") {
+          return { ...e, disabled: state.layoutMode !== "bottom-dock" };
+        }
+        if (e.id === "focus-layout") {
+          return { ...e, disabled: state.layoutMode !== "focus" };
+        }
+        return e;
+      }),
     transpile,
   });
 
@@ -885,54 +830,30 @@ export async function startExamplesServer(port = 0): Promise<{
     sendJson(res, 404, { error: "Not found", path: pathname });
   });
 
-  // Minimal zero-dependency RFC 6455 WebSocket mock terminal for `terminal.js`
-  const sockets = new Set<Duplex>();
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
+  // Mock WebSocket terminal server for `terminal.js`
+  const wss = new WebSocketServer({ noServer: true });
+  wss.on("connection", (ws) => {
+    ws.send(JSON.stringify({ type: "output", data: "$ mock habitat terminal ready\n" }));
+    ws.on("message", (raw) => {
+      try {
+        const parsed = JSON.parse(String(raw)) as { type?: string; data?: string };
+        if (parsed.type === "input" && typeof parsed.data === "string") {
+          ws.send(JSON.stringify({ type: "output", data: parsed.data }));
+        }
+      } catch {
+        /* ignore non-json frames */
+      }
+    });
+  });
+  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     if (!reqUrl.pathname.endsWith("/api/terminal")) {
       socket.destroy();
       return;
     }
-    const key = req.headers["sec-websocket-key"];
-    if (!key) {
-      socket.destroy();
-      return;
-    }
-    const accept = createHash("sha1")
-      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
-      .digest("base64");
-    socket.write(
-      [
-        "HTTP/1.1 101 Switching Protocols",
-        "Upgrade: websocket",
-        "Connection: Upgrade",
-        `Sec-WebSocket-Accept: ${accept}`,
-        "",
-        "",
-      ].join("\r\n"),
-    );
-    sockets.add(socket);
-    socket.write(
-      encodeWsTextFrame(
-        JSON.stringify({ type: "output", data: "$ mock habitat terminal ready\n" }),
-      ),
-    );
-    socket.on("data", (buf) => {
-      for (const msg of decodeWsFrames(buf)) {
-        try {
-          const parsed = JSON.parse(msg) as { type?: string; data?: string };
-          if (parsed.type === "input" && typeof parsed.data === "string") {
-            socket.write(
-              encodeWsTextFrame(JSON.stringify({ type: "output", data: parsed.data })),
-            );
-          }
-        } catch {
-          /* ignore non-json frames */
-        }
-      }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit("connection", ws, req);
     });
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("error", () => sockets.delete(socket));
   });
 
   await new Promise<void>((resolveListen, rejectListen) => {
@@ -949,7 +870,8 @@ export async function startExamplesServer(port = 0): Promise<{
     baseUrl: `http://127.0.0.1:${addr.port}`,
     state,
     close: async () => {
-      for (const s of sockets) s.destroy();
+      for (const client of wss.clients) client.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
       await new Promise<void>((r) => server.close(() => r()));
     },
   };

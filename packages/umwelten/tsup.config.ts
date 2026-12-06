@@ -5,6 +5,7 @@ import { defineConfig } from "tsup";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const substrateDir = join(here, "..", "substrate");
+const voiceDir = join(here, "..", "voice");
 
 /**
  * Build the one published package.
@@ -30,6 +31,7 @@ export default defineConfig({
     "mcp-serve": "src/mcp-serve.ts",
     substrate: "src/substrate.ts",
     "substrate-serve": "src/substrate-serve.ts",
+    voice: "src/voice.ts",
   },
   outDir: "dist",
   format: ["esm"],
@@ -55,6 +57,12 @@ export default defineConfig({
     await cp(join(substrateDir, "src"), join(targetRoot, "src"), {
       recursive: true,
       filter: (src) => !src.endsWith(".test.ts"),
+    });
+    // Copy @umwelten/voice Substrate panel components into dist/voice/components/
+    const voiceTargetRoot = join(here, "dist", "voice", "components");
+    await mkdir(voiceTargetRoot, { recursive: true });
+    await cp(join(voiceDir, "components"), voiceTargetRoot, {
+      recursive: true,
     });
   },
 });

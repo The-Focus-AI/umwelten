@@ -5,12 +5,14 @@ CI does the actual build and publish; humans do the version bump and tag push.
 
 ## What's published
 
-Only `packages/umwelten` is published. The ten `@umwelten/*` workspace
-packages are private source-organization boundaries; tsup inlines them into
+Only `packages/umwelten` is published. The eight private `@umwelten/*` workspace
+packages (`agent`, `cli`, `evaluation`, `pi`, `protocols`, `sessions`,
+`substrate`, `voice`) are source-organization boundaries; tsup inlines them into
 the self-contained `umwelten` distribution that users install.
 `packages/umwelten/scripts/build-dts.mjs` does the same for the type
-declarations (`dist/index.d.ts`, `dist/mcp-serve.d.ts`), and
-`scripts/check-consumer-types.mjs` packs the package and typechecks a fresh
+declarations (`dist/index.d.ts`, `dist/mcp-serve.d.ts`, `dist/substrate.d.ts`,
+`dist/substrate-serve.d.ts`, `dist/voice.d.ts`), and
+`packages/umwelten/scripts/check-consumer-types.mjs` packs the package and typechecks a fresh
 consumer against it. CI and the release workflow both run that check.
 
 ## The cut process

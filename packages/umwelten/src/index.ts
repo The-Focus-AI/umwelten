@@ -28,15 +28,12 @@ export {
   getPiModels,
   loadPiModelsJsonInto,
   registerPiProvider,
-  registerMycelProviderOn,
   parseModelSpecString,
   formatModelSpecString,
   resolvePiModel,
   runPiTurn,
   runPiStructuredObject,
   tool,
-  createMycelAI,
-  listMycelModels,
 } from "@umwelten/pi";
 export type {
   ModelSpec,
@@ -44,7 +41,6 @@ export type {
   ExecutedToolCall,
   PiTurnResult,
   RunPiTurnInput,
-  MycelAIOptions,
 } from "@umwelten/pi";
 
 // ── @umwelten/sessions (Explorations, ripgrep search, beats, promotion) ─
@@ -131,8 +127,14 @@ export {
   LENS_INSTRUCTIONS,
   loadWorkspaceSpecContext,
   createBeatLens,
+  attachTerminalWebSocket,
+  createAgentMcpHandler,
   DEFAULT_SHELL_COMPONENTS,
   serveAgent,
+  extractModelMessageText,
+  hasRunningTool,
+  observeLiveGeneration,
+  createOpenAiCompletionsHandler,
 } from "@umwelten/agent";
 export type {
   DurableAgentOptions,
@@ -151,7 +153,6 @@ export type {
   TurnAnnotationProbe,
   TurnFanoutExtensionOptions,
   AgentConfig,
-  AgentEntry,
   AgentManifest,
   ResolvedAgentManifest,
   SandboxOptions,
@@ -166,9 +167,18 @@ export type {
   SessionQa,
   SessionIntrospectionView,
   RunningTurn,
+  AttachTerminalWebSocketOptions,
+  TerminalWebSocketHandler,
+  AgentMcpServerOptions,
+  AgentMcpSurface,
+  CreateAgentMcpHandlerParams,
   ConnectedEndpoint,
   ServeAgentOptions,
   RunningAgentServer,
+  LiveGenerationHandlers,
+  OpenAiClientDisconnectContext,
+  OpenAiCompletionsHandler,
+  OpenAiCompletionsHandlerOptions,
 } from "@umwelten/agent";
 
 // ── @umwelten/substrate (Composability runtime & Shell serving contract) ─
@@ -231,6 +241,8 @@ export {
   createDurableA2A,
   createA2ATools,
   DurableA2A,
+  createA2AToMcpBridge,
+  fetchA2AViewArtifacts,
 } from "@umwelten/protocols";
 export type {
   McpHttpServer,
@@ -245,6 +257,11 @@ export type {
   McpSkillRef,
   SkillApprovalStore,
   EndpointCard,
+  A2AHeadersInit,
+  A2AViewArtifact,
+  FetchA2AViewArtifactsOptions,
+  A2AToMcpBridgeOptions,
+  A2AToMcpBridge,
 } from "@umwelten/protocols";
 
 // ── @umwelten/evaluation (EvalSuite, PairwiseRanker, Jev Judgments) ─────

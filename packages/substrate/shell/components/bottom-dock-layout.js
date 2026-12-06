@@ -1,8 +1,8 @@
 /**
- * Lab 32 ADR 0034 Example Layout: `custom-bottom-dock`
+ * Umwelten Shell built-in component: `bottom-dock-layout`
  *
- * Demonstrates replacing the built-in 3-rail `workbench-layout` with an
- * alternate layout component without editing any panel component:
+ * Alternate ADR 0034 layout component replacing `workbench-layout` without
+ * editing any panel component:
  * - Full-width Top Center Stage with horizontal tabs
  * - Collapsible, vertically drag-resizable Bottom Dock Drawer for tool/right panels
  * - Zero DOM re-parenting when switching tabs (iframes & scroll state survive)
@@ -12,6 +12,8 @@ import { serviceKey } from "../substrate/index.js";
 
 const regionKey = serviceKey("shell:region");
 const workbenchKey = serviceKey("shell:workbench");
+
+const IGNORED_TAGS = new Set(["STYLE", "SCRIPT", "LINK", "TEMPLATE", "DIALOG"]);
 
 const CSS = `
 body.umw-dock-active {
@@ -105,7 +107,10 @@ function panelZone(el) {
   const z = el?.dataset?.zone;
   if (z === "left" || z === "center" || z === "right") return z;
   const c = el?.dataset?.component || "";
-  return c === "chat" ? "center" : "right";
+  if (c === "chat" || c === "kpi-strip" || c === "data-table" || c === "markdown-doc") {
+    return "center";
+  }
+  return "right";
 }
 
 function panelTitle(el, id) {
@@ -113,10 +118,17 @@ function panelTitle(el, id) {
 }
 
 export default {
-  name: "custom-bottom-dock",
+  name: "bottom-dock-layout",
   inject: [regionKey],
-  apply(ctx, view) {
+  apply(ctx, view, config = {}) {
     const region = view.get(regionKey);
+    const topbar = document.querySelector("header.topbar");
+
+    // Solo pages (/shell/solo/<id>/) have no header.topbar; keep them clean.
+    if (!topbar && !config?.forceMount) {
+      return () => {};
+    }
+
     const style = document.createElement("style");
     style.textContent = CSS;
     document.head.append(style);
@@ -273,7 +285,7 @@ export default {
 
     function adopt(el) {
       if (!el || el === root || el.nodeType !== 1) return;
-      if (el.dataset?.customLayout || el.tagName === "STYLE" || el.tagName === "SCRIPT") return;
+      if (el.dataset?.customLayout || el.dataset?.workbenchIgnore === "true" || IGNORED_TAGS.has(el.tagName)) return;
       const id = el.dataset?.component || el.id || `panel-${++seq}`;
       const z = panelZone(el);
       panels.set(id, {

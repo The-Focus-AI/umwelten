@@ -1,7 +1,7 @@
 ---
 title: Dual-brain Gemini Live + DurableAgent
 track: voice
-status: built
+status: folded
 tests: Fast S2S Talker (gemini-3.8-live protocol) answers chitchat directly, delegates tasks via NON_BLOCKING tool calls while speaking fillers, persists sessionResumption handles across GoAway reconnects, and aborts both brains on barge-in.
 needs: [streaming, tool-calling]
 run: pnpm exec tsx examples/31-voice-live-dual-brain/run.ts
@@ -41,6 +41,6 @@ In `examples/31-voice-live-dual-brain/run.ts`, stop writing `d.resumptionHandle 
 
 ## Files
 
-- [`run.ts`](./run.ts): `serveAgent` + `/api/voice-live` Dual-Brain WebSocket bridge (`MockGeminiLiveTalker` + live `BidiGenerateContent` client) and `--smoke`.
-- [`components/voice-dual-brain.js`](./components/voice-dual-brain.js): Two-lane Substrate Shell inspector with `AudioWorklet` capture & playback.
+- [`run.ts`](./run.ts): Thin lab harness wiring `@umwelten/voice`'s `createDualBrainLiveBridge` into `serveAgent`, plus `--smoke` verification.
+- [`FINDINGS.md`](./FINDINGS.md): Findings, gotchas, and Golden Pin smoke results folded into `@umwelten/voice`.
 - [`PROMPT.md`](./PROMPT.md): Prompt to rebuild this lab.

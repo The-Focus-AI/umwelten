@@ -1,14 +1,17 @@
 /**
- * Lab 32 ADR 0034 Example Layout: `custom-focus-layout`
+ * Umwelten Shell built-in component: `focus-layout`
  *
- * Distraction-free single-stage centered reading layout. Keeps every adopted
- * panel live in the DOM via `[data-focus-slot="hidden"]` and exposes a compact
- * pill bar at the top for switching between any panel.
+ * Distraction-free single-stage centered reading layout (ADR 0034). Keeps
+ * every adopted panel live in the DOM via `[data-focus-slot="hidden"]` and
+ * exposes a compact pill bar at the top for switching between any panel, with
+ * clean LIFO disposal back to `shell:region`.
  */
 import { serviceKey } from "../substrate/index.js";
 
 const regionKey = serviceKey("shell:region");
 const workbenchKey = serviceKey("shell:workbench");
+
+const IGNORED_TAGS = new Set(["STYLE", "SCRIPT", "LINK", "TEMPLATE", "DIALOG"]);
 
 const CSS = `
 body.umw-focus-active {
@@ -55,10 +58,17 @@ body.umw-focus-active > main#region {
 `;
 
 export default {
-  name: "custom-focus-layout",
+  name: "focus-layout",
   inject: [regionKey],
-  apply(ctx, view) {
+  apply(ctx, view, config = {}) {
     const region = view.get(regionKey);
+    const topbar = document.querySelector("header.topbar");
+
+    // Solo pages (/shell/solo/<id>/) have no header.topbar; keep them clean.
+    if (!topbar && !config?.forceMount) {
+      return () => {};
+    }
+
     const style = document.createElement("style");
     style.textContent = CSS;
     document.head.append(style);
@@ -150,7 +160,7 @@ export default {
 
     function adopt(el) {
       if (!el || el === wrap || el.nodeType !== 1) return;
-      if (el.dataset?.customLayout || el.tagName === "STYLE" || el.tagName === "SCRIPT") return;
+      if (el.dataset?.customLayout || el.dataset?.workbenchIgnore === "true" || IGNORED_TAGS.has(el.tagName)) return;
       const id = el.dataset?.component || el.id || `panel-${++seq}`;
       const title = el.dataset?.title || el.querySelector?.("h2, h1")?.textContent?.trim() || id;
       panels.set(id, { id, title, element: el, seq: ++seq });

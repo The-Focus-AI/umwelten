@@ -3,7 +3,7 @@ kind: spec
 id: labs
 title: Prompt-First Labs and the Labs Site
 layer: interfaces
-version: 18
+version: 19
 ---
 
 ## Intent
@@ -23,8 +23,9 @@ Show how to run models and build agents on umwelten with labs that each test one
 ## Implementation Notes
 
 - **Frontmatter parsing**: the site reads flat `key: value` lines; values may be wrapped in double quotes, and `needs` is a `[a, b]` list.
-- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_skill-bench`, `_model-watch`, `_model-showdown`, `_shared`, `_voice`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`.
-- **Voice prototypes (`_voice`, Labs 29–31)**: `29-voice-cascaded-stream`, `30-voice-byo-llm-bridge`, and `31-voice-live-dual-brain` share zero-dependency helpers in `examples/_voice/` (RFC 6455 WS upgrade, `VoiceSessionDoc`, `SpeakabilityChunker`, and `Harness.observeConversation()` flushing trailing committed `AssistantEntry` text after the last `100ms` `PROGRESS_COMMIT`); each lab's `components/` directory (`shell.customDir`) contains only its single plain-ESM `@umwelten/substrate` `.js` panel because `scanCustomComponents` mounts every `.js` file it finds.
+- **Support folders** start with `_` (`_chat`, `_coding-bench`, `_skill-bench`, `_model-watch`, `_model-showdown`, `_shared`) and are not labs. `_model-watch` keeps the old Jev pilot's 60 cases in `_model-watch/jev-fixtures.ts`. `_chat` retains `skill-server.ts`, `skills/`, `demo-model.ts`, and `e2e.ts` / `focus-skills-e2e.ts` running over `serveAgent()` (its bespoke host/UI were retired and folded into `@umwelten/agent` and `@umwelten/substrate`).
+- **Voice prototypes (`@umwelten/voice`, Labs 29–31)**: `29-voice-cascaded-stream`, `30-voice-byo-llm-bridge`, and `31-voice-live-dual-brain` graduated into `@umwelten/voice` (published as `umwelten/voice`) alongside `observeLiveGeneration` + `createOpenAiCompletionsHandler` in `@umwelten/agent`, with shared `AudioWorklet` pipelines (`components/lib/audio-worklets.js` served at `/api/voice/audio-worklets.js`) and leaf panel directories (`voicePanelDir("cascaded" | "byo-edge" | "dual-brain")`) so `scanCustomComponents` mounts only the active panel.
+- **ADR 0034 built-in layouts (Lab 32, folded)** and **A2A → MCP bridge (Lab 17, folded)**: `bottom-dock-layout` and `focus-layout` are shipped in `@umwelten/substrate` (`packages/substrate/shell/components/`), and `createA2AToMcpBridge()` is exported from `@umwelten/protocols`.
 - **Mock mode is offline**: `examples/_shared/mock-runtime.ts` rejects any non-loopback `fetch`; a model a lab uses in mock mode must be passed to `setupExampleRuntime` or `resolvePiModel` resolves it on the real provider.
 - **Skill bench** (`_skill-bench`, D-53): runs Labs 24 and 25 as subprocesses through their `--skills-root <dir>` and `--report <file>` options (and Lab 24's `--fixture <dir>` for cases the bench owns under `cases/`, such as the attribution trap, D-55), so a lab stays independent and a crashed run can't stop the bench; `--variant <label>=<dir>` compares an edited skill copy with the installed one.
 - **Numbering**: a claim split out of a lab becomes a new lab numbered after the last; narrowed labs keep their number with a folder name stating the one claim (D-37). Support code that serves several labs or the site goes in a `_` folder (`_coding-bench` holds the bench CLI over Lab 19's grader).

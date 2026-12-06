@@ -35,16 +35,13 @@ The call goes through the agent rather than from the browser straight to the MCP
 | `set_light` | model + app | `{room \| "all", on?, brightness?}` |
 | `get_lights` | app only (`_meta.ui.visibility: ["app"]`) | The panel polls it; the model never sees it |
 
-## Run it with the chat example
+## Run it with `serveAgent()`
+
+Start the home lights MCP server and connect it to any `serveAgent()` host (for example via the **Connections** tab in `/shell/`, or `POST /api/servers` with `{ "url": "http://127.0.0.1:7710/mcp", "label": "home" }`):
 
 ```sh
 pnpm tsx examples/14-two-way-mcp-app/server.ts --port 7710
-pnpm tsx examples/_chat/agent.ts --port 7702 \
-  --model mycel:z-ai/glm-5.3-flash --connect home=http://127.0.0.1:7710/mcp
-pnpm tsx examples/_chat/chat-ui.ts --port 7700 --agent http://127.0.0.1:7702
 ```
-
-Then open http://localhost:7700 and say "Show me the lights in the house". `mycel:` models need `MYCEL_URL` and `MYCEL_API_KEY`; any `provider:model` that `@umwelten/pi` resolves works.
 
 State lives in memory; restart the server to reset the lights.
 
@@ -54,6 +51,6 @@ State lives in memory; restart the server to reset the lights.
 pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts
 ```
 
-Runs offline with no API keys. It starts this server, the `_chat` agent and chat page on free ports, connects the server as `home`, and drives both directions. The view path goes through the host's `POST /api/apps/tools/call`. The model path is a real chat turn with a scripted pi-ai faux model that calls `set_light {room: "kitchen", on: false}`. It prints one `PASS`/`FAIL` line per check (tool visibility, the model's tool set, view get/set without a transcript entry, "all" off, refusals, the round trip, the `ui://` split, and the panel's protocol strings) and exits 1 if any check fails.
+Runs offline with no API keys. It starts this server and `serveAgent()` from `@umwelten/agent` on free ports, connects the server as `home`, and drives both directions. The view path goes through the host's `POST /api/apps/tools/call`. The model path is a real chat turn with a scripted pi-ai faux model that calls `set_light {room: "kitchen", on: false}`. It prints one `PASS`/`FAIL` line per check (tool visibility, the model's tool set, view get/set without a transcript entry, "all" off, refusals, the round trip, the `ui://` split, and the panel's protocol strings) and exits 1 if any check fails.
 
 The last part of the tools-ui deck ([published](https://artifacts.thefocus.ai/a/ooNhZe16stg), [source](../13-ui-views-from-tools/presentation.html)) walks through this example.

@@ -1,13 +1,14 @@
 # Umwelten
 
-Multi-model evaluations, cross-harness session sensemaking, host-agnostic **Durable Habitats**, the self-contained **`serveHabitat`** runtime, and the **Umwelten Shell** (`@umwelten/substrate`) — built directly on [**Pi**](https://github.com/earendil-works/pi) (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-mcp`) and **Pi Durable** (`@earendil-works/pi-durable`).
+Multi-model evaluations, cross-harness session sensemaking, host-agnostic **Durable Agents**, the self-contained **`serveAgent`** runtime, **Umwelten Shell** (`@umwelten/substrate`), and **Conversational Voice** (`@umwelten/voice`) — built directly on [**Pi**](https://github.com/earendil-works/pi) (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-mcp`) and **Pi Durable** (`@earendil-works/pi-durable`).
 
 Umwelten deliberately avoids re-implementing what Pi already provides (model catalogs, streaming, coding tools, interactive CLI chat, compaction, `models.json`). Instead, it focuses strictly on the capabilities **not built into Pi**:
 
-1. **Installable Pi Extension (`@umwelten/pi`)** — Plug cross-harness session search (`umwelten_session_search`), knowledge promotion (`umwelten_promote_knowledge` → `FACTS.md` / `AGENTS.md` / `.umwelten/reflections/`), `/umwelten-explorations`, and the HTTP Mycel client (`registerMycelProviderOn`, `createMycelAI`, `listMycelModels`) straight into `pi`.
+1. **Installable Pi Extension (`@umwelten/pi`)** — Plug cross-harness session search (`umwelten_session_search`), knowledge promotion (`umwelten_promote_knowledge` → `FACTS.md` / `AGENTS.md` / `.umwelten/reflections/`), `/umwelten-explorations`, and uncapped `runPiTurn` / `runPiStructuredObject` helpers straight into `pi` (Mycel Exchange HTTP helpers moved to `The-Focus-AI/habitats-mycel`, with a local example helper in [`examples/_shared/mycel.ts`](./examples/_shared/mycel.ts)).
 2. **Multi-Model Evaluations & Ranking (`@umwelten/evaluation`)** — Declarative `EvalSuite` (`VerifyTask` + LLM `JudgeTask` + multi-step tool benchmarks with uncapped `models.stream()`), Swiss/round-robin `PairwiseRanker` Elo tournaments, calibrated probability judgments (`Jev` / Brier / ECE), and multi-suite cost/speed scorecards.
-3. **Cross-Harness Session Sensemaking (`@umwelten/sessions`)** — Read-only adapters for **Pi JSONL v3**, **Pi Durable SQLite** (`habitat.sqlite`), **Claude Code**, and **Cursor**, projecting trees and forks into queryable **Explorations** with fast `ripgrep` search and deterministic conversation beats.
-4. **Host-Agnostic Durable Habitats & Self-Contained Runtime (`@umwelten/habitat` + `@umwelten/protocols` + `@umwelten/substrate`)** — Run `DurableHabitat` instances in-process (`serveHabitat()` via `umwelten habitat up` and `habitat.json`, with optional `bwrap` sandbox, Beat Lens, and the zero-build ESM Umwelten Shell at `/shell/*`) or multiplex them (`HabitatHost`) over `@earendil-works/pi-durable`, with Owned R/W vs. Mounted R/O repo guards, durable cron tasks, Turn Fan-out `Annotation` probes, `ui://` MCP-UI resources, A2A 1.0 serving (`@leocavalcante/pi-a2a/durable`), and OAuth 2.1 `mcp-serve`.
+3. **Cross-Harness Session Sensemaking (`@umwelten/sessions`)** — Read-only adapters for **Pi JSONL v3**, **Pi Durable SQLite** (`agent.sqlite`), **Claude Code**, and **Cursor**, projecting trees and forks into queryable **Explorations** with fast `ripgrep` search and deterministic conversation beats.
+4. **Host-Agnostic Durable Agents, Self-Contained Runtime & Protocols (`@umwelten/agent` + `@umwelten/protocols` + `@umwelten/substrate`)** — Run `DurableAgent` instances in-process (`serveAgent()` via `umwelten agent up` and `agent.json`, with optional `bwrap` sandbox, Streamable HTTP `/mcp` via `createAgentMcpHandler`, interactive `/api/terminal` WebSocket via `attachTerminalWebSocket`, `observeLiveGeneration` / `hasRunningTool`, OpenAI-compatible SSE `createOpenAiCompletionsHandler`, dual-scope Session & Beats introspection via `createBeatLens`, `ui://` artifact viewing/promotion, and the zero-build ESM Umwelten Shell at `/shell/*` with 17 built-in components including swappable ADR 0034 layouts `workbench-layout`, `bottom-dock-layout`, and `focus-layout`) or multiplex them (`AgentHost`) over `@earendil-works/pi-durable`, alongside Owned R/W vs. Mounted R/O repo guards, durable cron tasks, Turn Fan-out `Annotation` probes, A2A 1.0 serving (`@leocavalcante/pi-a2a/durable`), A2A → MCP bridging (`createA2AToMcpBridge`, `fetchA2AViewArtifacts`), and OAuth 2.1 `mcp-serve`.
+5. **Conversational Voice (`@umwelten/voice`, published as `umwelten/voice`)** — Ephemeral streaming acoustic projection over `DurableAgent` (`VoiceSessionDoc`, `VoiceMetaEntry`, `createVoiceController`), cascaded STT→LLM→TTS (`createCascadedVoiceBridge`, `SpeakabilityChunker`), OpenAI SSE BYO-LLM edge (`createByoLlmVoiceBridge`), dual-brain Gemini Live + `DurableAgent` (`createDualBrainLiveBridge`), tool-safe `handleVoiceBargeIn`, and shared zero-dependency `AudioWorklet` Substrate panels (`voicePanelDir()`, `serveVoiceAudioWorklets()`).
 
 > **Operational services live in sibling repositories:** Mycel Exchange & GPU Suppliers (`The-Focus-AI/habitats-mycel`), the zero-key MITM egress proxy (`The-Focus-AI/habitats-auth-proxy`), and the Gaia Fleet Manager (`The-Focus-AI/habitats-gaia`).
 
@@ -63,9 +64,9 @@ const suite = new EvalSuite({
 await suite.run();
 ```
 
-### 3. Host Durable Habitats Over A2A 1.0 (`@umwelten/habitat`)
+### 3. Host Durable Agents (`@umwelten/agent`)
 
-`DurableHabitat` and `HabitatHost` are libraries: open a habitat, then serve it with `habitat.createA2ASurface()` or `host.createHttpHandler()` from your own Node server. Gaia, the host that runs and manages habitats, now lives in its own project ([habitats-gaia](https://ampcode.com/@combray/habitats-gaia)).
+`DurableAgent`, `AgentHost`, and `serveAgent` power durable, SQLite-backed agents: open an agent and serve it over A2A 1.0 (`agent.createA2ASurface()`), Streamable HTTP `/mcp` (`createAgentMcpHandler`), OpenAI SSE (`createOpenAiCompletionsHandler`), `/api/terminal` (`attachTerminalWebSocket`), and the Umwelten Workbench Shell (`/shell/*`) via `serveAgent()` or `pnpm run cli -- agent up`. Fleet orchestration lives in [`habitats-gaia`](https://github.com/The-Focus-AI/habitats-gaia).
 
 ### 4. Search Sessions & Promote Knowledge (`@umwelten/sessions`)
 
@@ -75,11 +76,33 @@ pnpm run cli -- sessions search "micro-dollars"
 pnpm run cli -- sessions promote "Always run pnpm test:run in CI." --target agent-instruction
 ```
 
+### 5. Attach Streaming Voice (`umwelten/voice`)
+
+```ts
+import { serveAgent } from "umwelten";
+import { createCascadedVoiceBridge } from "umwelten/voice";
+
+let server: Awaited<ReturnType<typeof serveAgent>>;
+const voice = createCascadedVoiceBridge({
+  getAgent: () => server.agent,
+  sttKind: "deepgram",
+  ttsKind: "elevenlabs",
+});
+server = await serveAgent({
+  workspaceDir: process.cwd(),
+  tools: voice.tools,
+  extensions: [voice.extension],
+  extraApiHandler: voice.extraApiHandler,
+  onUpgrade: voice.onUpgrade,
+  shell: { customDir: voice.shellCustomDir },
+});
+```
+
 ---
 
 ## Labs (`examples/`)
 
-Every numbered folder in [`examples/`](./examples/) is a lab that tests one thing about building on Pi and Pi Durable: running models locally and through Mycel, durable agents, tools and `ui://` views, and the coding bench. Each lab has a `README.md` (with frontmatter: track, status, what it tests, its run and smoke commands), the `PROMPT.md` a coding agent builds it from, the code, and a `FINDINGS.md` once we have run it. The [Labs pages on umwelten.thefocus.ai](https://umwelten.thefocus.ai/labs.html) are generated from these folders. Folders starting with `_` are support code: the chat client, the Model Watch pipeline and shared model lists.
+Every numbered folder in [`examples/`](./examples/) is a lab that tests one thing about building on Pi and Pi Durable across 5 capability tracks (Durable Runtime, Protocols & Multi-Agent, Workbench & Surfaces, Conversational Voice, and Evals/Specs/Verification). Each lab has a `README.md` (with frontmatter: track, status, what it tests, its run and smoke commands), the `PROMPT.md` a coding agent builds it from, the code, and a `FINDINGS.md` once run. The [Labs pages on umwelten.thefocus.ai](https://umwelten.thefocus.ai/labs.html) are generated from these folders. Folders starting with `_` hold support fixtures and runners: [`_chat/`](./examples/_chat/) (MCP skill server & conformance/e2e demos on `serveAgent()`), [`_coding-bench/`](./examples/_coding-bench/), [`_skill-bench/`](./examples/_skill-bench/), [`_model-watch/`](./examples/_model-watch/), and [`_shared/`](./examples/_shared/) (model lists, `lab-harness.ts`, `mycel.ts`).
 
 ---
 
