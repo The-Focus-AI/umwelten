@@ -14,7 +14,7 @@ agentCommand
   .option("-p, --port <n>", "HTTP port to listen on (0 for ephemeral)", "7460")
   .option(
     "-m, --model <provider:model>",
-    "Override model (e.g. local:qwen4-35b-a3b-llamacpp, ollama:gemma4:26b, mycel:default)",
+    "Override model (e.g. local:qwen4-35b-a3b-llamacpp, ollama:inkling-2-mini:latest, mycel:default)",
   )
   .action(async (opts: { dir: string; port: string; model?: string }) => {
     const port = Number.parseInt(opts.port, 10);
