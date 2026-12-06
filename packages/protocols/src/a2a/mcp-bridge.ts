@@ -96,7 +96,11 @@ async function resolveAgentHeaders(
   if (bearerToken) {
     headers.set("authorization", `Bearer ${bearerToken}`);
   }
-  return Object.fromEntries(headers.entries());
+  const out: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
 }
 
 function redactSecrets(text: string, bearerToken?: string): string {
