@@ -1,16 +1,21 @@
 /**
  * Umwelten Shell built-in component: `terminal`
  *
- * Interactive WebSocket terminal panel connecting to `ws(s)://.../api/terminal`
+ * Full xterm.js WebSocket PTY terminal panel connecting to `ws(s)://.../api/terminal`
  * (resolved relative to `shell:base` `../api/terminal`).
  */
 
 import { serviceKey } from "../substrate/index.js";
+import {
+  Terminal,
+  FitAddon,
+  WebLinksAddon,
+  Unicode11Addon,
+  ClipboardAddon,
+} from "../vendor/xterm.js";
 
 const regionKey = serviceKey("shell:region");
 const baseKey = serviceKey("shell:base");
-
-const MAX_BUFFER_CHARS = 120_000;
 
 export function stripAnsi(text) {
   return String(text)
@@ -25,43 +30,33 @@ export function stripAnsi(text) {
     .replace(/\r/g, "\n");
 }
 
-function keyEventToTerminalSequence(e) {
-  if (e.ctrlKey && !e.metaKey && !e.altKey) {
-    const k = e.key.toLowerCase();
-    if (k.length === 1 && k >= "a" && k <= "z") {
-      return String.fromCharCode(k.charCodeAt(0) - 96);
-    }
-  }
-  switch (e.key) {
-    case "Enter":
-      return "\r";
-    case "Backspace":
-      return "\x7f";
-    case "Tab":
-      return "\t";
-    case "Escape":
-      return "\x1b";
-    case "ArrowUp":
-      return "\x1b[A";
-    case "ArrowDown":
-      return "\x1b[B";
-    case "ArrowRight":
-      return "\x1b[C";
-    case "ArrowLeft":
-      return "\x1b[D";
-    case "Home":
-      return "\x1b[H";
-    case "End":
-      return "\x1b[F";
-    case "Delete":
-      return "\x1b[3~";
-    default:
-      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        return e.key;
-      }
-      return null;
-  }
+function ensureXtermCss(base) {
+  if (document.querySelector('link[data-umw-xterm-css="true"]')) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.dataset.umwXtermCss = "true";
+  link.href = new URL("./vendor/xterm.css", base).href;
+  document.head.append(link);
 }
+
+const SAFE_CLIPBOARD_PROVIDER = {
+  async readText(selection) {
+    if (selection !== "c" || !navigator.clipboard?.readText) return "";
+    try {
+      return await navigator.clipboard.readText();
+    } catch {
+      return "";
+    }
+  },
+  async writeText(selection, text) {
+    if (selection !== "c" || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // ignore permission errors
+    }
+  },
+};
 
 export default {
   name: "terminal",
@@ -70,13 +65,15 @@ export default {
     const region = view.get(regionKey);
     const base = view.get(baseKey);
 
-    const httpUrl = new URL("../api/terminal", base);
-    httpUrl.protocol = httpUrl.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = httpUrl.href;
+    ensureXtermCss(base);
+
+    const baseHttpUrl = new URL("../api/terminal", base);
+    baseHttpUrl.protocol = baseHttpUrl.protocol === "https:" ? "wss:" : "ws:";
 
     const card = document.createElement("section");
     card.className = "shell-card umw-term";
     card.dataset.component = "terminal";
+    card.dataset.fill = "true";
 
     const head = document.createElement("div");
     head.className = "umw-term-head";
@@ -90,7 +87,10 @@ export default {
     const statusTag = document.createElement("span");
     statusTag.className = "tag";
     statusTag.textContent = "connecting";
-    titleWrap.append(dot, heading, statusTag);
+    const dimsEl = document.createElement("span");
+    dimsEl.className = "umw-term-dims";
+    dimsEl.textContent = "80×24";
+    titleWrap.append(dot, heading, statusTag, dimsEl);
 
     const actions = document.createElement("div");
     actions.className = "umw-term-actions";
@@ -98,12 +98,10 @@ export default {
     piBtn.type = "button";
     piBtn.className = "btn secondary sm";
     piBtn.textContent = "Launch pi";
-    const rawBtn = document.createElement("button");
-    rawBtn.type = "button";
-    rawBtn.className = "btn ghost sm";
-    rawBtn.textContent = "Raw keys";
-    rawBtn.setAttribute("aria-pressed", "false");
-    rawBtn.title = "Capture raw keystrokes directly inside the terminal viewport";
+    const sigIntBtn = document.createElement("button");
+    sigIntBtn.type = "button";
+    sigIntBtn.className = "btn ghost sm";
+    sigIntBtn.textContent = "Ctrl+C";
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.className = "btn ghost sm";
@@ -112,40 +110,75 @@ export default {
     reconnectBtn.type = "button";
     reconnectBtn.className = "btn secondary sm";
     reconnectBtn.textContent = "Reconnect";
-    actions.append(piBtn, rawBtn, clearBtn, reconnectBtn);
+    actions.append(piBtn, sigIntBtn, clearBtn, reconnectBtn);
     head.append(titleWrap, actions);
 
-    const viewport = document.createElement("pre");
+    const viewport = document.createElement("div");
     viewport.className = "umw-term-out";
-    viewport.tabIndex = 0;
-    viewport.setAttribute("aria-label", "Terminal output");
+    viewport.setAttribute("aria-label", "Terminal");
 
-    const form = document.createElement("form");
-    form.className = "umw-term-bar";
-    const input = document.createElement("input");
-    input.className = "input mono";
-    input.type = "text";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.placeholder = "Command or input… (Enter sends)";
-    const sendBtn = document.createElement("button");
-    sendBtn.type = "submit";
-    sendBtn.className = "btn primary sm";
-    sendBtn.textContent = "Send";
-    const sigIntBtn = document.createElement("button");
-    sigIntBtn.type = "button";
-    sigIntBtn.className = "btn secondary sm";
-    sigIntBtn.textContent = "Ctrl+C";
-    form.append(input, sendBtn, sigIntBtn);
-
-    card.append(head, viewport, form);
+    card.append(head, viewport);
     region.append(card);
+
+    const term = new Terminal({
+      allowProposedApi: true,
+      cursorBlink: true,
+      cursorStyle: "block",
+      fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.25,
+      scrollback: 10000,
+      convertEol: false,
+      macOptionIsMeta: true,
+      macOptionClickForcesSelection: true,
+      rightClickSelectsWord: true,
+      drawBoldTextInBrightColors: true,
+      scrollOnUserInput: true,
+      theme: {
+        background: "#0e1116",
+        foreground: "#e6edf3",
+        cursor: "#f2b33d",
+        cursorAccent: "#0e1116",
+        selectionBackground: "rgba(242, 179, 61, 0.28)",
+        black: "#1b1f24",
+        red: "#ff7b72",
+        green: "#3fb950",
+        yellow: "#d29922",
+        blue: "#58a6ff",
+        magenta: "#bc8cff",
+        cyan: "#39c5cf",
+        white: "#b1bac4",
+        brightBlack: "#6e7681",
+        brightRed: "#ffa198",
+        brightGreen: "#56d364",
+        brightYellow: "#e3b341",
+        brightBlue: "#79c0ff",
+        brightMagenta: "#d2a8ff",
+        brightCyan: "#56d4dd",
+        brightWhite: "#f0f6fc",
+      },
+    });
+
+    const fitAddon = new FitAddon();
+    const webLinksAddon = new WebLinksAddon((event, uri) => {
+      if (event) event.preventDefault();
+      window.open(uri, "_blank", "noopener,noreferrer");
+    });
+    const unicode11Addon = new Unicode11Addon();
+    const clipboardAddon = new ClipboardAddon(undefined, SAFE_CLIPBOARD_PROVIDER);
+
+    term.loadAddon(fitAddon);
+    term.loadAddon(webLinksAddon);
+    term.loadAddon(unicode11Addon);
+    term.unicode.activeVersion = "11";
+    term.loadAddon(clipboardAddon);
+    term.open(viewport);
 
     let disposed = false;
     let ws = null;
-    let rawMode = false;
-    let lastCols = 0;
-    let lastRows = 0;
+    let fitRaf = 0;
+    let lastSentCols = 0;
+    let lastSentRows = 0;
 
     function setConnState(state, label) {
       statusTag.textContent = label || state;
@@ -164,37 +197,91 @@ export default {
       }
     }
 
-    function appendOutput(chunk) {
-      const clean = stripAnsi(chunk);
-      if (!clean) return;
-      const nearBottom =
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 32;
-      let next = viewport.textContent + clean;
-      if (next.length > MAX_BUFFER_CHARS) {
-        next = next.slice(-MAX_BUFFER_CHARS);
-      }
-      viewport.textContent = next;
-      if (nearBottom) {
-        viewport.scrollTop = viewport.scrollHeight;
-      }
-    }
-
     function sendFrame(frame) {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       ws.send(JSON.stringify(frame));
       return true;
     }
 
-    function sendResize() {
-      const width = viewport.clientWidth || 640;
-      const height = viewport.clientHeight || 320;
-      const cols = Math.max(20, Math.floor((width - 20) / 7.4));
-      const rows = Math.max(8, Math.floor((height - 16) / 17.5));
-      if (cols === lastCols && rows === lastRows) return;
-      lastCols = cols;
-      lastRows = rows;
-      sendFrame({ type: "resize", cols, rows });
+    function sendResize(cols, rows) {
+      if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 2 || rows < 1) return;
+      if (cols === lastSentCols && rows === lastSentRows) return;
+      if (sendFrame({ type: "resize", cols, rows })) {
+        lastSentCols = cols;
+        lastSentRows = rows;
+      }
     }
+
+    function performFit() {
+      if (disposed) return;
+      if (viewport.clientWidth < 40 || viewport.clientHeight < 40) return;
+      try {
+        fitAddon.fit();
+      } catch {
+        // ignore layout edge cases while hidden
+      }
+      dimsEl.textContent = `${term.cols}×${term.rows}`;
+      sendResize(term.cols, term.rows);
+    }
+
+    function scheduleFit() {
+      if (disposed || fitRaf) return;
+      fitRaf = requestAnimationFrame(() => {
+        fitRaf = 0;
+        performFit();
+      });
+    }
+
+    const isMac = /mac/i.test(navigator.platform || navigator.userAgent || "");
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== "keydown") return true;
+      const key = ev.key.toLowerCase();
+
+      const copyMatch = isMac
+        ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "c"
+        : ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "c";
+      if (copyMatch && term.hasSelection()) {
+        navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+        return false;
+      }
+
+      const pasteMatch = isMac
+        ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "v"
+        : ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "v";
+      if (pasteMatch) {
+        return false;
+      }
+
+      if (isMac && ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "k") {
+        term.clear();
+        return false;
+      }
+
+      if (ev.key === "Enter" && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        sendFrame({ type: "input", data: "\x1b\r" });
+        return false;
+      }
+
+      return true;
+    });
+
+    const dataSub = term.onData((data) => {
+      sendFrame({ type: "input", data });
+    });
+
+    const binarySub = term.onBinary((data) => {
+      sendFrame({ type: "input", data });
+    });
+
+    const resizeSub = term.onResize(({ cols, rows }) => {
+      dimsEl.textContent = `${cols}×${rows}`;
+      sendResize(cols, rows);
+    });
+
+    const onPointerDown = () => {
+      term.focus();
+    };
+    viewport.addEventListener("pointerdown", onPointerDown);
 
     function connect() {
       if (disposed) return;
@@ -206,13 +293,20 @@ export default {
         }
         ws = null;
       }
+
+      performFit();
+
+      const wsUrl = new URL(baseHttpUrl.href);
+      wsUrl.searchParams.set("cols", String(term.cols));
+      wsUrl.searchParams.set("rows", String(term.rows));
+
       setConnState("connecting", "connecting");
       let socket;
       try {
-        socket = new WebSocket(wsUrl);
+        socket = new WebSocket(wsUrl.href);
       } catch (err) {
         setConnState("error", "unavailable");
-        appendOutput(`\n[terminal error: ${err.message}]\n`);
+        term.write(`\r\n\x1b[31m[terminal error: ${err.message}]\x1b[0m\r\n`);
         return;
       }
       ws = socket;
@@ -220,9 +314,10 @@ export default {
       socket.onopen = () => {
         if (disposed || ws !== socket) return;
         setConnState("connected", "connected");
-        lastCols = 0;
-        lastRows = 0;
-        sendResize();
+        lastSentCols = 0;
+        lastSentRows = 0;
+        scheduleFit();
+        sendResize(term.cols, term.rows);
       };
 
       socket.onmessage = (event) => {
@@ -232,24 +327,32 @@ export default {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === "object") {
             if (parsed.type === "output" && typeof parsed.data === "string") {
-              appendOutput(parsed.data);
+              term.write(parsed.data);
+              return;
+            }
+            if (parsed.type === "ready") {
+              term.options.convertEol = parsed.pty === false;
+              if (Number.isFinite(parsed.cols) && Number.isFinite(parsed.rows)) {
+                dimsEl.textContent = `${term.cols}×${term.rows}`;
+              }
               return;
             }
             if (parsed.type === "exit") {
-              appendOutput(
-                `\n[process exited${parsed.code !== undefined ? `: ${parsed.code}` : ""}]\n`,
+              setConnState("disconnected", "exited");
+              term.write(
+                `\r\n\x1b[2m[process exited${parsed.code !== undefined && parsed.code !== null ? `: ${parsed.code}` : ""}]\x1b[0m\r\n`,
               );
               return;
             }
             if (parsed.type === "error") {
-              appendOutput(`\n[error: ${parsed.message || parsed.error || "unknown"}]\n`);
+              term.write(`\r\n\x1b[31m[error: ${parsed.message || parsed.error || "unknown"}]\x1b[0m\r\n`);
               return;
             }
           }
         } catch {
           // Fall through to raw text frame
         }
-        appendOutput(raw);
+        term.write(raw);
       };
 
       socket.onerror = () => {
@@ -259,61 +362,65 @@ export default {
 
       socket.onclose = () => {
         if (disposed || ws !== socket) return;
-        setConnState("disconnected", "disconnected");
+        if (statusTag.textContent !== "exited") {
+          setConnState("disconnected", "disconnected");
+        }
       };
     }
 
-    viewport.addEventListener("keydown", (e) => {
-      if (!rawMode) return;
-      const seq = keyEventToTerminalSequence(e);
-      if (seq !== null) {
-        e.preventDefault();
-        sendFrame({ type: "input", data: seq });
-      }
-    });
-
-    rawBtn.onclick = () => {
-      rawMode = !rawMode;
-      rawBtn.setAttribute("aria-pressed", String(rawMode));
-      rawBtn.className = rawMode ? "btn primary sm" : "btn ghost sm";
-      if (rawMode) viewport.focus();
-    };
-
     piBtn.onclick = () => {
       sendFrame({ type: "input", data: "pi\r" });
-    };
-
-    clearBtn.onclick = () => {
-      viewport.textContent = "";
-    };
-
-    reconnectBtn.onclick = () => {
-      connect();
+      term.focus();
     };
 
     sigIntBtn.onclick = () => {
       sendFrame({ type: "input", data: "\x03" });
+      term.focus();
     };
 
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      const val = input.value;
-      if (sendFrame({ type: "input", data: `${val}\r` })) {
-        input.value = "";
-      }
+    clearBtn.onclick = () => {
+      term.clear();
+      term.focus();
+    };
+
+    reconnectBtn.onclick = () => {
+      term.reset();
+      connect();
+      term.focus();
     };
 
     let resizeObserver = null;
     if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(() => sendResize());
+      resizeObserver = new ResizeObserver(() => scheduleFit());
       resizeObserver.observe(viewport);
     }
+
+    let intersectionObserver = null;
+    if (typeof IntersectionObserver === "function") {
+      intersectionObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) scheduleFit();
+        }
+      });
+      intersectionObserver.observe(viewport);
+    }
+
+    document.fonts?.ready?.then(() => scheduleFit()).catch(() => {});
 
     connect();
 
     return () => {
       disposed = true;
+      if (fitRaf) {
+        cancelAnimationFrame(fitRaf);
+        fitRaf = 0;
+      }
+      viewport.removeEventListener("pointerdown", onPointerDown);
       resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      dataSub.dispose();
+      binarySub.dispose();
+      resizeSub.dispose();
       if (ws) {
         try {
           ws.close();
@@ -322,6 +429,7 @@ export default {
         }
         ws = null;
       }
+      term.dispose();
       card.remove();
     };
   },

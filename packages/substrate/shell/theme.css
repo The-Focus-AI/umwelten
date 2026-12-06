@@ -1570,6 +1570,11 @@ body.umw-wb-resizing .umw-wb-resizer::after {
   gap: 8px;
 }
 .umw-term-title h2 { margin: 0; }
+.umw-term-dims {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
 .umw-term-actions {
   display: flex;
   align-items: center;
@@ -1578,36 +1583,25 @@ body.umw-wb-resizing .umw-wb-resizer::after {
 }
 .umw-term-out {
   flex: 1;
-  min-height: 220px;
-  max-height: 55vh;
+  min-height: 240px;
+  max-height: 60vh;
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--bg-subtle);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  background: #0e1116;
+  overflow: hidden;
 }
-.umw-term-out:focus {
-  outline: 2px solid var(--ink);
+.umw-term-out:focus-within {
+  outline: 2px solid var(--action);
   outline-offset: -2px;
 }
-.umw-term-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.umw-term-out .xterm {
+  height: 100%;
+  width: 100%;
 }
-.umw-term-bar .input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 5px 10px;
-  font-size: 12.5px;
+.umw-term-out .xterm-viewport {
+  scrollbar-width: thin;
 }
 
 @media (max-width: 960px) {

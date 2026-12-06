@@ -164,6 +164,8 @@ export interface ShellResponse {
 const SAFE_MODULE = /^[a-zA-Z0-9_-]+\.js$/;
 /** Self-hosted Geist files (OFL) plus the license text. */
 const SAFE_FONT = /^[a-zA-Z0-9_.-]+\.(woff2|txt)$/;
+/** Self-hosted vendored browser libraries (e.g. xterm.js + CSS + license). */
+const SAFE_VENDOR = /^[a-zA-Z0-9_.-]+\.(js|css|txt)$/;
 
 function ownPackageRoot(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -494,6 +496,21 @@ export async function resolveShellRequest(
           ? "font/woff2"
           : "text/plain; charset=utf-8",
         body: await readFile(fontPath),
+      };
+    }
+    if (rel.startsWith("vendor/")) {
+      const name = rel.slice("vendor/".length);
+      if (!SAFE_VENDOR.test(name)) return notFound;
+      const vendorPath = join(shellDir, "vendor", name);
+      const contentType = name.endsWith(".js")
+        ? JS
+        : name.endsWith(".css")
+          ? "text/css; charset=utf-8"
+          : "text/plain; charset=utf-8";
+      return {
+        status: 200,
+        contentType,
+        body: await readFile(vendorPath),
       };
     }
     if (rel === "manifest.json") {

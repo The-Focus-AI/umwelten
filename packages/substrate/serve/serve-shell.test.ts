@@ -148,6 +148,30 @@ describe("serve-shell builtInComponents & componentsDir", () => {
       expect(css).toContain(".umw-editor");
       expect(css).toContain(".umw-term");
 
+      const xtermJsRes = await fetch(`${base}/shell/vendor/xterm.js`);
+      expect(xtermJsRes.status).toBe(200);
+      expect(xtermJsRes.headers.get("content-type")).toContain("application/javascript");
+      await execFileAsync(process.execPath, [
+        "--check",
+        join(substrateDir, "shell", "vendor", "xterm.js"),
+      ]);
+
+      const xtermCssRes = await fetch(`${base}/shell/vendor/xterm.css`);
+      expect(xtermCssRes.status).toBe(200);
+      expect(xtermCssRes.headers.get("content-type")).toContain("text/css");
+      expect(await xtermCssRes.text()).toContain(".xterm");
+
+      const xtermLicRes = await fetch(`${base}/shell/vendor/LICENSE-xterm.txt`);
+      expect(xtermLicRes.status).toBe(200);
+      expect(xtermLicRes.headers.get("content-type")).toContain("text/plain");
+
+      const badVendorTraversal = await resolveShellRequest("/shell/vendor/../theme.css");
+      expect(badVendorTraversal?.status).toBe(404);
+      const badVendorEncodedTraversal = await fetch(`${base}/shell/vendor/..%2Ftheme.css`);
+      expect(badVendorEncodedTraversal.status).toBe(404);
+      const badVendorExt = await fetch(`${base}/shell/vendor/xterm.json`);
+      expect(badVendorExt.status).toBe(404);
+
       const themeJsonRes = await fetch(`${base}/shell/theme.json`);
       expect(themeJsonRes.status).toBe(200);
       const themeJson = (await themeJsonRes.json()) as {
