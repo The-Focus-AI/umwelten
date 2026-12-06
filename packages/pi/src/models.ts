@@ -744,6 +744,7 @@ function createAdHocTarget(input: {
 
 export const DEFAULT_LOCAL_LAB_MODEL = "qwen4-35b-a3b-llamacpp";
 export const DEFAULT_OLLAMA_MODEL_PREFERENCE = [
+  "inkling-2-mini:latest",
   "gemma4:26b",
   "gemma4:12b",
   "gemma4:31b",

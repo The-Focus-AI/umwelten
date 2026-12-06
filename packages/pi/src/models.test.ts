@@ -462,6 +462,7 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
             { name: "embeddinggemma-2:latest" },
             { name: "gpt-oss:latest" },
             { name: "gemma4:26b" },
+            { name: "inkling-2-mini:latest" },
           ],
         }),
       );
@@ -517,7 +518,7 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
       });
       expect(mLab.getModel("local", DEFAULT_LOCAL_LAB_MODEL)).toBeDefined();
 
-      // 4. Stopped local-lab falls through to Ollama (preferring gemma4:26b, skipping embeddings)
+      // 4. Stopped local-lab falls through to Ollama (preferring inkling-2-mini:latest, skipping embeddings)
       const mOllama = createModels();
       const ollamaRes = await resolveDefaultRuntimeModel(mOllama, {
         localLabUrl: "http://127.0.0.1:1/v1",
@@ -526,10 +527,10 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
       });
       expect(ollamaRes).toMatchObject({
         provider: "ollama",
-        modelId: "gemma4:26b",
+        modelId: "inkling-2-mini:latest",
         source: "ollama",
       });
-      expect(mOllama.getModel("ollama", "gemma4:26b")).toBeDefined();
+      expect(mOllama.getModel("ollama", "inkling-2-mini:latest")).toBeDefined();
       expect(mOllama.getModel("ollama", "embeddinggemma-2:latest")).toBeUndefined();
 
       // 5. Neither local server running + MYCEL_API_KEY resolves to mycel:default
