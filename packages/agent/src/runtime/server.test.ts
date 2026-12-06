@@ -1002,7 +1002,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       client.send(
         JSON.stringify({
           type: "input",
-          data: 'pwd -P && echo "PROXY=$HTTPS_PROXY" && echo "KEY=${UMWELTEN_TEST_API_KEY:-UNSET}" && echo AGENT_TERM_OK\n',
+          data: 'pwd -P && echo "PROXY=$HTTPS_PROXY" && echo "KEY=${UMWELTEN_TEST_API_KEY:-UNSET}" && printf "AGENT_%s\\n" "TERM_OK"\n',
         }),
       );
 
@@ -1049,7 +1049,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
           const frame = JSON.parse(raw.toString("utf8")) as { type: string; data?: string };
           if (frame.type === "output" && frame.data) nestedChunks.push(frame.data);
         });
-        nestedClient.send("echo NESTED_AGENT_OK\n");
+        nestedClient.send("printf 'NESTED_%s\\n' 'AGENT_OK'\n");
         for (let i = 0; i < 80; i++) {
           if (nestedChunks.join("").includes("NESTED_AGENT_OK")) break;
           await new Promise((r) => setTimeout(r, 25));

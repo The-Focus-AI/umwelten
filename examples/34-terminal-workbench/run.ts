@@ -139,7 +139,7 @@ async function runSmoke(): Promise<number> {
     ws.send(
       JSON.stringify({
         type: "input",
-        data: 'pwd -P && echo "PROXY=$HTTPS_PROXY" && echo "KEY=${LAB34_TEST_API_KEY:-UNSET}" && echo LAB34_TERM_OK\n',
+        data: 'pwd -P && echo "PROXY=$HTTPS_PROXY" && echo "KEY=${LAB34_TEST_API_KEY:-UNSET}" && printf "LAB34_%s\\n" "TERM_OK"\n',
       }),
     );
 
@@ -208,7 +208,7 @@ async function runSmoke(): Promise<number> {
       const frame = JSON.parse(String(ev.data)) as { type: string; data?: string };
       if (frame.type === "output" && frame.data) nestedChunks.push(frame.data);
     });
-    nestedWs.send("echo NESTED_LAB34_OK\n");
+    nestedWs.send("printf 'NESTED_%s\\n' 'LAB34_OK'\n");
     const gotNested = await waitForOutput(nestedChunks, "NESTED_LAB34_OK");
     nestedWs.close();
     await new Promise((r) => setTimeout(r, 40));
