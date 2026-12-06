@@ -1,11 +1,12 @@
 /**
- * Umwelten Shell custom component: `voice-cascaded` (Lab 29)
+ * Umwelten Shell custom component: `voice-cascaded`
  *
- * Zero-dependency plain ESM Substrate panel using AudioWorklet (16kHz PCM16
+ * Zero-dependency plain ESM Substrate panel using shared AudioWorklets (16kHz PCM16
  * capture + 24kHz PCM16 playback ring buffer) over `ws(s)://.../api/voice`.
  */
 
 import { serviceKey } from "../substrate/index.js";
+import { createVoiceAudioPipeline } from "../../api/voice/audio-worklets.js";
 
 const regionKey = serviceKey("shell:region");
 const baseKey = serviceKey("shell:base");
@@ -38,93 +39,6 @@ const STYLE_CSS = `
 .umw-vc-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); }
 `;
 
-const CAPTURE_WORKLET_JS = `
-class Pcm16CaptureProcessor extends AudioWorkletProcessor {
-  constructor(opts) {
-    super();
-    this.ratio = sampleRate / 16000;
-    this.acc = [];
-  }
-  process(inputs) {
-    const input = inputs[0]?.[0];
-    if (!input) return true;
-    let sumSq = 0;
-    for (let i = 0; i < input.length; i++) {
-      sumSq += input[i] * input[i];
-      this.acc.push(input[i]);
-    }
-    const rms = Math.sqrt(sumSq / input.length);
-    const outCount = Math.floor(this.acc.length / this.ratio);
-    if (outCount >= 320) {
-      const pcm = new Int16Array(outCount);
-      for (let i = 0; i < outCount; i++) {
-        const src = Math.min(this.acc.length - 1, Math.floor(i * this.ratio));
-        const s = Math.max(-1, Math.min(1, this.acc[src]));
-        pcm[i] = s < 0 ? s * 32768 : s * 32767;
-      }
-      this.acc.splice(0, Math.floor(outCount * this.ratio));
-      this.port.postMessage({ pcm: pcm.buffer, rms }, [pcm.buffer]);
-    } else {
-      this.port.postMessage({ rms });
-    }
-    return true;
-  }
-}
-registerProcessor("pcm16-capture", Pcm16CaptureProcessor);
-`;
-
-const PLAYBACK_WORKLET_JS = `
-class Pcm24PlaybackProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.queue = [];
-    this.offset = 0;
-    this.ratio = 24000 / sampleRate;
-    this.playing = false;
-    this.port.onmessage = (e) => {
-      if (e.data?.type === "flush") {
-        this.queue = [];
-        this.offset = 0;
-        if (this.playing) {
-          this.playing = false;
-          this.port.postMessage({ type: "playing", active: false });
-        }
-      } else if (e.data?.type === "pcm" && e.data.buffer) {
-        this.queue.push(new Int16Array(e.data.buffer));
-        if (!this.playing) {
-          this.playing = true;
-          this.port.postMessage({ type: "playing", active: true });
-        }
-      }
-    };
-  }
-  process(_inputs, outputs) {
-    const out = outputs[0]?.[0];
-    if (!out) return true;
-    for (let i = 0; i < out.length; i++) {
-      if (this.queue.length === 0) {
-        out[i] = 0;
-        continue;
-      }
-      const cur = this.queue[0];
-      const idx = Math.floor(this.offset);
-      out[i] = idx < cur.length ? cur[idx] / 32768 : 0;
-      this.offset += this.ratio;
-      while (this.queue.length > 0 && Math.floor(this.offset) >= this.queue[0].length) {
-        this.offset -= this.queue[0].length;
-        this.queue.shift();
-      }
-    }
-    if (this.playing && this.queue.length === 0) {
-      this.playing = false;
-      this.port.postMessage({ type: "playing", active: false });
-    }
-    return true;
-  }
-}
-registerProcessor("pcm24-playback", Pcm24PlaybackProcessor);
-`;
-
 export default {
   name: "voice-cascaded",
   inject: [regionKey, baseKey],
@@ -135,7 +49,7 @@ export default {
     wsHttp.protocol = wsHttp.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = wsHttp.href;
 
-    // Default the right pane to this Voice panel (overriding Beats) once adopted
+    // Default the right pane to this Voice panel (overriding Beats) once adopted.
     ctx.declare({
       inject: [workbenchKey],
       apply(_subCtx, subView) {
@@ -249,12 +163,6 @@ export default {
 
     let disposed = false;
     let ws = null;
-    let audioCtx = null;
-    let micStream = null;
-    let micSource = null;
-    let captureNode = null;
-    let silentGain = null;
-    let playbackNode = null;
     let muted = false;
     let echoGate = false;
     let isPlaying = false;
@@ -297,71 +205,23 @@ export default {
       }
     }
 
-    async function ensureAudio() {
-      if (!audioCtx) {
-        audioCtx = new AudioContext();
-        const capUrl = URL.createObjectURL(new Blob([CAPTURE_WORKLET_JS], { type: "application/javascript" }));
-        const playUrl = URL.createObjectURL(new Blob([PLAYBACK_WORKLET_JS], { type: "application/javascript" }));
-        await audioCtx.audioWorklet.addModule(capUrl);
-        await audioCtx.audioWorklet.addModule(playUrl);
-        URL.revokeObjectURL(capUrl);
-        URL.revokeObjectURL(playUrl);
-        playbackNode = new AudioWorkletNode(audioCtx, "pcm24-playback");
-        playbackNode.port.onmessage = (e) => {
-          if (e.data?.type === "playing") {
-            const nextPlaying = Boolean(e.data.active);
-            if (nextPlaying !== isPlaying) {
-              isPlaying = nextPlaying;
-              if (ws?.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: "playback_state", active: isPlaying }));
-              }
-            }
-            if (!isPlaying && !serverSpeaking && micStream) {
-              interimBox.textContent = `Streaming mic audio (TX: ${txFrames} frames @ 16kHz)…`;
-            }
+    const audio = createVoiceAudioPipeline({
+      onPlayingChange(nextPlaying) {
+        if (nextPlaying !== isPlaying) {
+          isPlaying = nextPlaying;
+          if (ws?.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "playback_state", active: isPlaying }));
           }
-        };
-        playbackNode.connect(audioCtx.destination);
-      }
-      if (audioCtx.state === "suspended") await audioCtx.resume();
-    }
-
-    async function toggleMic() {
-      if (micStream) {
-        micStream.getTracks().forEach((t) => t.stop());
-        micStream = null;
-        micSource?.disconnect();
-        micSource = null;
-        captureNode?.disconnect();
-        captureNode = null;
-        silentGain?.disconnect();
-        silentGain = null;
-        micBtn.textContent = "Start Mic";
-        meterFill.style.width = "0%";
-        interimBox.textContent = `Mic stopped (sent ${txFrames} PCM frames).`;
-        return;
-      }
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        appendLog("WebSocket not connected — click Reconnect before starting mic.");
-      }
-      await ensureAudio();
-      micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      });
-      txFrames = 0;
-      micSource = audioCtx.createMediaStreamSource(micStream);
-      captureNode = new AudioWorkletNode(audioCtx, "pcm16-capture");
-      // Connect captureNode through a zero-gain sink so Safari/Chrome keep AudioWorklet active
-      silentGain = audioCtx.createGain();
-      silentGain.gain.value = 0;
-      captureNode.port.onmessage = (e) => {
-        const rms = typeof e.data?.rms === "number" ? e.data.rms : 0;
+        }
+        if (!isPlaying && !serverSpeaking && audio.isMicActive()) {
+          interimBox.textContent = `Streaming mic audio (TX: ${txFrames} frames @ 16kHz)…`;
+        }
+      },
+      onRms(rms) {
         const gated = echoGate && (isPlaying || serverSpeaking);
         meterFill.style.width = `${gated ? 0 : Math.min(100, Math.round(rms * 350))}%`;
-        if (gated) {
-          return;
-        }
-        // Full-duplex instant barge-in: if user speaks over active playback, flush speaker locally right away
+        if (gated) return;
+        // Full-duplex instant barge-in: if user speaks over active playback, flush speaker locally right away.
         if (!echoGate && isPlaying && rms > 0.035) {
           loudWhilePlaying += 1;
           if (loudWhilePlaying >= 3 && Date.now() - lastLocalBargeAt > 600) {
@@ -369,7 +229,7 @@ export default {
             loudWhilePlaying = 0;
             isPlaying = false;
             serverSpeaking = false;
-            flushPlayback();
+            audio.flushPlayback();
             if (ws?.readyState === WebSocket.OPEN) {
               ws.send(JSON.stringify({ type: "playback_state", active: false }));
               ws.send(JSON.stringify({ type: "barge_in", spokenChars }));
@@ -379,24 +239,36 @@ export default {
         } else {
           loudWhilePlaying = 0;
         }
-        if (e.data?.pcm && ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(e.data.pcm);
+      },
+      onPcm16(pcm) {
+        const gated = echoGate && (isPlaying || serverSpeaking);
+        if (gated) return;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(pcm);
           txFrames += 1;
           if (txFrames === 1 || txFrames % 25 === 0) {
             interimBox.textContent = `Streaming mic audio (TX: ${txFrames} frames @ 16kHz)…`;
           }
         }
-      };
-      micSource.connect(captureNode);
-      captureNode.connect(silentGain);
-      silentGain.connect(audioCtx.destination);
+      },
+    });
+
+    async function toggleMic() {
+      if (audio.isMicActive()) {
+        audio.stopMic();
+        micBtn.textContent = "Start Mic";
+        meterFill.style.width = "0%";
+        interimBox.textContent = `Mic stopped (sent ${txFrames} PCM frames).`;
+        return;
+      }
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        appendLog("WebSocket not connected — click Reconnect before starting mic.");
+      }
+      txFrames = 0;
+      await audio.startMic();
       micBtn.textContent = "Stop Mic";
       interimBox.textContent = "Mic active — speak naturally (or click Finish Turn).";
       appendLog("Mic capture started (16kHz PCM16 AudioWorklet)");
-    }
-
-    function flushPlayback() {
-      playbackNode?.port.postMessage({ type: "flush" });
     }
 
     function connect() {
@@ -413,8 +285,7 @@ export default {
         if (disposed || ws !== socket) return;
         if (typeof ev.data !== "string") {
           if (!muted) {
-            await ensureAudio().catch(() => {});
-            playbackNode?.port.postMessage({ type: "pcm", buffer: ev.data }, [ev.data]);
+            await audio.playPcm24(ev.data).catch(() => {});
           }
           return;
         }
@@ -448,7 +319,7 @@ export default {
         } else if (msg.type === "state") {
           serverSpeaking = msg.state === "speaking";
           setState(msg.state, msg.state);
-          if (serverSpeaking && echoGate && micStream) {
+          if (serverSpeaking && echoGate && audio.isMicActive()) {
             interimBox.textContent = "Echo-gated while agent speaks (turn Echo Gate Off for headphones barge-in)";
           }
         } else if (msg.type === "stage") {
@@ -458,7 +329,7 @@ export default {
           appendLog(`[tts -> ${msg.contextId}] "${msg.text}" (${msg.bytes}B)`);
         } else if (msg.type === "interrupt") {
           serverSpeaking = false;
-          flushPlayback();
+          audio.flushPlayback();
           setState("interrupted", `interrupted (${msg.bargeIns})`);
           appendLog(`INTERRUPT: ${msg.reason} (total barge-ins: ${msg.bargeIns})`);
         } else if (msg.type === "turn_done") {
@@ -486,7 +357,7 @@ export default {
     };
 
     pttBtn.onpointerdown = () => {
-      if (!micStream) void toggleMic().catch((err) => appendLog(`Mic error: ${err.message}`));
+      if (!audio.isMicActive()) void toggleMic().catch((err) => appendLog(`Mic error: ${err.message}`));
     };
     const sendEndTurn = () => {
       if (ws?.readyState === WebSocket.OPEN) {
@@ -501,7 +372,7 @@ export default {
     muteBtn.onclick = () => {
       muted = !muted;
       muteBtn.textContent = muted ? "Muted" : "Audio On";
-      if (muted) flushPlayback();
+      if (muted) audio.flushPlayback();
     };
 
     echoBtn.onclick = () => {
@@ -516,7 +387,7 @@ export default {
     };
 
     bargeBtn.onclick = () => {
-      flushPlayback();
+      audio.flushPlayback();
       if (ws?.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "barge_in", spokenChars }));
       }
@@ -542,8 +413,7 @@ export default {
 
     return () => {
       disposed = true;
-      if (micStream) micStream.getTracks().forEach((t) => t.stop());
-      if (audioCtx) void audioCtx.close().catch(() => {});
+      audio.close();
       if (ws) try { ws.close(); } catch {}
       style.remove();
       card.remove();

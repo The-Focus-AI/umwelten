@@ -28,11 +28,11 @@ import {
 import {
   canonicalizeThinkingEffort,
   formatModelSpecString,
-  listMycelModels,
   parseModelSpecString,
   runPiTurn,
   type ThinkingEffort,
 } from "@umwelten/pi";
+import { listMycelModels } from "../_shared/mycel.js";
 import {
   discoverLocalOllamaModels,
   inferModelWeights,

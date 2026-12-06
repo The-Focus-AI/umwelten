@@ -91,6 +91,12 @@ export {
   SkillCatalog,
   memorySkillFiles,
 } from "@modelcontextprotocol/server/ext/skills";
+export {
+  McpServer,
+  createMcpHandler,
+  type McpHttpHandler,
+} from "@modelcontextprotocol/server";
+export { toNodeHandler } from "@modelcontextprotocol/node";
 
 // ── Pi Durable A2A 1.0 Adapter (`@leocavalcante/pi-a2a`) ────────────────
 export {
@@ -105,3 +111,14 @@ export {
   bearerAuth as a2aBearerAuth,
   createA2AServer as createDurableA2AServer,
 } from "@leocavalcante/pi-a2a/server";
+
+// ── A2A → MCP Bridge ────────────────────────────────────────────────────
+export {
+  createA2AToMcpBridge,
+  fetchA2AViewArtifacts,
+  type A2AToMcpBridge,
+  type A2AToMcpBridgeOptions,
+  type FetchA2AViewArtifactsOptions,
+  type A2AViewArtifact,
+  type A2AHeadersInit,
+} from "./a2a/mcp-bridge.js";

@@ -39,6 +39,7 @@ const entries = {
   "mcp-serve": "src/mcp-serve.ts",
   substrate: "src/substrate.ts",
   "substrate-serve": "src/substrate-serve.ts",
+  voice: "src/voice.ts",
 };
 
 // ── 1. Declarations for the entries and the workspace sources they reach ──

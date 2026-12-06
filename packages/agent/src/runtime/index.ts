@@ -41,9 +41,36 @@ export {
 } from "./beats.js";
 
 export {
+  attachTerminalWebSocket,
+  type AttachTerminalWebSocketOptions,
+  type TerminalWebSocketHandler,
+} from "./terminal.js";
+
+export {
+  createAgentMcpHandler,
+  type AgentMcpServerOptions,
+  type AgentMcpSurface,
+  type CreateAgentMcpHandlerParams,
+} from "./mcp.js";
+
+export {
   DEFAULT_SHELL_COMPONENTS,
   serveAgent,
   type ConnectedEndpoint,
   type ServeAgentOptions,
   type RunningAgentServer,
 } from "./server.js";
+
+export {
+  extractModelMessageText,
+  hasRunningTool,
+  observeLiveGeneration,
+  type LiveGenerationHandlers,
+} from "./live.js";
+
+export {
+  createOpenAiCompletionsHandler,
+  type OpenAiClientDisconnectContext,
+  type OpenAiCompletionsHandler,
+  type OpenAiCompletionsHandlerOptions,
+} from "./openai-compat.js";

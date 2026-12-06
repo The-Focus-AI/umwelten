@@ -27,3 +27,9 @@ Yes. A bridge of about 60 lines turns an A2A agent into one MCP tool. An ordinar
 
   3/3 passed
 ```
+
+## Fold-back
+
+- Folded the bridge implementation (`createA2AToMcpBridge`, `fetchA2AViewArtifacts`, and supporting types) into [`packages/protocols/src/a2a/mcp-bridge.ts`](../../packages/protocols/src/a2a/mcp-bridge.ts), re-exported from `@umwelten/protocols` ([`packages/protocols/src/index.ts`](../../packages/protocols/src/index.ts)), with unit/integration coverage in [`packages/protocols/src/a2a/mcp-bridge.test.ts`](../../packages/protocols/src/a2a/mcp-bridge.test.ts).
+- The package bridge uses `McpServer`, `createMcpHandler`, and `toNodeHandler` directly (removing the lab's `createTestMcpServer` and inline `fetchViews`/`startBridge` helpers), exposes `{ toolName, card, path, handle, listen, close }` for standalone serving or mounting on an existing HTTP server, enforces same-origin artifact fetching with `redirect: "error"`, and redacts bearer tokens and `/a2a/ui/` URLs from any error surfaced to the MCP client.
+- `examples/17-a2a-to-mcp-bridge/run.ts` now imports `createA2AToMcpBridge` directly from `@umwelten/protocols`.

@@ -1,7 +1,7 @@
 ---
 title: Cascaded streaming voice on DurableAgent
 track: voice
-status: built
+status: folded
 tests: AudioWorklet PCM capture and streaming STT feed DurableAgent; LiveDoc deltas stream through SpeakabilityChunker to Multi-Context TTS; barge-in flushes audio, cancels TTS context, and calls Conversation.abort().
 needs: [streaming]
 run: pnpm exec tsx examples/29-voice-cascaded-stream/run.ts
@@ -41,6 +41,6 @@ In `examples/29-voice-cascaded-stream/run.ts`, remove `await conv.abort(ctx)` in
 
 ## Files
 
-- [`run.ts`](./run.ts): `serveAgent` + `/api/voice` WebSocket bridge, STT/TTS adapters, and `--smoke`.
-- [`components/voice-cascaded.js`](./components/voice-cascaded.js): Zero-dependency Substrate Shell panel with inline `AudioWorklet` capture & playback ring buffer.
+- [`run.ts`](./run.ts): Thin lab harness wiring `@umwelten/voice`'s `createCascadedVoiceBridge` into `serveAgent`, plus `--smoke` verification.
+- [`FINDINGS.md`](./FINDINGS.md): Findings, gotchas, and Golden Pin smoke results folded into `@umwelten/voice`.
 - [`PROMPT.md`](./PROMPT.md): Prompt to rebuild this lab.

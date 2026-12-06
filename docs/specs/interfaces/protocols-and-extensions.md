@@ -6,7 +6,7 @@ layer: interfaces
 domain: interfaces
 tier: 1
 status: active
-version: 9
+version: 10
 uses:
   - standards/portable-agent-skills@1
   - standards/per-speaker-agent-identity@1
@@ -36,6 +36,7 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 - **[mcp-serve-request-metering]**: `/mcp` accepts only unexpired **access** tokens as bearers (never refresh tokens), and `McpServeConfig.onRequest` reports every authenticated JSON-RPC request (user, OAuth client, method, params, and `clientInfo` from `_meta["io.modelcontextprotocol/clientInfo"]` or `initialize`) before serving it. `apps/focus-skills` uses it to record `skill_users` and `skill_usage` rows, a `SKILL.md` `resources/read` counting as a load.
 - **[mcp-app-tool-visibility]**: A tool whose MCP Apps `_meta.ui.visibility` excludes `"model"` is never offered to the model, and a view's `tools/call` reaches its own MCP server through the agent without starting a model turn or adding to the transcript, while calls to tools the server did not list or did not mark visible to apps are refused.
 - **[a2a-ui-view-artifacts]**: With `createA2ASurface({ uiResources: true })` the agent card advertises `text/html` output, and each completed task carries the `ui://` HTML views its turn produced as URL artifacts on the agent's own origin, served behind the A2A endpoint's authentication with an unguessable per-view MAC and a `sandbox` content security policy.
+- **[a2a-to-mcp-bridge]**: `createA2AToMcpBridge` (`fetchA2AViewArtifacts`) exposes a remote A2A 1.0 agent as one MCP tool on `@modelcontextprotocol/server`, fetches same-origin `text/html` `ui://` artifacts with `redirect: "error"` and the bridge's bearer token, embeds them as MCP `resource` blocks, refuses cross-origin artifact fetches, and never leaks the A2A bearer token or `/a2a/ui/` URLs onto the MCP wire.
 - **[installable-pi-extension-package]**: Loading `@umwelten/pi` into a Pi `ExtensionAPI` host registers `umwelten_session_search`, `umwelten_promote_knowledge`, and `/umwelten-explorations` without duplicating Pi's native provider/`models.json` layer, while `@umwelten/pi/durable` exports the `pi-durable` Harness extensions.
 
 ## Implementation Notes
@@ -56,7 +57,7 @@ Expose Umwelten capabilities through standard network protocols (A2A v1.0, OAuth
 
 ## Verification
 
-1. **Protocols, Pi Extension & Published Binary Check**: Run `pnpm exec vitest run packages/protocols/ packages/pi/ packages/cli/` followed by `pnpm -r build && node packages/umwelten/dist/cli/entry.js --help`.
+1. **Protocols, Pi Extension & Published Binary Check**: Run `pnpm exec vitest run packages/protocols/ packages/pi/ packages/cli/` (covering `packages/protocols/src/a2a/mcp-bridge.test.ts` and `examples/17-a2a-to-mcp-bridge/run.ts --smoke`) followed by `pnpm --filter umwelten build && node packages/umwelten/dist/cli/entry.js --help`.
 2. **MCP Skills Host & Harness Suite**: Run `pnpm exec vitest run packages/protocols/src/mcp packages/agent/src/durable/mcp-skills.test.ts`, then `pnpm run demo:mcp-skills` (chat host ↔ skill server end to end), `pnpm run demo:focus-skills` (GitHub sign-in against a fake upstream, 15 skills, a load, usage rows) and, with the skill server running on `7701`, `pnpm run demo:mcp-skills:conformance`.
 3. **Views and two-way apps**: `pnpm exec tsx examples/13-ui-views-from-tools/run.ts --smoke` (model gets a summary, the user a view), `pnpm exec tsx examples/23-a2a-view-artifacts/run.ts --smoke` (A2A view artifacts behind a bearer token; a view server that skips authentication fails it) and `pnpm run demo:mcp-skills` (the board view's app-only call runs through the host, not the model or transcript); `pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts` exits 0 with 9 PASS lines (app-only visibility, view calls without a model turn, model round trip, `ui://` vs text split).
 

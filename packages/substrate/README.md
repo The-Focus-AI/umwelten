@@ -190,6 +190,13 @@ reserve a server tool that calls a model for a narrow non-conversational
 operation. Full-stack component manifests and server `backend.ts` modules are
 a later layer over this capability boundary, not current substrate APIs.
 
+## Umwelten Shell (`@umwelten/substrate/serve`)
+
+`createShellHandler`, `resolveShellRequest`, and `listShellComponents` serve the zero-build plain-ESM Shell (`/shell/`), solo panel pages (`/shell/solo/<id>/`), `design.md` theming (`parseDesignMd`, `compileThemeCss`, `THEME_PRESETS`, `DENSITY_PRESETS`), and 17 built-in components under `shell/components/`:
+
+- **Swappable ADR 0034 Layouts**: `workbench-layout` (3-rail IDE with zero DOM re-parenting), `bottom-dock-layout` (full-width stage + collapsible bottom drawer), and `focus-layout` (single-stage pill switcher).
+- **Built-In Panels**: `chat`, `beats` (dual-scope Session & Beats), `connections`, `workspace`, `terminal`, `traces`, `fleet-connections`, `kpi-strip`, `data-table`, `markdown-doc`, `detail-inspector`, `activity-log`, `form-panel`, and `theme-switcher`.
+
 ```bash
 pnpm --filter @umwelten/substrate test:run
 pnpm --filter @umwelten/substrate example

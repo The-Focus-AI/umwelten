@@ -1,7 +1,7 @@
 ---
 title: Managed voice edge BYO-LLM bridge
 track: voice
-status: built
+status: folded
 tests: OpenAI-compatible streaming /api/v1/chat/completions fronts DurableAgent for ElevenLabs Agents, Deepgram Voice Agent API, or Vapi; durable tools execute normally; HTTP disconnect triggers conv.abort().
 needs: [streaming, tool-calling]
 run: pnpm exec tsx examples/30-voice-byo-llm-bridge/run.ts
@@ -41,6 +41,6 @@ In `examples/30-voice-byo-llm-bridge/run.ts`, remove the `conv.abort(ctx)` call 
 
 ## Files
 
-- [`run.ts`](./run.ts): `serveAgent` + `/api/v1/chat/completions` SSE bridge, `/api/voice-edge/{events,configs}`, and `--smoke`.
-- [`components/voice-byo-edge.js`](./components/voice-byo-edge.js): Zero-dependency Substrate Shell simulator + vendor config inspector.
+- [`run.ts`](./run.ts): Thin lab harness wiring `@umwelten/voice`'s `createByoLlmVoiceBridge` into `serveAgent`, plus `--smoke` verification.
+- [`FINDINGS.md`](./FINDINGS.md): Findings, gotchas, and Golden Pin smoke results folded into `@umwelten/voice`.
 - [`PROMPT.md`](./PROMPT.md): Prompt to rebuild this lab.

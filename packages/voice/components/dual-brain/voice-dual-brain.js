@@ -1,12 +1,13 @@
 /**
- * Umwelten Shell custom component: `voice-dual-brain` (Lab 31)
+ * Umwelten Shell custom component: `voice-dual-brain`
  *
- * Two-lane Substrate inspector for Prototype 3:
+ * Two-lane Substrate inspector for Dual-Brain Voice:
  *  - Fast Talker (`gemini-3.8-live` S2S audio + fillers + sessionResumption)
  *  - Durable Thinker (`DurableAgent` NON_BLOCKING delegated tasks + tools)
  */
 
 import { serviceKey } from "../substrate/index.js";
+import { createVoiceAudioPipeline } from "../../api/voice/audio-worklets.js";
 
 const regionKey = serviceKey("shell:region");
 const baseKey = serviceKey("shell:base");
@@ -36,69 +37,6 @@ const STYLE_CSS = `
 .umw-db-form { display: flex; gap: 6px; }
 .umw-db-form .input { flex: 1; }
 .umw-db-meta { font-size: 12px; color: var(--ink-3); }
-`;
-
-const CAPTURE_WORKLET_JS = `
-class DualPcm16Capture extends AudioWorkletProcessor {
-  constructor() { super(); this.ratio = sampleRate / 16000; this.acc = []; }
-  process(inputs) {
-    const input = inputs[0]?.[0];
-    if (!input) return true;
-    let sumSq = 0;
-    for (let i = 0; i < input.length; i++) {
-      sumSq += input[i] * input[i];
-      this.acc.push(input[i]);
-    }
-    const rms = Math.sqrt(sumSq / input.length);
-    const outCount = Math.floor(this.acc.length / this.ratio);
-    if (outCount >= 320) {
-      const pcm = new Int16Array(outCount);
-      for (let i = 0; i < outCount; i++) {
-        const src = Math.min(this.acc.length - 1, Math.floor(i * this.ratio));
-        const s = Math.max(-1, Math.min(1, this.acc[src]));
-        pcm[i] = s < 0 ? s * 32768 : s * 32767;
-      }
-      this.acc.splice(0, Math.floor(outCount * this.ratio));
-      this.port.postMessage({ pcm: pcm.buffer, rms }, [pcm.buffer]);
-    } else {
-      this.port.postMessage({ rms });
-    }
-    return true;
-  }
-}
-registerProcessor("dual-pcm16-capture", DualPcm16Capture);
-`;
-
-const PLAYBACK_WORKLET_JS = `
-class DualPcm24Playback extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.queue = [];
-    this.offset = 0;
-    this.ratio = 24000 / sampleRate;
-    this.port.onmessage = (e) => {
-      if (e.data?.type === "flush") { this.queue = []; this.offset = 0; }
-      else if (e.data?.type === "pcm" && e.data.buffer) this.queue.push(new Int16Array(e.data.buffer));
-    };
-  }
-  process(_inputs, outputs) {
-    const out = outputs[0]?.[0];
-    if (!out) return true;
-    for (let i = 0; i < out.length; i++) {
-      if (this.queue.length === 0) { out[i] = 0; continue; }
-      const cur = this.queue[0];
-      const idx = Math.floor(this.offset);
-      out[i] = idx < cur.length ? cur[idx] / 32768 : 0;
-      this.offset += this.ratio;
-      while (this.queue.length > 0 && Math.floor(this.offset) >= this.queue[0].length) {
-        this.offset -= this.queue[0].length;
-        this.queue.shift();
-      }
-    }
-    return true;
-  }
-}
-registerProcessor("dual-pcm24-playback", DualPcm24Playback);
 `;
 
 export default {
@@ -232,12 +170,6 @@ export default {
 
     let disposed = false;
     let ws = null;
-    let audioCtx = null;
-    let micStream = null;
-    let micSource = null;
-    let captureNode = null;
-    let silentGain = null;
-    let playbackNode = null;
     let txFrames = 0;
 
     function pushLog(el, line) {
@@ -247,64 +179,34 @@ export default {
       el.scrollTop = el.scrollHeight;
     }
 
-    async function ensureAudio() {
-      if (!audioCtx) {
-        audioCtx = new AudioContext();
-        const capUrl = URL.createObjectURL(new Blob([CAPTURE_WORKLET_JS], { type: "application/javascript" }));
-        const playUrl = URL.createObjectURL(new Blob([PLAYBACK_WORKLET_JS], { type: "application/javascript" }));
-        await audioCtx.audioWorklet.addModule(capUrl);
-        await audioCtx.audioWorklet.addModule(playUrl);
-        URL.revokeObjectURL(capUrl);
-        URL.revokeObjectURL(playUrl);
-        playbackNode = new AudioWorkletNode(audioCtx, "dual-pcm24-playback");
-        playbackNode.connect(audioCtx.destination);
-      }
-      if (audioCtx.state === "suspended") await audioCtx.resume();
-    }
-
-    async function toggleMic() {
-      if (micStream) {
-        micStream.getTracks().forEach((t) => t.stop());
-        micStream = null;
-        micSource?.disconnect();
-        micSource = null;
-        captureNode?.disconnect();
-        captureNode = null;
-        silentGain?.disconnect();
-        silentGain = null;
-        micBtn.textContent = "Start Mic";
-        meterFill.style.width = "0%";
-        liveStrip.textContent = "Mic idle — click Start Mic or type below.";
-        pushLog(talkerLog, `Mic stopped (TX: ${txFrames} frames)`);
-        return;
-      }
-      await ensureAudio();
-      micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      });
-      txFrames = 0;
-      micSource = audioCtx.createMediaStreamSource(micStream);
-      captureNode = new AudioWorkletNode(audioCtx, "dual-pcm16-capture");
-      silentGain = audioCtx.createGain();
-      silentGain.gain.value = 0;
-      captureNode.port.onmessage = (e) => {
-        const data = e.data;
-        if (typeof data?.rms === "number") {
-          const pct = Math.min(100, Math.round(data.rms * 360));
-          meterFill.style.width = `${pct}%`;
-        }
-        if (data?.pcm && ws?.readyState === WebSocket.OPEN) {
-          ws.send(data.pcm);
+    const audio = createVoiceAudioPipeline({
+      onRms(rms) {
+        const pct = Math.min(100, Math.round(rms * 360));
+        meterFill.style.width = `${pct}%`;
+      },
+      onPcm16(pcm) {
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(pcm);
           txFrames += 1;
           if (txFrames === 1) {
             liveStrip.textContent = "Listening — streaming 16kHz PCM16 to Gemini Live…";
             pushLog(talkerLog, "Streaming 16kHz PCM16 audio frames to Talker…");
           }
         }
-      };
-      micSource.connect(captureNode);
-      captureNode.connect(silentGain);
-      silentGain.connect(audioCtx.destination);
+      },
+    });
+
+    async function toggleMic() {
+      if (audio.isMicActive()) {
+        audio.stopMic();
+        micBtn.textContent = "Start Mic";
+        meterFill.style.width = "0%";
+        liveStrip.textContent = "Mic idle — click Start Mic or type below.";
+        pushLog(talkerLog, `Mic stopped (TX: ${txFrames} frames)`);
+        return;
+      }
+      txFrames = 0;
+      await audio.startMic();
       micBtn.textContent = "Stop Mic";
       pushLog(talkerLog, "Mic started (16kHz PCM16)");
     }
@@ -318,8 +220,7 @@ export default {
       socket.onmessage = async (ev) => {
         if (disposed || ws !== socket) return;
         if (typeof ev.data !== "string") {
-          await ensureAudio().catch(() => {});
-          playbackNode?.port.postMessage({ type: "pcm", buffer: ev.data }, [ev.data]);
+          await audio.playPcm24(ev.data).catch(() => {});
           return;
         }
         const msg = JSON.parse(ev.data);
@@ -368,7 +269,7 @@ export default {
             liveStrip.textContent = `Talker: ${msg.text}`;
           }
         } else if (msg.type === "turn_done") {
-          liveStrip.textContent = micStream ? "Listening…" : "Idle — click Start Mic or type below.";
+          liveStrip.textContent = audio.isMicActive() ? "Listening…" : "Idle — click Start Mic or type below.";
         } else if (msg.type === "non_blocking_call") {
           pushLog(talkerLog, `-> NON_BLOCKING ${msg.name}()`);
         } else if (msg.type === "goaway") {
@@ -380,9 +281,9 @@ export default {
         } else if (msg.type === "thinker_done") {
           pushLog(thinkerLog, `Done (#${msg.answerEntryId}): ${msg.text}`);
         } else if (msg.type === "interrupt") {
-          playbackNode?.port.postMessage({ type: "flush" });
+          audio.flushPlayback();
           pushLog(talkerLog, `INTERRUPT (${msg.source})`);
-          pushLog(thinkerLog, `Aborted (${msg.source})`);
+          pushLog(thinkerLog, msg.toolPreserved ? `Preserved running tool (${msg.source})` : `Aborted (${msg.source})`);
         } else if (msg.type === "error") {
           pushLog(talkerLog, `ERROR: ${msg.message}`);
         }
@@ -401,13 +302,13 @@ export default {
     delegateBtn.onclick = () => ws?.send(JSON.stringify({ type: "utterance", text: "Please run project check." }));
     voiceSelect.onchange = () => {
       if (!voiceSelect.value || ws?.readyState !== WebSocket.OPEN) return;
-      playbackNode?.port.postMessage({ type: "flush" });
+      audio.flushPlayback();
       ws.send(JSON.stringify({ type: "set_voice", voice: voiceSelect.value }));
     };
 
     goAwayBtn.onclick = () => ws?.send(JSON.stringify({ type: "simulate_goaway" }));
     bargeBtn.onclick = () => {
-      playbackNode?.port.postMessage({ type: "flush" });
+      audio.flushPlayback();
       ws?.send(JSON.stringify({ type: "barge_in" }));
     };
 
@@ -423,8 +324,7 @@ export default {
 
     return () => {
       disposed = true;
-      if (micStream) micStream.getTracks().forEach((t) => t.stop());
-      if (audioCtx) void audioCtx.close().catch(() => {});
+      audio.close();
       if (ws) try { ws.close(); } catch {}
       style.remove();
       card.remove();

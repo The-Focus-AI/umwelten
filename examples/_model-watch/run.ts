@@ -32,12 +32,12 @@ import {
   canonicalizeThinkingEffort,
   formatModelSpecString,
   getCatalogModelInfo,
-  listMycelModels,
   parseModelSpecString,
   runPiTurn,
   type ModelSpec,
   type ThinkingEffort,
 } from "@umwelten/pi";
+import { listMycelModels } from "../_shared/mycel.js";
 import {
   calculatorTool,
   createJevBackend,

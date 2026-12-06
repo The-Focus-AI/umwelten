@@ -1,6 +1,6 @@
 /**
  * Direct `@earendil-works/pi-ai` model resolution, uncapped turn execution,
- * structured output, and Mycel Exchange HTTP helpers.
+ * and structured output helpers.
  *
  * Replaces legacy `cognition/`, `Stimulus`, `Interaction`, and `BaseModelRunner`
  * with a thin helper layer directly on `@earendil-works/pi-ai`.
@@ -252,19 +252,6 @@ const LOCAL_AND_EXCHANGE_ENDPOINTS: Record<string, LocalEndpointDefaults> = {
       (process.env.MLX_HOST ?? "http://127.0.0.1:8000/v1").replace(/\/$/, ""),
     extraBody: { enable_thinking: false, reasoning_effort: "none" },
   },
-  mycel: {
-    baseUrl: () =>
-      `${(process.env.MYCEL_URL ?? "http://localhost:7438").replace(/\/$/, "")}/v1`,
-    apiKey: () => process.env.MYCEL_API_KEY,
-    headers: () => {
-      const endUser =
-        process.env.MYCEL_END_USER?.trim() ||
-        process.env.HABITAT_ID?.trim() ||
-        process.env.USER ||
-        "pi-user";
-      return { "X-Mycel-End-User": endUser };
-    },
-  },
 };
 
 const VALID_EFFORTS = new Set<ThinkingEffort>([
@@ -485,137 +472,6 @@ export function registerPiProvider(provider: PiProvider): void {
   getPiModels().setProvider(provider);
 }
 
-/**
- * The OpenAI-completions API for Mycel. pi-ai's streamSimple always sends
- * `max_tokens`, falling back to `model.maxTokens`; reasoning and the answer
- * share that budget, so a default cap can end a turn mid-thought with no
- * reply. Mycel requests cap output only when the caller asks to.
- */
-function mycelCompletionsApi() {
-  const completions = openAICompletionsApi();
-  const streamSimple: typeof completions.streamSimple = (model, context, streamOptions) =>
-    completions.streamSimple(
-      model,
-      context,
-      streamOptions?.maxTokens
-        ? streamOptions
-        : {
-            ...streamOptions,
-            onPayload: async (payload, payloadModel) => {
-              const next = ((await streamOptions?.onPayload?.(payload, payloadModel)) ??
-                payload) as Record<string, unknown>;
-              const { max_tokens: _cap, max_completion_tokens: _cap2, ...rest } = next;
-              return rest;
-            },
-          },
-    );
-  return { ...completions, streamSimple };
-}
-
-export async function registerMycelProviderOn(
-  targetModels: MutableModels = getPiModels(),
-  options?: {
-    apiKey?: string;
-    baseUrl?: string;
-    endUser?: string;
-    extraModelIds?: string[];
-  },
-): Promise<void> {
-  const rawBase = (
-    options?.baseUrl ??
-    process.env.MYCEL_URL ??
-    "http://localhost:7438"
-  ).replace(/\/$/, "");
-  const baseUrl = rawBase.endsWith("/v1") ? rawBase : `${rawBase}/v1`;
-  const apiKey = options?.apiKey ?? process.env.MYCEL_API_KEY;
-  const endUser =
-    options?.endUser?.trim() ||
-    process.env.MYCEL_END_USER?.trim() ||
-    process.env.HABITAT_ID?.trim() ||
-    "gaia-host";
-
-  const headers = { "X-Mycel-End-User": endUser };
-  const discovered = new Map<
-    string,
-    { cost: typeof DEFAULT_COST; contextLength?: number; maxOutputTokens?: number }
-  >();
-  discovered.set("default", { cost: DEFAULT_COST });
-  for (const id of options?.extraModelIds ?? []) {
-    discovered.set(id, { cost: DEFAULT_COST });
-  }
-
-  if (apiKey || process.env.MYCEL_URL) {
-    try {
-      const cat = await listMycelModels(apiKey, rawBase);
-      for (const entry of cat) {
-        discovered.set(entry.name, {
-          cost: {
-            input: entry.costs?.promptTokens ?? 0,
-            output: entry.costs?.completionTokens ?? 0,
-            cacheRead: entry.costs?.promptTokens ?? 0,
-            cacheWrite: 0,
-          },
-          contextLength: entry.contextLength,
-          maxOutputTokens: entry.maxOutputTokens,
-        });
-      }
-    } catch {
-      // Keep seed model IDs when catalogue is temporarily unreachable at boot
-    }
-  }
-
-  const piModelList: PiModel<"openai-completions">[] = Array.from(
-    discovered.entries(),
-  ).map(([id, { cost, contextLength, maxOutputTokens }]) => ({
-    id,
-    name: id,
-    api: "openai-completions",
-    provider: "mycel",
-    baseUrl,
-    input: ["text", "image"],
-    cost,
-    reasoning: true,
-    // Limits come only from Mycel's catalogue; an unpublished limit is 0
-    // (unknown), never a guess. pi-durable skips threshold compaction at
-    // contextWindow 0 and still compacts on a provider overflow error.
-    // Requests carry `max_tokens` only when the caller sets one.
-    contextWindow: contextLength ?? 0,
-    maxTokens: maxOutputTokens ?? 0,
-    compat: {
-      supportsUsageInStreaming: true,
-      maxTokensField: "max_tokens",
-      // Mycel relays to OpenRouter-style upstreams that cache only at explicit
-      // `cache_control` breakpoints; without them Anthropic models never cache.
-      cacheControlFormat: "anthropic",
-    },
-    headers,
-  }));
-
-  targetModels.setProvider(
-    createProvider({
-      id: "mycel",
-      name: "Mycel Exchange",
-      baseUrl,
-      headers,
-      auth: {
-        apiKey: {
-          name: "Mycel API key",
-          resolve: async () => ({
-            source: "explicit",
-            auth: {
-              apiKey: apiKey || "local-keyless",
-              baseUrl,
-              headers,
-            },
-          }),
-        },
-      },
-      models: piModelList as PiModel<PiApi>[],
-      api: mycelCompletionsApi(),
-    }),
-  );
-}
-
 export interface ResolvedPiInvocationTarget {
   models: MutableModels;
   piModel: PiModel<PiApi>;
@@ -658,7 +514,7 @@ export async function resolvePiModel(
   const endpointDefaults = LOCAL_AND_EXCHANGE_ENDPOINTS[providerId];
 
   if (spec.baseUrl) {
-    if (providerId !== "mycel") ensureLocalFetchDispatcher();
+    ensureLocalFetchDispatcher();
     const baseUrl = normalizeOpenAiBaseUrl(spec.baseUrl);
     const mergedExtraBody =
       endpointDefaults?.extraBody || spec.extraBody
@@ -681,9 +537,6 @@ export async function resolvePiModel(
       headers: endpointDefaults?.headers?.(),
       extraBody: mergedExtraBody,
       cost,
-      ...(providerId === "mycel"
-        ? { limits: { contextWindow: spec.contextLength ?? 0, maxTokens: spec.maxOutputTokens ?? 0 } }
-        : {}),
     });
   }
 
@@ -759,50 +612,20 @@ export async function resolvePiModel(
 
   const endpoint = LOCAL_AND_EXCHANGE_ENDPOINTS[spec.provider];
   if (endpoint) {
-    if (spec.provider !== "mycel") ensureLocalFetchDispatcher();
-    if (spec.provider === "mycel" && !process.env.MYCEL_API_KEY && !process.env.MYCEL_URL) {
-      throw new Error("MYCEL_API_KEY or MYCEL_URL is required for Mycel calls");
-    }
+    ensureLocalFetchDispatcher();
     const headers = endpoint.headers?.();
     const mergedExtraBody =
       endpoint.extraBody || spec.extraBody
         ? mergePayloadObjects(endpoint.extraBody ?? {}, spec.extraBody ?? {})
         : undefined;
-    let cost = DEFAULT_COST;
-    let limits: { contextWindow: number; maxTokens: number } | undefined =
-      spec.provider === "mycel"
-        ? { contextWindow: spec.contextLength ?? 0, maxTokens: spec.maxOutputTokens ?? 0 }
-        : undefined;
-    if (spec.costs) {
-      cost = {
-        input: spec.costs.promptTokens,
-        output: spec.costs.completionTokens,
-        cacheRead: spec.costs.cachedInputTokens ?? spec.costs.promptTokens,
-        cacheWrite: spec.costs.cacheWriteTokens ?? 0,
-      };
-    } else if (spec.provider === "mycel") {
-      try {
-        const catalogue = await listMycelModels(
-          process.env.MYCEL_API_KEY,
-          process.env.MYCEL_URL,
-        );
-        const entry = catalogue.find((m) => m.name === spec.name);
-        limits = {
-          contextWindow: spec.contextLength ?? entry?.contextLength ?? 0,
-          maxTokens: spec.maxOutputTokens ?? entry?.maxOutputTokens ?? 0,
-        };
-        if (entry?.costs) {
-          cost = {
-            input: entry.costs.promptTokens,
-            output: entry.costs.completionTokens,
-            cacheRead: entry.costs.promptTokens,
-            cacheWrite: 0,
-          };
+    const cost = spec.costs
+      ? {
+          input: spec.costs.promptTokens,
+          output: spec.costs.completionTokens,
+          cacheRead: spec.costs.cachedInputTokens ?? spec.costs.promptTokens,
+          cacheWrite: spec.costs.cacheWriteTokens ?? 0,
         }
-      } catch {
-        // Proceed with zero cost metadata when /v1/models is unreachable
-      }
-    }
+      : DEFAULT_COST;
 
     return createAdHocTarget({
       providerId: spec.provider,
@@ -813,7 +636,6 @@ export async function resolvePiModel(
       headers,
       extraBody: mergedExtraBody,
       cost,
-      ...(limits ? { limits } : {}),
     });
   }
 
@@ -831,8 +653,6 @@ function createAdHocTarget(input: {
   headers?: Record<string, string>;
   extraBody?: Record<string, unknown>;
   cost?: typeof DEFAULT_COST;
-  /** Mycel only: limits from its catalogue; unpublished limits are 0 (unknown). */
-  limits?: { contextWindow: number; maxTokens: number };
 }): ResolvedPiInvocationTarget {
   const piModel: PiModel<typeof input.api> = {
     id: input.modelId,
@@ -843,10 +663,8 @@ function createAdHocTarget(input: {
     input: ["text", "image"],
     cost: input.cost ?? DEFAULT_COST,
     reasoning: true,
-    contextWindow:
-      input.limits?.contextWindow ??
-      (input.api === "google-generative-ai" ? 1048576 : 131072),
-    maxTokens: input.limits?.maxTokens ?? (input.api === "anthropic-messages" ? 64000 : 32768),
+    contextWindow: input.api === "google-generative-ai" ? 1048576 : 131072,
+    maxTokens: input.api === "anthropic-messages" ? 64000 : 32768,
     ...(input.api === "openai-completions"
       ? {
           compat: {
@@ -854,9 +672,6 @@ function createAdHocTarget(input: {
             maxTokensField: "max_tokens" as const,
             ...(input.providerId === "openrouter"
               ? { thinkingFormat: "openrouter" as const }
-              : {}),
-            ...(input.providerId === "mycel"
-              ? { cacheControlFormat: "anthropic" as const }
               : {}),
           },
         }
@@ -869,9 +684,7 @@ function createAdHocTarget(input: {
       ? anthropicMessagesApi()
       : input.api === "google-generative-ai"
         ? googleGenerativeAIApi()
-        : input.providerId === "mycel"
-          ? mycelCompletionsApi()
-          : openAICompletionsApi();
+        : openAICompletionsApi();
 
   const models = createModels({
     identity: { userAgent: { custom: "umwelten/0.7.1" }, attribution: null },
@@ -1528,141 +1341,6 @@ export async function runPiStructuredObject<T>(input: {
       costUsd: stepCostUsd,
       durationMs: Date.now() - started,
       stopReason: assistantMsg.stopReason,
-    },
-  };
-}
-
-// ── Mycel Exchange HTTP Helpers ──────────────────────────────────────────────
-
-export interface MycelAIOptions {
-  apiKey: string;
-  endUser: string;
-  baseUrl?: string;
-  requiredCapabilities?: string[];
-  requiredGuarantees?: string[];
-  fetch?: typeof fetch;
-}
-
-export async function listMycelModels(
-  apiKey?: string,
-  baseUrl?: string,
-): Promise<ModelSpec[]> {
-  const base = (
-    baseUrl ??
-    process.env.MYCEL_URL ??
-    "http://localhost:7438"
-  ).replace(/\/$/, "");
-  const res = await fetch(`${base}/v1/models`, {
-    headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-  });
-  const data = (await res.json()) as {
-    data?: Array<{
-      id: string;
-      pricing?: { prompt?: number; completion?: number };
-      context_length?: number;
-      max_completion_tokens?: number;
-    }>;
-    error?: unknown;
-  };
-  if (!res.ok || !Array.isArray(data?.data)) {
-    throw new Error(
-      `Exchange API error: ${String(data?.error ?? res.statusText ?? "unexpected response format")}`,
-    );
-  }
-  return data.data.map((m) => ({
-    provider: "mycel",
-    name: m.id,
-    contextLength: m.context_length,
-    maxOutputTokens: m.max_completion_tokens,
-    costs: {
-      promptTokens: m.pricing?.prompt ?? 0,
-      completionTokens: m.pricing?.completion ?? 0,
-    },
-  }));
-}
-
-export function createMycelAI(options: MycelAIOptions) {
-  const base = (
-    options.baseUrl ??
-    process.env.MYCEL_URL ??
-    "http://localhost:7438"
-  ).replace(/\/$/, "");
-  if (!options.apiKey) throw new Error("Mycel requires an Application credential.");
-  if (!options.endUser.trim()) throw new Error("Mycel requires a stable End User.");
-
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${options.apiKey}`,
-    "X-Mycel-End-User": options.endUser,
-    ...(options.requiredCapabilities?.length
-      ? { "X-Exchange-Require-Capability": options.requiredCapabilities.join(",") }
-      : {}),
-    ...(options.requiredGuarantees?.length
-      ? { "X-Exchange-Require-Guarantee": options.requiredGuarantees.join(",") }
-      : {}),
-  };
-
-  const fn = options.fetch ?? globalThis.fetch;
-
-  return {
-    async embed(modelId: string, value: string) {
-      const res = await fn(`${base}/v1/embeddings`, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ model: modelId, input: value }),
-      });
-      if (!res.ok) {
-        throw new Error(`Mycel embeddings failed (${res.status}): ${await res.text()}`);
-      }
-      const json = (await res.json()) as {
-        data?: Array<{ embedding: number[] }>;
-        model?: string;
-      };
-      return {
-        embedding: json.data?.[0]?.embedding ?? [],
-        model: json.model ?? modelId,
-      };
-    },
-    async generateImage(modelId: string, prompt: string) {
-      const res = await fn(`${base}/v1/images/generations`, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({
-          model: modelId,
-          prompt,
-          response_format: "b64_json",
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`Mycel image generation failed (${res.status}): ${await res.text()}`);
-      }
-      const json = (await res.json()) as { data?: Array<{ b64_json?: string }> };
-      return { image: { base64: json.data?.[0]?.b64_json ?? "" } };
-    },
-    async transcribe(
-      modelId: string,
-      audio: Uint8Array,
-      filename = "audio.wav",
-    ) {
-      const form = new FormData();
-      form.append("model", modelId);
-      form.append(
-        "file",
-        new Blob([audio.slice().buffer], { type: "audio/wav" }),
-        filename,
-      );
-      const res = await fn(`${base}/v1/audio/transcriptions`, {
-        method: "POST",
-        headers,
-        body: form,
-      });
-      if (!res.ok) {
-        throw new Error(`Mycel transcription failed (${res.status}): ${await res.text()}`);
-      }
-      return (await res.json()) as {
-        text: string;
-        language?: string;
-        duration?: number;
-      };
     },
   };
 }

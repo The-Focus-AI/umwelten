@@ -1,5 +1,5 @@
 /**
- * End to end: the mcp-skills-chat agent against the Focus skills server
+ * End to end: `serveAgent()` against the Focus skills server
  * (apps/focus-skills), with a fake GitHub OAuth upstream and the memory store.
  *
  * Signs in (DCR + PKCE → GitHub), lists the 15 standards skills, loads one
@@ -13,10 +13,13 @@ import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createModels } from "@earendil-works/pi-ai";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import { serveAgent } from "@umwelten/agent";
 import { createFocusSkillsHandler } from "../../apps/focus-skills/src/app.js";
 import { MemoryUsageStore } from "../../apps/focus-skills/src/usage.js";
 import { fetchSkills } from "../../apps/focus-skills/scripts/fetch-skills.js";
-import { startAgent } from "./agent.js";
+import { installDemoModel } from "./demo-model.js";
 
 const listen = (s: Server) =>
   new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as { port: number }).port)));
@@ -73,7 +76,19 @@ const handler = await createFocusSkillsHandler({
 const focus = createServer((req, res) => void handler(req, res));
 const focusPort = await listen(focus);
 const authDir = await mkdtemp(join(tmpdir(), "focus-skills-auth-"));
-const agent = await startAgent({ port: 0, oauthPort: 3400 + Math.floor(Math.random() * 1000), authDir });
+const models = createModels();
+const demo = installDemoModel(models);
+const srv = await serveAgent({
+  id: "skills-agent",
+  name: "skills-agent",
+  storage: new MemoryStorage(),
+  models,
+  model: { provider: demo.provider, modelId: demo.modelId },
+  oauthPort: 3400 + Math.floor(Math.random() * 1000),
+  authDir,
+  sandbox: false,
+  mcpServer: false,
+});
 
 type State = {
   busy: boolean;
@@ -82,7 +97,8 @@ type State = {
   messages: Array<{ role: string; text: string; toolName?: string; isError?: boolean }>;
 };
 const api = async <T>(path: string, body?: unknown): Promise<T> => {
-  const r = await fetch(agent.url + path, body ? { method: "POST", body: JSON.stringify(body) } : {});
+  if (body !== undefined) demo.topUp();
+  const r = await fetch(srv.url + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   const j = (await r.json()) as T & { error?: string };
   if (!r.ok) throw new Error(j.error);
   return j;
@@ -148,7 +164,7 @@ try {
   console.table(usage.map((u) => ({ method: u.method, uri: u.uri, load: u.skill_load, client: `${u.client_name}@${u.client_version}` })));
   console.log("\nfocus-skills e2e: all checks passed");
 } finally {
-  await agent.close();
+  await srv.close();
   focus.closeAllConnections();
   focus.close();
   github.closeAllConnections();

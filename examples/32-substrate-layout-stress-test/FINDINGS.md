@@ -10,3 +10,12 @@ Inspecting `@umwelten/substrate/shell/components/workbench-layout.js`, `theme.cs
 6. **Origin-wide `localStorage` collision:** `umw.workbench.v1` shared one key across `/shell/` and `/agents/<id>/shell/`. **Fix:** Scoped persistence to `umw.workbench.v2:${pathname}`.
 7. **Gaia `fleet-inspector` tab lookup & topbar order:** `b.textContent === "Inspector"` missed `"Inspector (2)"` in split mode. **Fix:** Use `serviceKey("shell:workbench")` (`openRightTab("fleet-inspector")`) with `[data-panel-id="fleet-inspector"]` fallback and consistent topbar button ordering.
 8. **Solo-page guard & non-panel filtering:** `workbench-layout` now no-ops without `header.topbar` (unless `forceMount: true`) and skips `<style>`, `<script>`, `<dialog>`, and `[data-workbench-ignore="true"]`.
+
+## Fold-Back: Promoted Built-in Layouts
+
+The two alternate ADR 0034 layouts validated in Lab 32 have been promoted into `@umwelten/substrate`:
+
+- `packages/substrate/shell/components/bottom-dock-layout.js` (exported `name: "bottom-dock-layout"`) — full-width top center stage with a collapsible, drag-resizable bottom dock drawer, zero DOM re-parenting, and clean LIFO disposal back to `shell:region`.
+- `packages/substrate/shell/components/focus-layout.js` (exported `name: "focus-layout"`) — distraction-free centered single-stage layout with top pill switcher, zero DOM re-parenting, solo-page guard, and clean LIFO disposal back to `shell:region`.
+
+`/custom-layout/shell/` in `examples/32-substrate-layout-stress-test/run.ts` now references `"bottom-dock-layout"` and `"focus-layout"` via `builtInComponents` instead of custom Lab 32 files, and the mock `/api/terminal` server uses `WebSocketServer({ noServer: true })` from `ws`.

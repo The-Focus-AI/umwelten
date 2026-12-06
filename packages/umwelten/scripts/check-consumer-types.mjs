@@ -32,20 +32,32 @@ import { createMcpServer, NeonStore } from "umwelten/mcp-serve";
 import type { McpServeConfig, McpServeStore, UpstreamOAuthProvider } from "umwelten/mcp-serve";
 import { createContext, serviceKey } from "umwelten/substrate";
 import { createShellHandler } from "umwelten/substrate/serve";
+import {
+  createCascadedVoiceBridge,
+  handleVoiceBargeIn,
+  SpeakabilityChunker,
+  type CascadedVoiceBridge,
+  type VoiceBargeInResult,
+} from "umwelten/voice";
 import { loadSkills, RemoteMcpClient } from "umwelten";
 import {
   buildBwrapArgs,
   buildAgentUIResource,
   ConversationUIResourcesDoc,
+  createA2AToMcpBridge,
   createBeatLens,
+  createOpenAiCompletionsHandler,
   DurableAgent,
   extractUIResources,
   loadAgentManifest,
+  observeLiveGeneration,
   parseModelSpecString,
   serveAgent,
   tool,
   withUIResources,
+  type A2AToMcpBridge,
   type AgentUIResource,
+  type OpenAiCompletionsHandler,
   type ServeAgentOptions,
 } from "umwelten";
 import { z } from "zod";
@@ -89,6 +101,22 @@ const beatLens = createBeatLens(agent);
 const manifestLoader = loadAgentManifest;
 const serveOpts: ServeAgentOptions = { agent, port: 0 };
 const servedPromise = serveAgent(serveOpts);
+const openAiHandler: OpenAiCompletionsHandler = createOpenAiCompletionsHandler({
+  getAgent: () => agent,
+  defaultModel: "faux:1",
+});
+const a2aBridgePromise: Promise<A2AToMcpBridge> = createA2AToMcpBridge({ agentUrl: "http://127.0.0.1:1" });
+const voiceBridge: CascadedVoiceBridge = createCascadedVoiceBridge({
+  getAgent: () => agent,
+  sttKind: "mock",
+  ttsKind: "mock",
+});
+const chunker = new SpeakabilityChunker();
+const liveObsPromise = observeLiveGeneration(agent.harness, agent.root.bind(agent) as never, {
+  onTextDelta: () => {},
+});
+const bargeInCheck: Promise<VoiceBargeInResult> | undefined = undefined;
+void handleVoiceBargeIn;
 
 // Each line below must fail to typecheck; under \`any\` they would not.
 // @ts-expect-error McpServeConfig.name is a string
@@ -110,7 +138,7 @@ buildAgentUIResource({ html: "<p>hi</p>" });
 // @ts-expect-error parseModelSpecString returns a ModelSpec, whose provider is a string
 const badProvider: number = spec.provider;
 
-export { badConfig, badStore, badUpstream, badNames, badProvider, names, surface, views, viewUris, ConversationUIResourcesDoc, shellCtx, shellHandler, bwrapArgs, beatLens, manifestLoader, servedPromise, serviceKey };
+export { badConfig, badStore, badUpstream, badNames, badProvider, names, surface, views, viewUris, ConversationUIResourcesDoc, shellCtx, shellHandler, bwrapArgs, beatLens, manifestLoader, servedPromise, serviceKey, openAiHandler, a2aBridgePromise, voiceBridge, chunker, liveObsPromise, bargeInCheck };
 `;
 
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });

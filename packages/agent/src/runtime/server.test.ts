@@ -11,13 +11,22 @@ import {
   fauxProvider,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
+import { MemoryStorage } from "@earendil-works/pi-durable";
 import { z } from "zod";
 import { tool } from "@umwelten/pi";
-import { memorySkillFiles, SkillsExtension } from "@umwelten/protocols";
+import {
+  discoverAgentEndpoint,
+  memorySkillFiles,
+  RemoteMcpClient,
+  SkillsExtension,
+} from "@umwelten/protocols";
 import { createTestMcpServer, type TestMcpServer } from "@umwelten/protocols/mcp/testing.js";
+import { WebSocket } from "ws";
 import { buildAgentUIResource, withUIResources } from "../ui-resources.js";
 import { DurableAgent } from "../durable/durable-agent.js";
 import {
+  DEFAULT_SHELL_COMPONENTS,
+  attachTerminalWebSocket,
   buildBwrapArgs,
   buildSandboxEnv,
   buildSandboxShellArgs,
@@ -59,33 +68,32 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     const ws = join(rootDir, "ws");
     await mkdir(join(ws, "agent", "skills"), { recursive: true });
     await mkdir(join(ws, "agent", "components"), { recursive: true });
-    await writeFile(join(ws, "agent", "INSTRUCTIONS.md"), "You are the ontology agent.");
+    await writeFile(join(ws, "agent", "INSTRUCTIONS.md"), "You are the research agent.");
     await writeFile(
       join(ws, "agent.json"),
       JSON.stringify({
-        id: "ontology",
+        id: "research",
         name: "Engineering Agent",
-        model: "mycel:default",
+        model: "anthropic:claude-sonnet-4-5",
         instructions: "agent/INSTRUCTIONS.md",
         skills: "agent/skills",
         readOnly: ["docs", "agent/skills"],
-        keys: ["mycel"],
         shell: {
           components: ["chat", "beats", "workspace"],
           customDir: "agent/components",
         },
-        defaultProvider: "mycel",
+        defaultProvider: "anthropic",
       }),
     );
 
     const manifest = await loadAgentManifest(ws);
-    expect(manifest.id).toBe("ontology");
+    expect(manifest.id).toBe("research");
     expect(manifest.name).toBe("Engineering Agent");
-    expect(manifest.resolvedInstructions).toBe("You are the ontology agent.");
+    expect(manifest.resolvedInstructions).toBe("You are the research agent.");
     expect(manifest.readOnlyPaths).toEqual([join(ws, "docs"), join(ws, "agent", "skills")]);
     expect(manifest.skillsDirs).toEqual([join(ws, "agent", "skills")]);
     expect(manifest.shellCustomDir).toBe(join(ws, "agent", "components"));
-    expect(manifest.defaultProvider).toBe("mycel");
+    expect(manifest.defaultProvider).toBe("anthropic");
 
     // Custom manifestFile option (e.g. habitat.json)
     await writeFile(
@@ -223,46 +231,6 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     await execFileAsync("git", ["add", "agent.json"], { cwd: ws });
     await execFileAsync("git", ["commit", "-m", "initial agent"], { cwd: ws });
 
-    // Audit JSONL file
-    const auditFile = join(rootDir, "audit.jsonl");
-    await writeFile(
-      auditFile,
-      [
-        JSON.stringify({ timestamp: "2026-12-03T00:00:00Z", method: "POST", host: "api.mycel.test", credential: "mycel", status: 200 }),
-        JSON.stringify({ timestamp: "2026-12-03T00:01:00Z", method: "GET", host: "api.github.com", credential: "github", status: 200 }),
-      ].join("\n") + "\n",
-    );
-
-    // Real mock Mycel server for /api/traces proxy
-    const mycelSrv = createServer((req, res) => {
-      const u = new URL(req.url ?? "/", "http://127.0.0.1");
-      if (u.pathname === "/api/traces") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            traces: [
-              {
-                id: "tr-1",
-                endUser: u.searchParams.get("endUser"),
-                model: "default",
-                supplier: "gpu-1",
-                inputTokens: 120,
-                outputTokens: 45,
-                chargeMicrodollars: 350,
-                latencyMs: 210,
-                status: "ok",
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      res.writeHead(404).end();
-    });
-    rawServers.push(mycelSrv);
-    await new Promise<void>((r) => mycelSrv.listen(0, "127.0.0.1", r));
-    const mycelPort = (mycelSrv.address() as { port: number }).port;
-
     const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
     faux.setResponses([
       fauxAssistantMessage("Ask reply one."),
@@ -305,8 +273,6 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       workspaceDir: ws,
       model: { provider: "faux", modelId: "faux-1" },
       bearerToken: "secret-bearer-123",
-      auditFile,
-      mycelUrl: `http://127.0.0.1:${mycelPort}`,
     });
     serversToClose.push(srv);
 
@@ -531,24 +497,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     expect(wsJson.commits[0]?.subject).toBe("initial agent");
     expect(wsJson.findings).toContain("Everything works.");
 
-    // 7. /api/audit & /api/traces
-    const auditRes = await fetch(`${srv.url}/api/audit`);
-    expect(auditRes.status).toBe(200);
-    const auditJson = (await auditRes.json()) as { entries: Array<{ host: string }> };
-    expect(auditJson.entries).toHaveLength(2);
-    expect(auditJson.entries[0]?.host).toBe("api.github.com"); // newest first
-
-    const tracesRes = await fetch(`${srv.url}/api/traces`);
-    expect(tracesRes.status).toBe(200);
-    const tracesJson = (await tracesRes.json()) as {
-      available: boolean;
-      traces: Array<{ id: string; endUser: string }>;
-    };
-    expect(tracesJson.available).toBe(true);
-    expect(tracesJson.traces[0]?.id).toBe("tr-1");
-    expect(tracesJson.traces[0]?.endUser).toBe("test-agent");
-
-    // 8. /.well-known/agent-card.json & /a2a (protected by bearerToken)
+    // 7. /.well-known/agent-card.json & /a2a (protected by bearerToken)
     const cardDenied = await fetch(`${srv.url}/.well-known/agent-card.json`);
     expect(cardDenied.status).toBe(401);
 
@@ -663,7 +612,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       },
       onUpgrade: (req, socket) => {
         upgradeSeenPath = req.url ?? "";
-        if (upgradeSeenPath === "/api/terminal") {
+        if (upgradeSeenPath === "/api/custom-ws") {
           socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n");
           socket.end("hello-upgrade");
           return true;
@@ -767,7 +716,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
 
     // 6. onUpgrade
     const upgradeData = await new Promise<string>((resolveUpgrade, rejectUpgrade) => {
-      const req = httpRequest(`${srv.url}/api/terminal`, {
+      const req = httpRequest(`${srv.url}/api/custom-ws`, {
         headers: {
           Connection: "Upgrade",
           Upgrade: "test",
@@ -781,7 +730,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       req.on("error", rejectUpgrade);
       req.end();
     });
-    expect(upgradeSeenPath).toBe("/api/terminal");
+    expect(upgradeSeenPath).toBe("/api/custom-ws");
     expect(upgradeData).toBe("hello-upgrade");
 
     // 6b. Default shell manifest includes workbench-layout and terminal; custom:layout disables workbench-layout (ADR 0034)
@@ -888,7 +837,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     expect(shellRes.status).toBe(200);
   });
 
-  it("returns { traces: [] } cleanly when MYCEL_URL is unset or unreachable, and connects MCP servers + approves skills", async () => {
+  it("connects MCP servers and gates skills behind pending approval", async () => {
     const catalog = await SkillsExtension.load(
       memorySkillFiles({
         "release-notes/SKILL.md":
@@ -918,20 +867,13 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     ]);
 
     const srv = await serveAgent({
-      id: "no-mycel",
+      id: "mcp-skills-agent",
       models: modelsWithFaux(faux),
       model: { provider: "faux", modelId: "faux-1" },
-      mycelUrl: "http://127.0.0.1:1",
     });
     serversToClose.push(srv);
 
     try {
-      const tracesRes = await fetch(`${srv.url}/api/traces`);
-      expect(tracesRes.status).toBe(200);
-      const tracesJson = (await tracesRes.json()) as { traces: unknown[]; available: boolean };
-      expect(tracesJson.traces).toEqual([]);
-      expect(tracesJson.available).toBe(false);
-
       // Connect real loopback MCP server via POST /api/servers
       const addRes = await fetch(`${srv.url}/api/servers`, {
         method: "POST",
@@ -995,5 +937,221 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     } finally {
       await mcpSrv.close();
     }
+  });
+
+  it("defaults shell components to generic workbench (with terminal, without traces) and serves WS /api/terminal", async () => {
+    expect(DEFAULT_SHELL_COMPONENTS).toContain("terminal");
+    expect(DEFAULT_SHELL_COMPONENTS).not.toContain("traces");
+
+    const ws = join(rootDir, "term-ws");
+    await mkdir(ws, { recursive: true });
+
+    const prevKey = process.env.UMWELTEN_TEST_API_KEY;
+    process.env.UMWELTEN_TEST_API_KEY = "sk-must-not-leak";
+
+    try {
+      const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+      faux.setResponses([fauxAssistantMessage("ok")]);
+
+      const srv = await serveAgent({
+        id: "term-agent",
+        workspaceDir: ws,
+        storage: new MemoryStorage(),
+        models: modelsWithFaux(faux),
+        model: { provider: "faux", modelId: "faux-1" },
+        sandbox: false,
+        terminal: {
+          env: {
+            HTTPS_PROXY: "http://127.0.0.1:7453",
+            NODE_USE_ENV_PROXY: "1",
+          },
+        },
+      });
+      serversToClose.push(srv);
+
+      const manifestRes = await fetch(`${srv.url}/shell/manifest.json`);
+      expect(manifestRes.status).toBe(200);
+      const manifestJson = (await manifestRes.json()) as { entries: Array<{ id: string }> };
+      const ids = manifestJson.entries.map((e) => e.id);
+      expect(ids).toContain("terminal");
+      expect(ids).not.toContain("traces");
+
+      const wsUrl = srv.url.replace(/^http/, "ws") + "/api/terminal";
+      const client = new WebSocket(wsUrl);
+      const outputChunks: string[] = [];
+      let exitCode: number | null | undefined;
+
+      await new Promise<void>((resolveOpen, rejectOpen) => {
+        client.once("open", () => resolveOpen());
+        client.once("error", rejectOpen);
+      });
+
+      client.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString("utf8")) as {
+          type: string;
+          data?: string;
+          code?: number | null;
+        };
+        if (msg.type === "output" && typeof msg.data === "string") {
+          outputChunks.push(msg.data);
+        } else if (msg.type === "exit") {
+          exitCode = msg.code;
+        }
+      });
+
+      client.send(
+        JSON.stringify({
+          type: "input",
+          data: 'pwd -P && echo "PROXY=$HTTPS_PROXY" && echo "KEY=${UMWELTEN_TEST_API_KEY:-UNSET}" && echo AGENT_TERM_OK\n',
+        }),
+      );
+
+      for (let i = 0; i < 100; i++) {
+        if (outputChunks.join("").includes("AGENT_TERM_OK")) break;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+
+      const combined = outputChunks.join("");
+      expect(combined).toContain("AGENT_TERM_OK");
+      expect(combined).toContain(ws);
+      expect(combined).toContain("PROXY=http://127.0.0.1:7453");
+      expect(combined).toContain("KEY=UNSET");
+      expect(combined).not.toContain("sk-must-not-leak");
+
+      const closedPromise = new Promise<void>((resolveClose) => {
+        client.once("close", () => resolveClose());
+      });
+      client.send(JSON.stringify({ type: "input", data: "exit 0\n" }));
+      await closedPromise;
+      expect(exitCode).toBe(0);
+
+      // Standalone attachTerminalWebSocket handles nested .../api/terminal paths
+      const standalone = attachTerminalWebSocket({ cwd: ws });
+      const rawSrv = createServer((_req, res) => {
+        res.writeHead(404).end();
+      });
+      rawServers.push(rawSrv);
+      rawSrv.on("upgrade", (req, socket, head) => {
+        if (!standalone.handleUpgrade(req, socket, head)) {
+          socket.destroy();
+        }
+      });
+      await new Promise<void>((r) => rawSrv.listen(0, "127.0.0.1", r));
+      const rawPort = (rawSrv.address() as { port: number }).port;
+      const nestedClient = new WebSocket(`ws://127.0.0.1:${rawPort}/agents/demo/api/terminal`);
+      try {
+        await new Promise<void>((resolveOpen, rejectOpen) => {
+          nestedClient.once("open", () => resolveOpen());
+          nestedClient.once("error", rejectOpen);
+        });
+        const nestedChunks: string[] = [];
+        nestedClient.on("message", (raw) => {
+          const frame = JSON.parse(raw.toString("utf8")) as { type: string; data?: string };
+          if (frame.type === "output" && frame.data) nestedChunks.push(frame.data);
+        });
+        nestedClient.send("echo NESTED_AGENT_OK\n");
+        for (let i = 0; i < 80; i++) {
+          if (nestedChunks.join("").includes("NESTED_AGENT_OK")) break;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        expect(nestedChunks.join("")).toContain("NESTED_AGENT_OK");
+        nestedClient.close();
+        await new Promise((r) => setTimeout(r, 50));
+      } finally {
+        standalone.close();
+      }
+    } finally {
+      if (prevKey === undefined) {
+        delete process.env.UMWELTEN_TEST_API_KEY;
+      } else {
+        process.env.UMWELTEN_TEST_API_KEY = prevKey;
+      }
+    }
+  });
+
+  it("exposes /mcp with ask + tools, Bearer auth, excludeTools, and mcpServer: false opt-out", async () => {
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage("mcp-agent-answer")]);
+
+    const srv = await serveAgent({
+      id: "mcp-agent",
+      storage: new MemoryStorage(),
+      models: modelsWithFaux(faux),
+      model: { provider: faux.provider.name, modelId: faux.models[0]!.id },
+      bearerToken: "secret-agent-mcp",
+      allowUnauthenticatedLoopback: false,
+      mcpServer: {
+        excludeTools: ["hidden_tool"],
+      },
+      tools: {
+        ping_tool: tool({
+          description: "Echo a value",
+          inputSchema: z.object({ value: z.string() }),
+          async execute({ value }) {
+            return { echoed: value };
+          },
+        }),
+        hidden_tool: tool({
+          description: "Should be excluded from /mcp",
+          inputSchema: z.object({}),
+          async execute() {
+            return { hidden: true };
+          },
+        }),
+      },
+    });
+    serversToClose.push(srv);
+
+    expect(srv.mcpUrl).toBe(`${srv.url}/mcp`);
+
+    const unauthRes = await fetch(`${srv.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+    });
+    expect(unauthRes.status).toBe(401);
+
+    const unauthCard = await discoverAgentEndpoint(srv.mcpUrl!);
+    expect(unauthCard.kind).toBe("mcp");
+    expect(unauthCard.auth).toBe("bearer");
+
+    const authCard = await discoverAgentEndpoint(srv.mcpUrl!, {
+      bearerToken: "secret-agent-mcp",
+    });
+    const toolNames = authCard.capabilities
+      .filter((c) => c.kind === "mcp-tool")
+      .map((c) => c.name);
+    expect(toolNames).toContain("ask");
+    expect(toolNames).toContain("ping_tool");
+    expect(toolNames).not.toContain("hidden_tool");
+
+    const client = new RemoteMcpClient({
+      serverUrl: srv.mcpUrl!,
+      label: "mcp-agent",
+      interactiveAuth: false,
+      headers: { authorization: "Bearer secret-agent-mcp" },
+    });
+    await client.connect();
+    try {
+      const mcpTools = client.getTools();
+      const pingOut = (await mcpTools.ping_tool!.execute({ value: "hi" })) as { data?: string };
+      expect(JSON.parse(String(pingOut.data))).toEqual({ echoed: "hi" });
+      const askOut = (await mcpTools.ask!.execute({ prompt: "say hi" })) as { data?: string };
+      expect(askOut.data).toBe("mcp-agent-answer");
+    } finally {
+      await client.disconnect();
+    }
+
+    const noMcpSrv = await serveAgent({
+      id: "no-mcp-agent",
+      storage: new MemoryStorage(),
+      models: modelsWithFaux(fauxProvider()),
+      model: { provider: faux.provider.name, modelId: faux.models[0]!.id },
+      mcpServer: false,
+    });
+    serversToClose.push(noMcpSrv);
+    expect(noMcpSrv.mcpUrl).toBeUndefined();
+    const res404 = await fetch(`${noMcpSrv.url}/mcp`, { method: "POST" });
+    expect(res404.status).toBe(404);
   });
 });

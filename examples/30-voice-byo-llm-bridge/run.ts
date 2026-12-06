@@ -2,24 +2,19 @@
  * Lab 30: Managed Bidirectional Voice Edge -> DurableAgent BYO-LLM Bridge.
  *
  * Exposes an OpenAI-compatible `POST /api/v1/chat/completions` (streaming SSE +
- * non-streaming) on `serveAgent({ extraApiHandler })` so ElevenLabs Agents,
- * Deepgram Voice Agent API (`think.provider.type = "custom"`), or Vapi can own
- * WebRTC/VAD/turn-taking/TTS while `DurableAgent` owns memory, tools, and SQLite.
- * Dropping the HTTP stream mid-response triggers `Conversation.abort()`.
+ * non-streaming) on `serveAgent({ extraApiHandler })` via `@umwelten/voice`'s
+ * `createByoLlmVoiceBridge` so ElevenLabs Agents, Deepgram Voice Agent API, or
+ * Vapi own WebRTC/VAD/TTS while `DurableAgent` owns memory, tools, and SQLite.
  *
  *   pnpm exec tsx examples/30-voice-byo-llm-bridge/run.ts          # :7492 + /shell/
  *   pnpm exec tsx examples/30-voice-byo-llm-bridge/run.ts --smoke  # offline verification, exit 0
  */
 
 import assert from "node:assert/strict";
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   contentText,
-  createModels,
   fauxAssistantMessage,
   fauxProvider,
   fauxText,
@@ -30,45 +25,16 @@ import {
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { serveAgent, type RunningAgentServer } from "@umwelten/agent";
 import { getPiModels, tool } from "@umwelten/pi";
+import { createByoLlmVoiceBridge, VoiceMetaEntry } from "@umwelten/voice";
 import { z } from "zod";
-import {
-  appendVoiceMeta,
-  createSmokeRunner,
-  createVoiceExtension,
-  observeLiveGeneration,
-  readVoiceDoc,
-  updateVoiceDoc,
-} from "../_voice/durable-voice.js";
+import { createSmokeRunner, modelsWithFaux } from "../_shared/lab-harness.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const ctx = BACKGROUND_CONTEXT;
 const FAUX_MODEL = "faux-byo-edge:assistant";
-
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      try {
-        const raw = Buffer.concat(chunks).toString("utf8").trim();
-        resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify(body));
-}
 
 function createFauxByoModels(options?: {
   onTurnHold?: (signal?: AbortSignal) => Promise<void>;
 }): MutableModels {
-  const models = createModels();
   const [provider, id] = FAUX_MODEL.split(":") as [string, string];
   const faux = fauxProvider({
     provider,
@@ -87,10 +53,11 @@ function createFauxByoModels(options?: {
       );
     }
 
-    const lastUser = context.messages
-      .filter((m) => m.role === "user")
-      .map((m) => contentText(m.content))
-      .at(-1) ?? "";
+    const lastUser =
+      context.messages
+        .filter((m) => m.role === "user")
+        .map((m) => contentText(m.content))
+        .at(-1) ?? "";
 
     if (lastUser.includes("[HOLD_FOR_DISCONNECT]")) {
       if (options?.onTurnHold) {
@@ -99,6 +66,13 @@ function createFauxByoModels(options?: {
       return fauxAssistantMessage(
         "This response is intentionally slow so the managed voice edge can drop the HTTP stream to simulate user barge-in.",
       );
+    }
+
+    if (lastUser.includes("[HOLD_TOOL_FOR_DISCONNECT]")) {
+      const call = fauxToolCall("slow_lookup_status", { service: "edge-voice" }, { id: `edge-${++callSeq}` });
+      return fauxAssistantMessage([fauxText("Running slow lookup. "), call], {
+        stopReason: "toolUse",
+      });
     }
 
     if (/status|check|lookup/i.test(lastUser)) {
@@ -114,30 +88,27 @@ function createFauxByoModels(options?: {
   };
 
   faux.setResponses([brain]);
-  models.setProvider(faux.provider);
-  return models;
+  return modelsWithFaux(faux);
 }
 
 async function startByoBridgeServer(opts: {
   port: number;
   modelSpec?: string;
   models?: MutableModels;
+  onSlowToolStart?: (release: () => void) => void;
+  onSlowToolDone?: () => void;
 }) {
   const models = opts.models ?? getPiModels();
   const model = opts.modelSpec ?? FAUX_MODEL;
-  const telemetryClients = new Set<ServerResponse>();
   let server!: RunningAgentServer;
 
-  const emitTelemetry = (event: Record<string, unknown>) => {
-    const payload = `data: ${JSON.stringify({ ts: Date.now(), ...event })}\n\n`;
-    for (const res of [...telemetryClients]) {
-      try {
-        res.write(payload);
-      } catch {
-        telemetryClients.delete(res);
-      }
-    }
-  };
+  const bridge = createByoLlmVoiceBridge({
+    getAgent: () => server.agent,
+    defaultModel: model,
+    prototype: "30-voice-byo-llm-bridge",
+    getPublicUrl: () => server.url,
+    ctx,
+  });
 
   const lookupStatusTool = tool({
     description: "Check live operational status of an internal service.",
@@ -150,230 +121,18 @@ async function startByoBridgeServer(opts: {
     }),
   });
 
-  const extraApiHandler = async (
-    req: IncomingMessage,
-    res: ServerResponse,
-    pathname: string,
-  ): Promise<boolean> => {
-    if (req.method === "GET" && pathname === "/api/voice-edge/events") {
-      res.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-        connection: "keep-alive",
+  const slowLookupStatusTool = tool({
+    description: "Slow durable operational status check (survives HTTP stream disconnect).",
+    inputSchema: z.object({ service: z.string() }),
+    execute: async ({ service }, { abortSignal }) => {
+      await new Promise<void>((resolve, reject) => {
+        opts.onSlowToolStart?.(resolve);
+        abortSignal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       });
-      res.write(`data: ${JSON.stringify({ kind: "connected", ts: Date.now() })}\n\n`);
-      telemetryClients.add(res);
-      res.on("close", () => telemetryClients.delete(res));
-      return true;
-    }
-
-    if (req.method === "GET" && pathname === "/api/voice-edge/configs") {
-      const conv = await server.agent.root(ctx);
-      const doc = await readVoiceDoc(server.agent.harness, conv.id, ctx);
-      const endpoint = `${server.url}/api/v1/chat/completions`;
-      sendJson(res, 200, {
-        endpoint,
-        conversationId: conv.id,
-        voice: doc,
-        configs: {
-          elevenlabs: {
-            platform: "ElevenLabs Agents (Custom LLM)",
-            llm: {
-              url: endpoint,
-              model_id: model,
-              headers: { "x-conversation-id": String(conv.id) },
-            },
-          },
-          deepgram: {
-            platform: "Deepgram Voice Agent API (wss://agent.deepgram.com/v1/agent/converse)",
-            type: "Settings",
-            agent: {
-              listen: { provider: { type: "deepgram", model: "flux-general-en" } },
-              speak: { provider: { type: "deepgram", model: "aura-2-asteria-en" } },
-              think: {
-                provider: { type: "custom", url: endpoint },
-              },
-            },
-          },
-          vapi: {
-            platform: "Vapi Custom LLM",
-            model: { provider: "custom-llm", url: endpoint, model },
-          },
-        },
-      });
-      return true;
-    }
-
-    if (req.method === "POST" && pathname === "/api/v1/chat/completions") {
-      const body = await readJsonBody(req);
-      const messages = Array.isArray(body.messages)
-        ? (body.messages as Array<{ role?: string; content?: unknown }>)
-        : [];
-      const lastUser = [...messages]
-        .reverse()
-        .find((m) => m.role === "user");
-      const prompt =
-        typeof lastUser?.content === "string"
-          ? lastUser.content
-          : Array.isArray(lastUser?.content)
-            ? lastUser.content
-                .map((p) => (p && typeof p === "object" && "text" in p ? String((p as { text?: unknown }).text ?? "") : ""))
-                .join(" ")
-            : "";
-
-      if (!prompt.trim()) {
-        sendJson(res, 400, { error: { message: "messages must contain a user prompt" } });
-        return true;
-      }
-
-      const streamMode = body.stream === true;
-      const reqModel = typeof body.model === "string" ? body.model : model;
-      const completionId = `chatcmpl-${Date.now()}`;
-      const created = Math.floor(Date.now() / 1000);
-      const conv = await server.agent.root(ctx);
-      const startedAt = Date.now();
-
-      await updateVoiceDoc(
-        conv,
-        (doc) => {
-          doc.prototype = "30-voice-byo-llm-bridge";
-          doc.status = "thinking";
-          doc.turns += 1;
-        },
-        ctx,
-      );
-
-      emitTelemetry({ kind: "request_start", stream: streamMode, prompt });
-
-      if (!streamMode) {
-        const result = await server.agent.ask(prompt, { conversation: conv, ctx });
-        await updateVoiceDoc(conv, (d) => {
-          d.status = "idle";
-        }, ctx);
-        emitTelemetry({ kind: "request_done", stream: false, chars: result.text.length });
-        sendJson(res, 200, {
-          id: completionId,
-          object: "chat.completion",
-          created,
-          model: reqModel,
-          choices: [
-            {
-              index: 0,
-              message: { role: "assistant", content: result.text },
-              finish_reason: "stop",
-            },
-          ],
-        });
-        return true;
-      }
-
-      res.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-        connection: "keep-alive",
-      });
-
-      let completed = false;
-      let abortedByClient = false;
-      let ttftLogged = false;
-      let emittedChars = 0;
-
-      const writeChunk = (delta: Record<string, unknown>, finishReason: string | null = null) => {
-        if (completed || abortedByClient || res.writableEnded) return;
-        const payload = {
-          id: completionId,
-          object: "chat.completion.chunk",
-          created,
-          model: reqModel,
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        };
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
-      };
-
-      writeChunk({ role: "assistant" });
-
-      const liveSub = await observeLiveGeneration(
-        server.agent.harness,
-        conv.id,
-        {
-          onTextDelta(delta) {
-            if (!ttftLogged) {
-              ttftLogged = true;
-              emitTelemetry({ kind: "ttft", ms: Date.now() - startedAt });
-            }
-            emittedChars += delta.length;
-            writeChunk({ content: delta });
-            emitTelemetry({ kind: "chunk", delta });
-          },
-          onTools(tools) {
-            for (const t of tools) {
-              emitTelemetry({ kind: "tool", name: t.name, status: t.status });
-            }
-          },
-        },
-        ctx,
-      );
-
-      res.on("close", () => {
-        if (completed || abortedByClient) return;
-        abortedByClient = true;
-        liveSub.detach();
-        emitTelemetry({ kind: "client_abort", emittedChars });
-        void conv
-          .abort(ctx)
-          .then(() =>
-            updateVoiceDoc(
-              conv,
-              (d) => {
-                d.status = "interrupted";
-                d.bargeIns += 1;
-                d.lastSpokenChars = emittedChars;
-              },
-              ctx,
-            ),
-          )
-          .then(() =>
-            appendVoiceMeta(
-              conv,
-              {
-                event: "edge_disconnect_abort",
-                prototype: "30-voice-byo-llm-bridge",
-                spokenChars: emittedChars,
-                ts: Date.now(),
-              },
-              ctx,
-            ),
-          )
-          .catch(() => {});
-      });
-
-      try {
-        const sub = await conv.submit({ type: "input", content: prompt, whenBusy: "followUp" }, ctx);
-        await sub.wait(ctx);
-        await conv.waitForIdle(ctx);
-        if (!abortedByClient) {
-          completed = true;
-          writeChunk({}, "stop");
-          res.write("data: [DONE]\n\n");
-          res.end();
-          await updateVoiceDoc(conv, (d) => {
-            d.status = "idle";
-          }, ctx);
-          emitTelemetry({ kind: "request_done", stream: true, chars: emittedChars });
-        }
-      } catch {
-        if (!abortedByClient && !res.writableEnded) {
-          completed = true;
-          res.end();
-        }
-      } finally {
-        liveSub.detach();
-      }
-      return true;
-    }
-
-    return false;
-  };
+      opts.onSlowToolDone?.();
+      return { service, healthy: true, survivedDisconnect: true };
+    },
+  });
 
   server = await serveAgent({
     id: "voice-byo-llm-bridge",
@@ -384,24 +143,22 @@ async function startByoBridgeServer(opts: {
     models,
     model,
     instructions: "You are a concise voice agent answering via a bidirectional voice edge.",
-    tools: { lookup_status: lookupStatusTool },
-    extensions: [createVoiceExtension()],
-    extraApiHandler,
+    tools: {
+      lookup_status: lookupStatusTool,
+      slow_lookup_status: slowLookupStatusTool,
+    },
+    extensions: [bridge.extension],
+    extraApiHandler: bridge.extraApiHandler,
     shell: {
       components: ["workbench-layout", "chat", "beats"],
-      customDir: join(__dirname, "components"),
+      customDir: bridge.shellCustomDir,
     },
   });
 
   return {
     server,
     async close() {
-      for (const client of [...telemetryClients]) {
-        try {
-          client.end();
-        } catch {}
-      }
-      telemetryClients.clear();
+      bridge.close();
       await server.close();
     },
   };
@@ -415,16 +172,18 @@ async function runSmoke(): Promise<void> {
   let onHoldReached: (() => void) | undefined;
   let releaseHold: (() => void) | undefined;
 
+  let slowToolStarted = false;
+  let onSlowToolStarted: (() => void) | undefined;
+  let releaseSlowTool: (() => void) | undefined;
+  let slowToolDone = false;
+
   const models = createFauxByoModels({
     onTurnHold: (signal) =>
       new Promise<void>((resolve) => {
         holdReached = true;
         onHoldReached?.();
         releaseHold = resolve;
-        if (signal?.aborted) {
-          resolve();
-          return;
-        }
+        if (signal?.aborted) return resolve();
         signal?.addEventListener("abort", () => resolve(), { once: true });
       }),
   });
@@ -433,6 +192,14 @@ async function runSmoke(): Promise<void> {
     port: 0,
     modelSpec: FAUX_MODEL,
     models,
+    onSlowToolStart(release) {
+      slowToolStarted = true;
+      releaseSlowTool = release;
+      onSlowToolStarted?.();
+    },
+    onSlowToolDone() {
+      slowToolDone = true;
+    },
   });
 
   try {
@@ -458,7 +225,7 @@ async function runSmoke(): Promise<void> {
         .map((l) => JSON.parse(l.slice(6)) as { choices: Array<{ delta: { content?: string } }> })
         .map((c) => c.choices[0]?.delta?.content ?? "")
         .filter(Boolean);
-      assert.ok(contentChunks.length >= 2, `Expected multiple streamed SSE chunks, got ${contentChunks.length}`);
+      assert.ok(contentChunks.length >= 2);
       return `chunks=${contentChunks.length} text="${contentChunks.join("").slice(0, 45)}..."`;
     });
 
@@ -479,14 +246,11 @@ async function runSmoke(): Promise<void> {
         .map((l) => JSON.parse(l.slice(6)) as { choices: Array<{ delta: { content?: string } }> })
         .map((c) => c.choices[0]?.delta?.content ?? "")
         .join("");
-      assert.ok(joined.includes("healthy"), `Expected tool-grounded answer in SSE, got ${joined}`);
-      assert.ok(joined.includes("Everything is healthy."), `Expected complete trailing sentence in SSE, got ${joined}`);
+      assert.ok(joined.includes("healthy"));
+      assert.ok(joined.includes("Everything is healthy."));
       const stateRes = await fetch(`${app.server.url}/api/state`);
       const state = (await stateRes.json()) as { messages: Array<{ role: string; toolName?: string }> };
-      assert.ok(
-        state.messages.some((m) => m.role === "tool" && m.toolName === "lookup_status"),
-        "lookup_status tool result must commit in durable ledger",
-      );
+      assert.ok(state.messages.some((m) => m.role === "tool" && m.toolName === "lookup_status"));
       return "tool=lookup_status committed & grounded";
     });
 
@@ -505,7 +269,7 @@ async function runSmoke(): Promise<void> {
 
       const res = await fetchPromise;
       const reader = res.body!.getReader();
-      await reader.read(); // read initial role chunk so server enters observe/abort listener
+      await reader.read();
       if (!holdReached) {
         await new Promise<void>((resolve) => {
           onHoldReached = resolve;
@@ -518,7 +282,7 @@ async function runSmoke(): Promise<void> {
       let bargeIns = 0;
       while (Date.now() < deadline) {
         const cfgRes = await fetch(`${app.server.url}/api/voice-edge/configs`);
-        const cfg = (await cfgRes.json()) as { voice: { bargeIns: number; status: string } };
+        const cfg = (await cfgRes.json()) as { voice: { bargeIns: number } };
         if (cfg.voice.bargeIns >= 1) {
           bargeIns = cfg.voice.bargeIns;
           break;
@@ -527,7 +291,53 @@ async function runSmoke(): Promise<void> {
       }
       releaseHold?.();
       assert.equal(bargeIns, 1, "HTTP disconnect must trigger conv.abort() and increment bargeIns");
+      const conv = await app.server.agent.root(ctx);
+      await conv.waitForIdle(ctx);
       return `bargeIns=${bargeIns} (HTTP abort -> conv.abort)`;
+    });
+
+    await runner.check("disconnect-during-running-tool-preserves-tool", async () => {
+      const ac = new AbortController();
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: FAUX_MODEL,
+          stream: true,
+          messages: [{ role: "user", content: "[HOLD_TOOL_FOR_DISCONNECT] Check slow status." }],
+        }),
+        signal: ac.signal,
+      });
+      const reader = res.body!.getReader();
+      await reader.read();
+      if (!slowToolStarted) {
+        await new Promise<void>((resolve) => {
+          onSlowToolStarted = resolve;
+        });
+      }
+      await new Promise((r) => setTimeout(r, 40));
+      ac.abort();
+      await reader.cancel().catch(() => {});
+
+      // Allow disconnect handler to inspect LiveDoc and preserve the running tool.
+      await new Promise((r) => setTimeout(r, 100));
+      assert.equal(slowToolDone, false, "Running durable tool must not be aborted on disconnect");
+      releaseSlowTool?.();
+
+      const conv = await app.server.agent.root(ctx);
+      await conv.waitForIdle(ctx);
+      assert.equal(slowToolDone, true, "Preserved durable tool must complete cleanly");
+
+      const cfgRes = await fetch(`${app.server.url}/api/voice-edge/configs`);
+      const cfg = (await cfgRes.json()) as { voice: { bargeIns: number } };
+      assert.equal(cfg.voice.bargeIns, 1, "bargeIns must stay 1 when tool was preserved");
+
+      const page = await conv.entries({ order: "ascending" }, 200, undefined, ctx);
+      assert.ok(
+        page.items.some((e) => VoiceMetaEntry.is(e) && e.data.event === "barge_in_tool_preserved"),
+        "VoiceMetaEntry must record barge_in_tool_preserved",
+      );
+      return "slow_lookup_status survived disconnect & committed";
     });
 
     await runner.check("non-streaming-completion-works", async () => {
@@ -561,6 +371,7 @@ async function runSmoke(): Promise<void> {
     });
   } finally {
     releaseHold?.();
+    releaseSlowTool?.();
     await app.close();
   }
 

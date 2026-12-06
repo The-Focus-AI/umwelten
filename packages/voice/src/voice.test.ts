@@ -1,0 +1,347 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { readdirSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  contentText,
+  createModels,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+  type FauxResponseFactory,
+} from "@earendil-works/pi-ai";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import { DurableAgent } from "@umwelten/agent";
+import { tool } from "@umwelten/pi";
+import { z } from "zod";
+import {
+  createVoiceExtension,
+  extractNewTranscriptTurn,
+  handleVoiceBargeIn,
+  readVoiceDoc,
+  serveVoiceAudioWorklets,
+  SpeakabilityChunker,
+  VoiceMetaEntry,
+  voiceComponentsDir,
+  voicePanelDir,
+} from "./index.js";
+
+function modelsWithFaux(faux: ReturnType<typeof fauxProvider>) {
+  const models = createModels();
+  models.setProvider(faux.provider);
+  return models;
+}
+
+describe("@umwelten/voice", () => {
+  const agentsToClose: DurableAgent[] = [];
+  const serversToClose: Server[] = [];
+
+  afterEach(async () => {
+    while (agentsToClose.length > 0) {
+      await agentsToClose.pop()!.close().catch(() => {});
+    }
+    while (serversToClose.length > 0) {
+      await new Promise<void>((resolve) => serversToClose.pop()!.close(() => resolve()));
+    }
+  });
+
+  describe("SpeakabilityChunker", () => {
+    it("streams cleaned clauses and summarizes fenced code blocks instead of reading code", () => {
+      const chunker = new SpeakabilityChunker();
+      const emitted: string[] = [];
+
+      const deltas = [
+        "Hello **world**! ",
+        "Here is [the docs](https://example.com) and ``",
+        "`ts\nconst secretToken = 'DO_NOT_READ';\nawait conv.abort(ctx);\n``",
+        "`\n\nAll done now.",
+      ];
+      for (const d of deltas) {
+        emitted.push(...chunker.push(d));
+      }
+      emitted.push(...chunker.flush());
+
+      expect(emitted).toEqual([
+        "Hello world!",
+        "Here is the docs and",
+        "I included a code block; check the chat panel.",
+        "All done now.",
+      ]);
+      expect(emitted.join(" ")).not.toContain("DO_NOT_READ");
+    });
+
+    it("splits long unpunctuated streams at word boundaries", () => {
+      const chunker = new SpeakabilityChunker();
+      const long = "word ".repeat(35); // 175 chars
+      const clauses = chunker.push(long);
+      expect(clauses.length).toBe(1);
+      expect(clauses[0]!.length).toBeLessThanOrEqual(125);
+      const rest = chunker.flush();
+      expect(rest.length).toBe(1);
+    });
+  });
+
+  describe("extractNewTranscriptTurn", () => {
+    it("extracts cumulative suffixes across punctuation shifts and resets", () => {
+      const t1 = extractNewTranscriptTurn("", "All right, can you hear me?");
+      expect(t1).toBe("All right, can you hear me?");
+
+      const t2 = extractNewTranscriptTurn(
+        t1,
+        "All right, can you hear me? What tools do you have?",
+      );
+      expect(t2).toBe("What tools do you have?");
+
+      const t3 = extractNewTranscriptTurn(
+        "All right, can you hear me. What is two plus two?",
+        "All right, can you hear me? What is two plus two? Tell me more.",
+      );
+      expect(t3).toBe("Tell me more.");
+
+      const reset = extractNewTranscriptTurn(
+        "All right, can you hear me? What tools do you have?",
+        "Fresh session utterance.",
+      );
+      expect(reset).toBe("Fresh session utterance.");
+    });
+  });
+
+  describe("handleVoiceBargeIn", () => {
+    it("aborts active generation when no tool is running and increments VoiceSessionDoc.bargeIns", async () => {
+      const faux = fauxProvider({
+        provider: "faux-barge-gen",
+        models: [{ id: "m1" }],
+        tokensPerSecond: 60,
+      });
+
+      let holdStarted = false;
+      let onHoldStarted: (() => void) | undefined;
+      let signalAborted = false;
+
+      const brain: FauxResponseFactory = async (_context, streamOpts) => {
+        faux.appendResponses([brain]);
+        await new Promise<void>((resolve) => {
+          holdStarted = true;
+          onHoldStarted?.();
+          if (streamOpts?.signal?.aborted) {
+            signalAborted = true;
+            resolve();
+            return;
+          }
+          streamOpts?.signal?.addEventListener(
+            "abort",
+            () => {
+              signalAborted = true;
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        return fauxAssistantMessage("Unreachable after abort");
+      };
+      faux.setResponses([brain]);
+
+      const agent = await DurableAgent.open({
+        id: "voice-barge-gen-test",
+        storage: new MemoryStorage(),
+        models: modelsWithFaux(faux),
+        model: { provider: "faux-barge-gen", modelId: "m1" },
+        extensions: [createVoiceExtension()],
+      });
+      agentsToClose.push(agent);
+
+      const conv = await agent.root(BACKGROUND_CONTEXT);
+      const sub = await conv.submit(
+        { type: "input", content: "Start long response", whenBusy: "followUp" },
+        BACKGROUND_CONTEXT,
+      );
+
+      if (!holdStarted) {
+        await new Promise<void>((r) => {
+          onHoldStarted = r;
+        });
+      }
+
+      const result = await handleVoiceBargeIn({
+        harness: agent.harness,
+        conv,
+        prototype: "voice-test",
+        emittedChars: 37,
+        reason: "user-barge-in",
+        ctx: BACKGROUND_CONTEXT,
+      });
+
+      await sub.wait(BACKGROUND_CONTEXT).catch(() => {});
+      await conv.waitForIdle(BACKGROUND_CONTEXT);
+
+      expect(result).toEqual({
+        action: "aborted",
+        aborted: true,
+        bargeIns: 1,
+      });
+      expect(signalAborted).toBe(true);
+
+      const doc = await readVoiceDoc(agent.harness, conv.id, BACKGROUND_CONTEXT);
+      expect(doc.status).toBe("interrupted");
+      expect(doc.bargeIns).toBe(1);
+      expect(doc.lastSpokenChars).toBe(37);
+
+      const page = await conv.entries({ order: "ascending" }, 50, undefined, BACKGROUND_CONTEXT);
+      const metaEntries = page.items.filter((e) => VoiceMetaEntry.is(e));
+      expect(metaEntries.some((e) => e.data.event === "barge_in")).toBe(true);
+    });
+
+    it("preserves a running durable ToolTask and steers interruptingText with whenBusy: steer", async () => {
+      const faux = fauxProvider({
+        provider: "faux-barge-tool",
+        models: [{ id: "m1" }],
+        tokensPerSecond: 60,
+      });
+
+      let toolStarted = false;
+      let onToolStarted: (() => void) | undefined;
+      let releaseTool: (() => void) | undefined;
+      let toolFinished = false;
+      let callSeq = 0;
+
+      const brain: FauxResponseFactory = (context) => {
+        faux.appendResponses([brain]);
+        const last = context.messages.at(-1);
+        if (last?.role === "toolResult") {
+          return fauxAssistantMessage("Tool finished cleanly and noticed your steer.");
+        }
+        const lastUser =
+          context.messages
+            .filter((m) => m.role === "user")
+            .map((m) => contentText(m.content))
+            .at(-1) ?? "";
+        if (lastUser.includes("run-check")) {
+          return fauxAssistantMessage(
+            [
+              fauxText("Running durable check. "),
+              fauxToolCall("run_project_check", { target: "repo" }, { id: `chk-${++callSeq}` }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        return fauxAssistantMessage("Acknowledged steered follow-up.");
+      };
+      faux.setResponses([brain]);
+
+      const agent = await DurableAgent.open({
+        id: "voice-barge-tool-test",
+        storage: new MemoryStorage(),
+        models: modelsWithFaux(faux),
+        model: { provider: "faux-barge-tool", modelId: "m1" },
+        extensions: [createVoiceExtension()],
+        tools: {
+          run_project_check: tool({
+            description: "Slow durable check",
+            inputSchema: z.object({ target: z.string() }),
+            execute: async ({ target }, { abortSignal }) => {
+              await new Promise<void>((resolve, reject) => {
+                toolStarted = true;
+                onToolStarted?.();
+                releaseTool = resolve;
+                abortSignal?.addEventListener(
+                  "abort",
+                  () => reject(new Error("tool should not be aborted")),
+                  { once: true },
+                );
+              });
+              toolFinished = true;
+              return { target, ok: true };
+            },
+          }),
+        },
+      });
+      agentsToClose.push(agent);
+
+      const conv = await agent.root(BACKGROUND_CONTEXT);
+      const sub = await conv.submit(
+        { type: "input", content: "Please run-check now.", whenBusy: "followUp" },
+        BACKGROUND_CONTEXT,
+      );
+
+      if (!toolStarted) {
+        await new Promise<void>((r) => {
+          onToolStarted = r;
+        });
+      }
+      // Give PiDurable a tick to commit the active ToolSlot to LiveDoc.
+      await new Promise((r) => setTimeout(r, 30));
+
+      const result = await handleVoiceBargeIn({
+        harness: agent.harness,
+        conv,
+        prototype: "voice-test",
+        emittedChars: 22,
+        interruptingText: "Also focus on auth tests",
+        reason: "user-barge-in",
+        ctx: BACKGROUND_CONTEXT,
+      });
+
+      expect(result).toEqual({
+        action: "steered-around-tool",
+        aborted: false,
+        bargeIns: 0,
+      });
+      expect(toolFinished).toBe(false);
+
+      releaseTool?.();
+      await sub.wait(BACKGROUND_CONTEXT);
+      await conv.waitForIdle(BACKGROUND_CONTEXT);
+
+      expect(toolFinished).toBe(true);
+      const doc = await readVoiceDoc(agent.harness, conv.id, BACKGROUND_CONTEXT);
+      expect(doc.bargeIns).toBe(0);
+
+      const page = await conv.entries({ order: "ascending" }, 50, undefined, BACKGROUND_CONTEXT);
+      const metaEntries = page.items.filter((e) => VoiceMetaEntry.is(e));
+      expect(metaEntries.some((e) => e.data.event === "barge_in_tool_preserved")).toBe(true);
+      const userTexts = page.items
+        .map((e) => e.model?.[0])
+        .filter((m) => m?.role === "user")
+        .map((m) => contentText(m!.content));
+      expect(userTexts.some((t) => t.includes("Also focus on auth tests"))).toBe(true);
+    });
+  });
+
+  describe("shell helpers (voicePanelDir & serveVoiceAudioWorklets)", () => {
+    it("resolves isolated per-panel directories so scanCustomComponents mounts one panel", () => {
+      const rootDir = voiceComponentsDir();
+      expect(rootDir.endsWith("components")).toBe(true);
+
+      expect(readdirSync(voicePanelDir("cascaded"))).toEqual(["voice-cascaded.js"]);
+      expect(readdirSync(voicePanelDir("byo-edge"))).toEqual(["voice-byo-edge.js"]);
+      expect(readdirSync(voicePanelDir("dual-brain"))).toEqual(["voice-dual-brain.js"]);
+    });
+
+    it("serves shared audio-worklets.js at /api/voice/audio-worklets.js", async () => {
+      const srv = createServer(async (req, res) => {
+        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        if (await serveVoiceAudioWorklets(req, res, pathname)) return;
+        res.writeHead(404);
+        res.end("not found");
+      });
+      serversToClose.push(srv);
+
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const addr = srv.address() as { port: number };
+      const base = `http://127.0.0.1:${addr.port}`;
+
+      const okRes = await fetch(`${base}/api/voice/audio-worklets.js`);
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get("content-type")).toContain("application/javascript");
+      expect(okRes.headers.get("cache-control")).toBe("no-store");
+      const js = await okRes.text();
+      expect(js).toContain("export function createVoiceAudioPipeline");
+      expect(js).toContain("pcm16-capture");
+      expect(js).toContain("pcm24-playback");
+
+      const missRes = await fetch(`${base}/api/voice/other.js`);
+      expect(missRes.status).toBe(404);
+    });
+  });
+});

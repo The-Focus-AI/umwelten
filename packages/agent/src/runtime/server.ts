@@ -31,7 +31,6 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import {
   getPiModels,
   parseModelSpecString,
-  registerMycelProviderOn,
   type ExecutableTool as UmweltenTool,
 } from "@umwelten/pi";
 import {
@@ -69,7 +68,17 @@ import {
   type SessionIntrospectionView,
 } from "./beats.js";
 import { loadAgentManifest, type ResolvedAgentManifest } from "./manifest.js";
+import {
+  createAgentMcpHandler,
+  type AgentMcpServerOptions,
+  type AgentMcpSurface,
+} from "./mcp.js";
 import { buildSandboxEnv, createSandboxedShellScript } from "./sandbox.js";
+import {
+  attachTerminalWebSocket,
+  type AttachTerminalWebSocketOptions,
+  type TerminalWebSocketHandler,
+} from "./terminal.js";
 
 const execFileAsync = promisify(execFile);
 const ctx = BACKGROUND_CONTEXT;
@@ -94,7 +103,6 @@ export const DEFAULT_SHELL_COMPONENTS = [
   "connections",
   "workspace",
   "terminal",
-  "traces",
 ] as const;
 
 export interface ConnectedEndpoint {
@@ -167,14 +175,21 @@ export interface ServeAgentOptions {
   authDir?: string;
   /** Loopback port for MCP OAuth callbacks. */
   oauthPort?: number;
-  /** JSONL egress audit log file read by `GET /api/audit`. */
-  auditFile?: string;
-  /** Mycel Exchange URL for `GET /api/traces` proxy (defaults to `process.env.MYCEL_URL`). */
-  mycelUrl?: string;
-  /** Mycel API key for `GET /api/traces` proxy (defaults to `process.env.MYCEL_API_KEY`). */
-  mycelApiKey?: string;
+  /** Additional host env var names to pass through into sandboxed shells and companion apps. */
+  sandboxAllowEnvKeys?: string[];
+  /** Interactive `/api/terminal` WebSocket config (`false` to disable; defaults to enabled when `workspaceDir` is set). */
+  terminal?: boolean | Partial<AttachTerminalWebSocketOptions>;
+  /** Expose Streamable HTTP `/mcp` server endpoint (default `true`). */
+  mcpServer?: boolean | AgentMcpServerOptions;
   /** Custom `/api/*` handler checked before returning 404. Return true if handled. */
   extraApiHandler?: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+    url: URL,
+  ) => Promise<boolean>;
+  /** Custom top-level handler (outside `/api/*`, e.g. `/mcp`) checked after A2A and before app proxy/404. Return true if handled. */
+  extraHandler?: (
     req: IncomingMessage,
     res: ServerResponse,
     pathname: string,
@@ -209,6 +224,7 @@ export interface ServeAgentOptions {
 export interface RunningAgentServer {
   url: string;
   port: number;
+  mcpUrl?: string;
   agent: DurableAgent;
   host: McpSkillHost;
   beatLens: BeatLens;
@@ -303,14 +319,10 @@ async function allocateFreePort(): Promise<number> {
   });
 }
 
-async function resolveModelOption(
+function resolveModelOption(
   rawModel: ModelRef | string | undefined,
   manifest: ResolvedAgentManifest | undefined,
-  models: MutableModels,
-  agentId: string,
-  mycelUrl?: string,
-  mycelApiKey?: string,
-): Promise<ModelRef | undefined> {
+): ModelRef | undefined {
   let candidate = rawModel ?? manifest?.model;
   if (!candidate && manifest?.defaultProvider && manifest?.defaultModel) {
     candidate = { provider: manifest.defaultProvider, modelId: manifest.defaultModel };
@@ -318,26 +330,10 @@ async function resolveModelOption(
   if (!candidate) return undefined;
 
   if (typeof candidate !== "string") {
-    if (candidate.provider === "mycel") {
-      await registerMycelProviderOn(models, {
-        endUser: agentId,
-        baseUrl: mycelUrl,
-        apiKey: mycelApiKey,
-        extraModelIds: [candidate.modelId],
-      });
-    }
     return candidate;
   }
 
   const spec = parseModelSpecString(candidate);
-  if (spec.provider === "mycel") {
-    await registerMycelProviderOn(models, {
-      endUser: agentId,
-      baseUrl: mycelUrl,
-      apiKey: mycelApiKey,
-      extraModelIds: [spec.name],
-    });
-  }
   return { provider: spec.provider, modelId: spec.name };
 }
 
@@ -685,28 +681,6 @@ async function inspectWorkspace(workspaceDir: string | undefined) {
   return { configured: true, root, branch, dirty, modified, commits, findings };
 }
 
-async function readAuditEntries(auditFile: string | undefined, limit = 100) {
-  if (!auditFile) return { entries: [], configured: false };
-  if (!existsSync(auditFile)) return { entries: [], configured: true };
-  try {
-    const raw = await readFile(auditFile, "utf8");
-    const parsed: unknown[] = [];
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        parsed.push(JSON.parse(trimmed));
-      } catch {
-        // Ignore partial/malformed trailing line
-      }
-    }
-    const capped = parsed.slice(-Math.max(1, Math.min(limit, 500))).reverse();
-    return { entries: capped, configured: true };
-  } catch {
-    return { entries: [], configured: true };
-  }
-}
-
 async function spawnAppSubprocess(
   appConfig: NonNullable<ServeAgentOptions["app"]>,
   workspaceDir: string | undefined,
@@ -802,13 +776,6 @@ export async function serveAgent(
     manifest?.description ??
     `Durable agent (${agentId})`;
 
-  const mycelUrl = options.mycelUrl ?? process.env.MYCEL_URL;
-  const mycelApiKey = options.mycelApiKey ?? process.env.MYCEL_API_KEY;
-  const auditFile =
-    options.auditFile ??
-    process.env.AUTH_PROXY_AUDIT_FILE ??
-    process.env.AGENT_AUDIT_FILE;
-
   const mcpEnabled = options.mcpSkills !== false;
   const approvals: SkillApprovalStore = options.approvalsPath
     ? new FileSkillApprovalStore(options.approvalsPath)
@@ -850,14 +817,7 @@ export async function serveAgent(
 
   if (!agent) {
     const models = options.models ?? getPiModels();
-    modelRef = await resolveModelOption(
-      options.model,
-      manifest,
-      models,
-      agentId,
-      mycelUrl,
-      mycelApiKey,
-    );
+    modelRef = resolveModelOption(options.model, manifest);
 
     let executionEnv: ExecutionEnv | "local" | undefined =
       options.env === "local"
@@ -878,6 +838,9 @@ export async function serveAgent(
         storeDir,
         agentSqlitePath: join(storeDir, "agent.sqlite"),
         databasePath,
+        ...(options.sandboxAllowEnvKeys?.length
+          ? { allowEnvKeys: options.sandboxAllowEnvKeys }
+          : {}),
       };
       const shellEnv = buildSandboxEnv(sandboxOpts);
       const scriptPath = join(storeDir, "sandbox-shell.sh");
@@ -1231,13 +1194,43 @@ export async function serveAgent(
       workspaceDir: workspaceDir ?? process.cwd(),
       dataDir,
       databasePath: dataDir ? join(dataDir, "agent.sqlite") : undefined,
-      allowEnvKeys: manifest?.keys,
+      allowEnvKeys: options.sandboxAllowEnvKeys,
     });
     managedApp = await spawnAppSubprocess(appSpec, workspaceDir, appEnv);
   }
 
   const allowLoopback =
     options.allowUnauthenticatedLoopback ?? (options.bearerToken ? false : true);
+
+  let terminalWs: TerminalWebSocketHandler | undefined;
+  const terminalCfg = options.terminal;
+  if (terminalCfg !== false && (workspaceDir || (typeof terminalCfg === "object" && terminalCfg.cwd))) {
+    const termOpts = typeof terminalCfg === "object" ? terminalCfg : {};
+    terminalWs = attachTerminalWebSocket({
+      ...termOpts,
+      cwd: termOpts.cwd ?? workspaceDir ?? process.cwd(),
+    });
+  }
+
+  let mcpSurface: AgentMcpSurface | undefined;
+  if (options.mcpServer !== false) {
+    try {
+      const mcpOpts = typeof options.mcpServer === "object" ? options.mcpServer : undefined;
+      mcpSurface = await createAgentMcpHandler({
+        getAgent: () => agent,
+        tools: options.tools ?? {},
+        skillsDirs: manifest?.skillsDirs,
+        bearerToken: options.bearerToken,
+        allowUnauthenticatedLoopback: allowLoopback,
+        defaultName: agentName,
+        defaultInstructions,
+        options: mcpOpts,
+      });
+    } catch (err) {
+      terminalWs?.close();
+      throw err;
+    }
+  }
 
   let publicBaseOrigin = options.publicOrigin?.replace(/\/$/, "") ?? "";
   let a2aHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<boolean>) | undefined;
@@ -1736,43 +1729,6 @@ export async function serveAgent(
           return sendJson(res, 200, await pushWorkspaceGit(workspaceDir, readOnlyWorkspace));
         }
 
-        if (req.method === "GET" && pathname === "/api/audit") {
-          const limit = Number(url.searchParams.get("limit") ?? "100");
-          return sendJson(
-            res,
-            200,
-            await readAuditEntries(auditFile, Number.isFinite(limit) ? limit : 100),
-          );
-        }
-
-        if (req.method === "GET" && pathname === "/api/traces") {
-          if (!mycelUrl) {
-            return sendJson(res, 200, { traces: [], available: false });
-          }
-          try {
-            const target = new URL(`${mycelUrl.replace(/\/$/, "")}/api/traces`);
-            target.searchParams.set("endUser", agent!.id);
-            const limit = url.searchParams.get("limit");
-            if (limit) target.searchParams.set("limit", limit);
-            const upstreamRes = await fetch(target, {
-              headers: mycelApiKey ? { authorization: `Bearer ${mycelApiKey}` } : undefined,
-              signal: AbortSignal.timeout(3000),
-            });
-            if (!upstreamRes.ok) {
-              return sendJson(res, 200, { traces: [], available: false, status: upstreamRes.status });
-            }
-            const payload = (await upstreamRes.json()) as { traces?: unknown[] } | unknown[];
-            const traces = Array.isArray(payload)
-              ? payload
-              : Array.isArray(payload?.traces)
-                ? payload.traces
-                : [];
-            return sendJson(res, 200, { traces, available: true });
-          } catch {
-            return sendJson(res, 200, { traces: [], available: false });
-          }
-        }
-
         if (options.extraApiHandler && (await options.extraApiHandler(req, res, pathname, url))) {
           return;
         }
@@ -1782,6 +1738,14 @@ export async function serveAgent(
 
       // 5. A2A 1.0 (/.well-known/agent-card.json, /a2a, /a2a/ui/*)
       if (a2aHandler && (await a2aHandler(req, res))) {
+        return;
+      }
+
+      // 5b. Outbound MCP server (/mcp) & extra top-level routes
+      if (mcpSurface && (await mcpSurface.handle(req, res, pathname, url))) {
+        return;
+      }
+      if (options.extraHandler && (await options.extraHandler(req, res, pathname, url))) {
         return;
       }
 
@@ -1806,10 +1770,18 @@ export async function serveAgent(
     }
   });
 
-  if (options.onUpgrade) {
+  if (terminalWs || options.onUpgrade) {
     const onUpgrade = options.onUpgrade;
     httpServer.on("upgrade", (req, socket, head) => {
-      void Promise.resolve(onUpgrade(req, socket, head))
+      void (async () => {
+        if (terminalWs && (await terminalWs.handleUpgrade(req, socket, head))) {
+          return true;
+        }
+        if (onUpgrade) {
+          return await onUpgrade(req, socket, head);
+        }
+        return false;
+      })()
         .then((handled) => {
           if (!handled && !socket.destroyed) {
             socket.destroy();
@@ -1823,13 +1795,19 @@ export async function serveAgent(
 
   const bindHost = options.hostname ?? "127.0.0.1";
   const bindPort = options.port ?? 0;
-  await new Promise<void>((resolveListen, rejectListen) => {
-    httpServer.once("error", rejectListen);
-    httpServer.listen(bindPort, bindHost, () => {
-      httpServer.off("error", rejectListen);
-      resolveListen();
+  try {
+    await new Promise<void>((resolveListen, rejectListen) => {
+      httpServer.once("error", rejectListen);
+      httpServer.listen(bindPort, bindHost, () => {
+        httpServer.off("error", rejectListen);
+        resolveListen();
+      });
     });
-  });
+  } catch (err) {
+    await mcpSurface?.close().catch(() => {});
+    terminalWs?.close();
+    throw err;
+  }
 
   const addr = httpServer.address();
   const actualPort = typeof addr === "object" && addr ? addr.port : bindPort;
@@ -1847,6 +1825,7 @@ export async function serveAgent(
   return {
     url: localUrl,
     port: actualPort,
+    ...(mcpSurface ? { mcpUrl: `${localUrl}${mcpSurface.path}` } : {}),
     agent,
     host,
     beatLens,
@@ -1875,6 +1854,8 @@ export async function serveAgent(
           });
         });
       }
+      await mcpSurface?.close().catch(() => {});
+      terminalWs?.close();
       await surface.adapter.close();
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));

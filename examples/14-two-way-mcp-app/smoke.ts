@@ -1,19 +1,19 @@
 /**
- * Offline smoke for Lab 14: the home-lights server, the chat agent, and a scripted model.
+ * Offline smoke for Lab 14: the home-lights server, `serveAgent()`, and a scripted model.
  *
  *   pnpm exec tsx examples/14-two-way-mcp-app/smoke.ts
  *
- * Starts the home server, the `_chat` agent and the chat page (all on free
- * ports), connects the server as "home", then drives both directions: the
- * view path through the host's `POST /api/apps/tools/call`, and the model path
- * through real chat turns answered by a scripted pi-ai faux model. Prints one
- * PASS/FAIL line per check and exits 1 if any check fails.
+ * Starts the home server and `serveAgent()` (both on free ports), connects
+ * the server as "home" via `POST /api/servers`, then drives both directions:
+ * the view path through the host's `POST /api/apps/tools/call`, and the model
+ * path through real chat turns answered by a scripted pi-ai faux model. Prints
+ * one PASS/FAIL line per check and exits 1 if any check fails.
  */
 import assert from "node:assert/strict";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseFactory, type Message } from "@earendil-works/pi-ai";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import { serveAgent } from "@umwelten/agent";
 import { getPiModels } from "@umwelten/pi";
-import { startAgent } from "../_chat/agent.js";
-import { startChatUi } from "../_chat/chat-ui.js";
 import { startHomeServer, type Light } from "./server.js";
 
 const SET = "mcp__home__set_light";
@@ -92,8 +92,14 @@ interface ToolResult {
 
 // ── Run ─────────────────────────────────────────────────────────────────
 const home = await startHomeServer({ port: 0 });
-const agent = await startAgent({ port: 0, model: "faux-home:lights" });
-const chat = await startChatUi({ port: 0, agentUrl: agent.url });
+const srv = await serveAgent({
+  storage: new MemoryStorage(),
+  models: getPiModels(),
+  model: "faux-home:lights",
+  sandbox: false,
+  mcpServer: false,
+  shell: { components: ["workbench-layout", "chat", "connections"] },
+});
 
 let fails = 0;
 async function check(name: string, fn: () => Promise<string>): Promise<void> {
@@ -106,7 +112,7 @@ async function check(name: string, fn: () => Promise<string>): Promise<void> {
 }
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(chat.url + path, {
+  const res = await fetch(srv.url + path, {
     method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -237,8 +243,7 @@ try {
     return `panel has ${needed.join(", ")}`;
   });
 } finally {
-  await chat.close();
-  await agent.close();
+  await srv.close();
   await home.close();
 }
 console.log(fails ? `${fails} FAIL` : "all PASS");

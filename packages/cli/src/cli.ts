@@ -12,7 +12,7 @@ agentCommand
   .description("Load agent.json and start the self-contained DurableAgent runtime and Umwelten Shell")
   .option("-d, --dir <path>", "Workspace directory or path to agent.json", process.cwd())
   .option("-p, --port <n>", "HTTP port to listen on (0 for ephemeral)", "7460")
-  .option("-m, --model <provider:model>", "Override model (e.g. mycel:default)")
+  .option("-m, --model <provider:model>", "Override model (e.g. anthropic:claude-sonnet-4-5)")
   .action(async (opts: { dir: string; port: string; model?: string }) => {
     const port = Number.parseInt(opts.port, 10);
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -29,6 +29,7 @@ agentCommand
 
     console.log(`Agent "${server.agent.id}" listening at ${server.url}`);
     console.log(`  Shell: ${server.url}/shell/`);
+    if (server.mcpUrl) console.log(`  MCP:   ${server.mcpUrl}`);
     console.log(`  A2A:   ${server.url}/.well-known/agent-card.json`);
 
     await new Promise<void>((resolveStop) => {
