@@ -28,6 +28,21 @@ import {
   resolveTheme,
   type ShellTheme,
 } from "../src/theme.js";
+import {
+  SHELL_LAYOUT_CONTRACT,
+  SHELL_PANEL_CONTRACT,
+  buildShellLlmsTxt,
+  validateShellComponentSource,
+  type ShellComponentValidationResult,
+} from "../src/contract.js";
+
+export {
+  SHELL_PANEL_CONTRACT,
+  SHELL_LAYOUT_CONTRACT,
+  validateShellComponentSource,
+  buildShellLlmsTxt,
+  type ShellComponentValidationResult,
+};
 
 export interface ShellManifestEntry {
   id: string;
@@ -490,6 +505,18 @@ export async function resolveShellRequest(
           null,
           2,
         ),
+      };
+    }
+    if (rel === "llms.txt") {
+      const resolved = await resolveHostTheme(options);
+      return {
+        status: 200,
+        contentType: "text/markdown; charset=utf-8",
+        body: buildShellLlmsTxt({
+          entries: await listShellComponents(options),
+          themeName: resolved.theme.name,
+          basePath: prefix,
+        }),
       };
     }
     if (rel.startsWith("solo/")) {

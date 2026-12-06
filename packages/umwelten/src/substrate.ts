@@ -21,4 +21,9 @@ export {
   type Entry,
   type EntryStatus,
   type ImportModule,
+  SHELL_PANEL_CONTRACT,
+  SHELL_LAYOUT_CONTRACT,
+  validateShellComponentSource,
+  buildShellLlmsTxt,
+  type ShellComponentValidationResult,
 } from "@umwelten/substrate";

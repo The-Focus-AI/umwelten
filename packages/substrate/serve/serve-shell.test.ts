@@ -6,7 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { createShellHandler, listShellComponents, resolveShellRequest } from "./serve-shell.js";
+import {
+  SHELL_PANEL_CONTRACT,
+  createShellHandler,
+  listShellComponents,
+  resolveShellRequest,
+} from "./serve-shell.js";
 
 const execFileAsync = promisify(execFile);
 const substrateDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -187,5 +192,25 @@ describe("serve-shell builtInComponents & componentsDir", () => {
     expect(json.custom).toBe(true);
     expect(json.theme.mode).toBe("dark");
     expect(json.theme.colors.action).toBe("#F2B33D");
+  });
+
+  it("serves /shell/llms.txt as text/markdown with active layout and panel contract", async () => {
+    const customDir = join(tmpDir, "custom-components");
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(customDir, { recursive: true });
+    await writeFile(join(customDir, "notes.js"), "export default { name: 'custom:notes', apply() {} };");
+
+    const res = await resolveShellRequest("/shell/llms.txt", {
+      builtInComponents: ["workbench-layout", "chat"],
+      customComponentsDir: customDir,
+      theme: "thefocus-dark-amber",
+    });
+
+    expect(res?.status).toBe(200);
+    expect(res?.contentType).toContain("text/markdown");
+    const body = String(res?.body);
+    expect(body).toContain("workbench-layout");
+    expect(body).toContain("custom:notes");
+    expect(body).toContain(SHELL_PANEL_CONTRACT);
   });
 });
