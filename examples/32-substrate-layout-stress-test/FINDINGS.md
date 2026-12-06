@@ -19,3 +19,11 @@ The two alternate ADR 0034 layouts validated in Lab 32 have been promoted into `
 - `packages/substrate/shell/components/focus-layout.js` (exported `name: "focus-layout"`) — distraction-free centered single-stage layout with top pill switcher, zero DOM re-parenting, solo-page guard, and clean LIFO disposal back to `shell:region`.
 
 `/custom-layout/shell/` in `examples/32-substrate-layout-stress-test/run.ts` now references `"bottom-dock-layout"` and `"focus-layout"` via `builtInComponents` instead of custom Lab 32 files, and the mock `/api/terminal` server uses `WebSocketServer({ noServer: true })` from `ws`.
+
+## Fold-Back: Quiet-by-Default 5-Slot Chrome & `/shell/llms.txt`
+
+To keep workbenches clean by default while still giving panels and agents clear extension seams without fighting the layout DOM:
+
+1. **Quiet-by-default chrome:** `workbench-layout.js` starts with `leftCollapsed: true, rightCollapsed: true` (overridable per-host via `defaultLeftCollapsed` / `defaultRightCollapsed`), leaving center stage open until sidebars are toggled via compact SVG header buttons (`data-wb-toggle="left"|"right"`), `openRightTab()`, or `activate()`.
+2. **Extensible `topbar`, maximize, grouped `+` launcher, and transient popovers/sub-views:** Components can contribute compact header actions (`registerAction` / `data-zone="topbar"`), group secondary tools via `data-group` / `registerLauncherItem`, maximize `center` or `right` to fullscreen (`Escape` restores cleanly and closes any open launcher menu), and open anchored popovers (`openPopover` / `openSubView`) that borrow live panel DOM nodes temporarily and restore them with zero state loss.
+3. **Canonical contract & validator (`/shell/llms.txt`):** `@umwelten/substrate` now exports `SHELL_PANEL_CONTRACT`, `SHELL_LAYOUT_CONTRACT`, `validateShellComponentSource()`, and `buildShellLlmsTxt()`, served dynamically at `/shell/llms.txt` so agents (including `habitats-agent`) never guess bare imports or illegally put `shell:workbench` into `inject[]`.

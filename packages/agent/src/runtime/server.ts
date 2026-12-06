@@ -31,6 +31,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import {
   getPiModels,
   parseModelSpecString,
+  resolveDefaultRuntimeModel,
   type ExecutableTool as UmweltenTool,
 } from "@umwelten/pi";
 import {
@@ -229,6 +230,7 @@ export interface RunningAgentServer {
   host: McpSkillHost;
   beatLens: BeatLens;
   manifest?: ResolvedAgentManifest;
+  model?: ModelRef;
   httpServer: Server;
   server: Server;
   connect(url: string, label?: string): Promise<ConnectedEndpoint>;
@@ -818,6 +820,14 @@ export async function serveAgent(
   if (!agent) {
     const models = options.models ?? getPiModels();
     modelRef = resolveModelOption(options.model, manifest);
+    if (!options.models) {
+      const resolved = await resolveDefaultRuntimeModel(models, {
+        ...(modelRef ? { explicitModel: modelRef } : {}),
+      });
+      if (resolved) {
+        modelRef = { provider: resolved.provider, modelId: resolved.modelId };
+      }
+    }
 
     let executionEnv: ExecutionEnv | "local" | undefined =
       options.env === "local"
@@ -906,9 +916,23 @@ export async function serveAgent(
   const beatLens = createBeatLens(agent, { workspaceDir });
   const knownConversations = new Map<ConversationId, Conversation>([[rootConv.id, rootConv]]);
   let currentConv: Conversation = rootConv;
-  let busy = false;
-  let turn: RunningTurn | undefined;
-  let lastError: string | undefined;
+  interface ConversationRunState {
+    inFlight: number;
+    turn?: RunningTurn;
+    lastError?: string;
+  }
+  const convRuns = new Map<ConversationId, ConversationRunState>();
+  function getRunState(id: ConversationId): ConversationRunState {
+    let state = convRuns.get(id);
+    if (!state) {
+      state = { inFlight: 0 };
+      convRuns.set(id, state);
+    }
+    return state;
+  }
+  function isConvBusy(id: ConversationId): boolean {
+    return (convRuns.get(id)?.inFlight ?? 0) > 0;
+  }
   let closing = false;
 
   async function resolveConversation(idParam?: unknown): Promise<Conversation> {
@@ -937,7 +961,12 @@ export async function serveAgent(
         }
       }
     }
-    return { id: conv.id, title, active: conv.id === activeId };
+    return {
+      id: conv.id,
+      title,
+      active: conv.id === activeId,
+      busy: isConvBusy(conv.id),
+    };
   }
 
   async function connect(url: string, label?: string): Promise<ConnectedEndpoint> {
@@ -1020,7 +1049,10 @@ export async function serveAgent(
     }
   }
 
-  async function buildServersSnapshot(convId: ConversationId) {
+  async function buildServersSnapshot(
+    convId: ConversationId,
+    snapshotOpts?: { filterPendingByConversation?: boolean },
+  ) {
     const active = mcpEnabled ? await getActiveMcpSkills(agent!.harness, convId, ctx) : [];
     const servers = await Promise.all(
       [...endpoints.values()].map(async (e) => ({
@@ -1066,10 +1098,13 @@ export async function serveAgent(
             : [],
       })),
     );
+    const pendingList = snapshotOpts?.filterPendingByConversation
+      ? [...pending.values()].filter((p) => p.conversationId === convId)
+      : [...pending.values()];
     return {
       servers,
       collisions: host.collisions(),
-      pending: [...pending.values()],
+      pending: pendingList,
       active,
     };
   }
@@ -1299,16 +1334,17 @@ export async function serveAgent(
       if (pathname.startsWith("/api/")) {
         if (req.method === "GET" && pathname === "/api/state") {
           const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
+          const runState = convRuns.get(conv.id);
           const [messages, srvState, conversations] = await Promise.all([
             transcript(conv),
-            buildServersSnapshot(conv.id),
+            buildServersSnapshot(conv.id, { filterPendingByConversation: true }),
             Promise.all([...knownConversations.values()].map((c) => conversationSummary(c, conv.id))),
           ]);
           let beats: BeatView[] = [];
           let session: SessionIntrospectionView | undefined;
           let beatsError: string | undefined;
           try {
-            const activeTurn = conv.id === currentConv.id ? turn : undefined;
+            const activeTurn = runState?.turn;
             beats = await beatLens.beats(conv, activeTurn);
             session = await beatLens.session(conv, activeTurn);
           } catch (error) {
@@ -1325,8 +1361,8 @@ export async function serveAgent(
             model: modelRef ? `${modelRef.provider}/${modelRef.modelId}` : "default",
             conversationId: conv.id,
             conversations,
-            busy,
-            error: lastError,
+            busy: isConvBusy(conv.id),
+            error: runState?.lastError,
             ...srvState,
             messages,
             ui: { beats: { lenses: beatLens.lenses, sessionLenses: beatLens.sessionLenses } },
@@ -1349,11 +1385,12 @@ export async function serveAgent(
           if (!text.trim()) return sendJson(res, 400, { error: "text is required" });
           const conv = await resolveConversation(body.conversationId);
           currentConv = conv;
-          if (!busy) {
-            turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: text };
+          const runState = getRunState(conv.id);
+          if (runState.inFlight === 0) {
+            runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: text };
           }
-          busy = true;
-          lastError = undefined;
+          runState.inFlight += 1;
+          runState.lastError = undefined;
           const sub = await conv.submit(
             { type: "input", content: text, whenBusy: "followUp" },
             ctx,
@@ -1362,19 +1399,18 @@ export async function serveAgent(
             .wait(ctx)
             .then(() => conv.waitForIdle(ctx))
             .catch((error: unknown) => {
-              lastError = error instanceof Error ? error.message : String(error);
+              runState.lastError = error instanceof Error ? error.message : String(error);
             })
             .finally(() => {
-              busy = false;
-              turn = undefined;
+              runState.inFlight = Math.max(0, runState.inFlight - 1);
+              if (runState.inFlight === 0) {
+                runState.turn = undefined;
+              }
             });
           return sendJson(res, 202, { ok: true, conversationId: conv.id });
         }
 
         if (req.method === "POST" && pathname === "/api/chat/new") {
-          if (busy || pending.size > 0) {
-            return sendJson(res, 409, { error: "Finish or answer the current turn first." });
-          }
           const created = await agent!.harness.createConversation(
             {
               ownership: { kind: "ownerless" },
@@ -1387,7 +1423,6 @@ export async function serveAgent(
           );
           knownConversations.set(created.id, created);
           currentConv = created;
-          lastError = undefined;
           return sendJson(res, 200, { conversationId: created.id });
         }
 
@@ -1400,7 +1435,7 @@ export async function serveAgent(
 
         if (req.method === "GET" && pathname === "/api/beats") {
           const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
-          const activeTurn = conv.id === currentConv.id ? turn : undefined;
+          const activeTurn = convRuns.get(conv.id)?.turn;
           const [beats, session] = await Promise.all([
             beatLens.beats(conv, activeTurn),
             beatLens.session(conv, activeTurn),
@@ -1419,7 +1454,7 @@ export async function serveAgent(
           const conv = await resolveConversation(body.conversationId);
           const { forkId } = await beatLens.ask(
             conv,
-            conv.id === currentConv.id ? turn : undefined,
+            convRuns.get(conv.id)?.turn,
             String(body.answerEntryId ?? ""),
             {
               ...(typeof body.lens === "string" ? { lens: body.lens } : {}),
@@ -1434,7 +1469,7 @@ export async function serveAgent(
           const conv = await resolveConversation(body.conversationId);
           const result = await beatLens.askSession(
             conv,
-            conv.id === currentConv.id ? turn : undefined,
+            convRuns.get(conv.id)?.turn,
             {
               ...(typeof body.lens === "string" ? { lens: body.lens } : {}),
               ...(typeof body.question === "string" ? { question: body.question } : {}),
@@ -1830,6 +1865,7 @@ export async function serveAgent(
     host,
     beatLens,
     manifest,
+    ...(modelRef ? { model: modelRef } : {}),
     httpServer,
     server: httpServer,
     connect,

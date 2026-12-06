@@ -353,14 +353,6 @@ async function runSmoke(): Promise<number> {
 }
 
 async function runLive(opts: CliOpts): Promise<void> {
-  const model =
-    opts.model ??
-    (process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY
-      ? "google:gemini-4-hydrogen"
-      : process.env.ANTHROPIC_API_KEY
-        ? "anthropic:claude-sonnet-4-5"
-        : "openrouter:google/gemini-2.5-flash");
-
   const stateRoot = join(tmpdir(), "umw-lab33-live");
   await mkdir(join(stateRoot, "store"), { recursive: true });
   await mkdir(join(stateRoot, "data"), { recursive: true });
@@ -375,13 +367,14 @@ async function runLive(opts: CliOpts): Promise<void> {
     port: opts.port,
     hostname: "127.0.0.1",
     allowUnauthenticatedLoopback: true,
-    model,
+    ...(opts.model ? { model: opts.model } : {}),
     shell: {
       components: ["workbench-layout", "chat", "beats", "workspace", "traces", "theme-switcher"],
     },
   });
 
-  console.log(`Lab 33 listening at ${server.url}/shell/ (model: ${model})`);
+  const modelLabel = server.model ? `${server.model.provider}:${server.model.modelId}` : "none";
+  console.log(`Lab 33 listening at ${server.url}/shell/ (model: ${modelLabel})`);
   await new Promise<void>((resolveStop) => {
     const stop = async () => {
       await server.close();

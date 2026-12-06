@@ -15,13 +15,17 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import {
+  DEFAULT_LOCAL_LAB_MODEL,
   extractStepCostUsd,
   formatModelSpecString,
   getCatalogModelInfo,
   getPiModels,
   loadPiModelsJsonInto,
   parseModelSpecString,
+  probeLocalLabModels,
+  probeOllamaModels,
   registerPiProvider,
+  resolveDefaultRuntimeModel,
   resolvePiModel,
   resolveThinkingStreamOptions,
   runPiStructuredObject,
@@ -379,6 +383,237 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
     } finally {
       if (prevKey === undefined) delete process.env.OPENROUTER_API_KEY;
       else process.env.OPENROUTER_API_KEY = prevKey;
+    }
+  });
+
+  it("probes local-lab and Ollama endpoints read-only and skips unreachable ports and embedding models", async () => {
+    const closedProbe = await probeLocalLabModels("http://127.0.0.1:1/v1", 200);
+    expect(closedProbe).toEqual([]);
+    const closedOllama = await probeOllamaModels("http://127.0.0.1:1", 200);
+    expect(closedOllama).toEqual([]);
+
+    const labSrv = createServer((req, res) => {
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: [{ id: DEFAULT_LOCAL_LAB_MODEL }, { id: "other-model" }],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    const ollamaSrv = createServer((req, res) => {
+      if (req.url === "/api/tags") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            models: [
+              { name: "embeddinggemma-2:latest" },
+              { name: "gemma4:12b" },
+              { name: "gemma4:26b" },
+            ],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    await new Promise<void>((r) => labSrv.listen(0, "127.0.0.1", r));
+    await new Promise<void>((r) => ollamaSrv.listen(0, "127.0.0.1", r));
+    try {
+      const labPort = (labSrv.address() as { port: number }).port;
+      const ollamaPort = (ollamaSrv.address() as { port: number }).port;
+
+      expect(
+        await probeLocalLabModels(`http://127.0.0.1:${labPort}/v1`),
+      ).toEqual([DEFAULT_LOCAL_LAB_MODEL, "other-model"]);
+      expect(
+        await probeOllamaModels(`http://127.0.0.1:${ollamaPort}`),
+      ).toEqual(["gemma4:12b", "gemma4:26b"]);
+    } finally {
+      await new Promise<void>((r) => labSrv.close(() => r()));
+      await new Promise<void>((r) => ollamaSrv.close(() => r()));
+    }
+  });
+
+  it("resolves default runtime models in order: explicit -> UMWELTEN_MODEL -> local-lab -> ollama -> mycel -> undefined", async () => {
+    delete process.env.UMWELTEN_MODEL;
+    delete process.env.UMWELTEN_LOCAL_MODELS;
+    delete process.env.UMWELTEN_LOCAL_PROVIDER;
+    delete process.env.OLLAMA_MODEL;
+    delete process.env.MYCEL_API_KEY;
+
+    const labSrv = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          data: [{ id: "alt-lab" }, { id: DEFAULT_LOCAL_LAB_MODEL }],
+        }),
+      );
+    });
+    const ollamaSrv = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          models: [
+            { name: "embeddinggemma-2:latest" },
+            { name: "gpt-oss:latest" },
+            { name: "gemma4:26b" },
+          ],
+        }),
+      );
+    });
+
+    await new Promise<void>((r) => labSrv.listen(0, "127.0.0.1", r));
+    await new Promise<void>((r) => ollamaSrv.listen(0, "127.0.0.1", r));
+    const labUrl = `http://127.0.0.1:${(labSrv.address() as { port: number }).port}/v1`;
+    const ollamaHost = `http://127.0.0.1:${(ollamaSrv.address() as { port: number }).port}`;
+
+    try {
+      // 1. Explicit model registers local/ollama/mycel cleanly
+      const mExplicit = createModels();
+      const explicitRes = await resolveDefaultRuntimeModel(mExplicit, {
+        explicitModel: "mycel:z-ai/glm-5.3-flash",
+        localLabUrl: labUrl,
+        ollamaHost,
+      });
+      expect(explicitRes).toEqual({
+        provider: "mycel",
+        modelId: "z-ai/glm-5.3-flash",
+        source: "explicit",
+      });
+      expect(
+        (mExplicit.getModel("mycel", "z-ai/glm-5.3-flash") as { compat?: { cacheControlFormat?: string } })?.compat?.cacheControlFormat,
+      ).toBe("anthropic");
+
+      // 2. UMWELTEN_MODEL overrides local probes
+      process.env.UMWELTEN_MODEL = "ollama:gemma4:12b";
+      const mEnv = createModels();
+      const envRes = await resolveDefaultRuntimeModel(mEnv, {
+        localLabUrl: labUrl,
+        ollamaHost,
+      });
+      expect(envRes).toEqual({
+        provider: "ollama",
+        modelId: "gemma4:12b",
+        source: "env",
+      });
+      expect(mEnv.getModel("ollama", "gemma4:12b")).toBeDefined();
+      delete process.env.UMWELTEN_MODEL;
+
+      // 3. Running local-lab wins over running Ollama
+      const mLab = createModels();
+      const labRes = await resolveDefaultRuntimeModel(mLab, {
+        localLabUrl: labUrl,
+        ollamaHost,
+      });
+      expect(labRes).toMatchObject({
+        provider: "local",
+        modelId: DEFAULT_LOCAL_LAB_MODEL,
+        source: "local-lab",
+      });
+      expect(mLab.getModel("local", DEFAULT_LOCAL_LAB_MODEL)).toBeDefined();
+
+      // 4. Stopped local-lab falls through to Ollama (preferring gemma4:26b, skipping embeddings)
+      const mOllama = createModels();
+      const ollamaRes = await resolveDefaultRuntimeModel(mOllama, {
+        localLabUrl: "http://127.0.0.1:1/v1",
+        ollamaHost,
+        probeTimeoutMs: 200,
+      });
+      expect(ollamaRes).toMatchObject({
+        provider: "ollama",
+        modelId: "gemma4:26b",
+        source: "ollama",
+      });
+      expect(mOllama.getModel("ollama", "gemma4:26b")).toBeDefined();
+      expect(mOllama.getModel("ollama", "embeddinggemma-2:latest")).toBeUndefined();
+
+      // 5. Neither local server running + MYCEL_API_KEY resolves to mycel:default
+      process.env.MYCEL_API_KEY = "test-mycel-key";
+      const mMycel = createModels();
+      const mycelRes = await resolveDefaultRuntimeModel(mMycel, {
+        localLabUrl: "http://127.0.0.1:1/v1",
+        ollamaHost: "http://127.0.0.1:1",
+        probeTimeoutMs: 200,
+      });
+      expect(mycelRes).toMatchObject({
+        provider: "mycel",
+        modelId: "default",
+        source: "mycel",
+      });
+      expect(mMycel.getModel("mycel", "default")).toBeDefined();
+
+      // 6. Nothing running and no MYCEL_API_KEY returns undefined
+      delete process.env.MYCEL_API_KEY;
+      const mNone = createModels();
+      const noneRes = await resolveDefaultRuntimeModel(mNone, {
+        localLabUrl: "http://127.0.0.1:1/v1",
+        ollamaHost: "http://127.0.0.1:1",
+        probeTimeoutMs: 200,
+      });
+      expect(noneRes).toBeUndefined();
+
+      // 7. UMWELTEN_LOCAL_MODELS=false skips running local servers and falls through to Mycel or undefined
+      process.env.UMWELTEN_LOCAL_MODELS = "false";
+      const mLocalOff = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mLocalOff, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toBeUndefined();
+
+      process.env.MYCEL_API_KEY = "test-mycel-key";
+      const mLocalOffMycel = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mLocalOffMycel, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toMatchObject({ provider: "mycel", modelId: "default", source: "mycel" });
+      delete process.env.UMWELTEN_LOCAL_MODELS;
+      delete process.env.MYCEL_API_KEY;
+
+      // 8. UMWELTEN_LOCAL_PROVIDER=ollama skips running local-lab and honors OLLAMA_MODEL
+      process.env.UMWELTEN_LOCAL_PROVIDER = "ollama";
+      process.env.OLLAMA_MODEL = "gpt-oss:latest";
+      const mOllamaOnly = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mOllamaOnly, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toMatchObject({ provider: "ollama", modelId: "gpt-oss:latest", source: "ollama" });
+      delete process.env.OLLAMA_MODEL;
+
+      // 9. UMWELTEN_LOCAL_PROVIDER=local-lab does not fall back to Ollama when local-lab is stopped
+      process.env.UMWELTEN_LOCAL_PROVIDER = "local-lab";
+      const mLabOnlyStopped = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mLabOnlyStopped, {
+          localLabUrl: "http://127.0.0.1:1/v1",
+          ollamaHost,
+          probeTimeoutMs: 200,
+        }),
+      ).toBeUndefined();
+
+      // 10. UMWELTEN_LOCAL_PROVIDER=off skips local probes
+      process.env.UMWELTEN_LOCAL_PROVIDER = "off";
+      const mProviderOff = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mProviderOff, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toBeUndefined();
+      delete process.env.UMWELTEN_LOCAL_PROVIDER;
+    } finally {
+      await new Promise<void>((r) => labSrv.close(() => r()));
+      await new Promise<void>((r) => ollamaSrv.close(() => r()));
     }
   });
 });

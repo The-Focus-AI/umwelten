@@ -318,6 +318,9 @@ function installDomShim(options?: { withTopbar?: boolean; wbClientWidth?: number
 
   const wbWidth = options?.wbClientWidth ?? 1280;
   const fakeDocument = {
+    get activeElement() {
+      return activeFocus;
+    },
     body: bodyEl,
     createElement(tag: string) {
       const el = new FakeElement(tag);
@@ -595,7 +598,7 @@ describe("workbench-layout zero-reparenting, tab stability & stress invariants",
     const mod = await loadWorkbenchModule();
 
     // Instance 1: Gaia Hub at /shell/
-    let apiHub: { activate(z: string, id: string): void } | null = null;
+    let apiHub: { activate(z: string, id: string): void; toggleRail(side: string, force?: boolean): void } | null = null;
     const pChat = new dom.FakeElement("section");
     pChat.dataset.component = "chat";
     pChat.dataset.zone = "center";
@@ -612,6 +615,7 @@ describe("workbench-layout zero-reparenting, tab stability & stress invariants",
       },
       makeView(dom, "https://gaia.example.com/shell/"),
     );
+    apiHub!.toggleRail("left", false);
     apiHub!.activate("center", "fleet-agents");
     clean1();
 
@@ -627,6 +631,7 @@ describe("workbench-layout zero-reparenting, tab stability & stress invariants",
         },
       },
       makeView(dom, "https://gaia.example.com/agents/bot1/shell/"),
+      { defaultLeftCollapsed: false },
     );
     apiAgent!.toggleRail("left", true);
     expect(apiAgent!.getState().activeCenterId).toBe("chat");
@@ -649,7 +654,11 @@ describe("workbench-layout zero-reparenting, tab stability & stress invariants",
     pCenter.dataset.component = "chat";
     dom.regionEl.append(pCenter);
 
-    const cleanup = mod.default.apply({ provide() {} }, makeView(dom));
+    const cleanup = mod.default.apply(
+      { provide() {} },
+      makeView(dom),
+      { defaultLeftCollapsed: false, defaultRightCollapsed: false },
+    );
     const wb = dom.regionEl.querySelector(".umw-workbench")!;
     const resizerRight = wb.children.find((c) => c.dataset.resizer === "right")!;
 
@@ -797,5 +806,448 @@ describe("workbench-layout zero-reparenting, tab stability & stress invariants",
     });
 
     cleanup();
+  });
+
+  it("boots quiet-by-default, auto-uncollapses on openRightTab/activate, and clears conflicting maximize", async () => {
+    const dom = installDomShim({ withTopbar: true });
+    restoreDom = dom.restore;
+    const mod = await loadWorkbenchModule();
+
+    let api: {
+      openRightTab(id: string): void;
+      activate(zone: string, id: string): void;
+      maximize(zone: string | null): void;
+      getState(): {
+        leftCollapsed: boolean;
+        rightCollapsed: boolean;
+        maximizedZone: string | null;
+        actions: string[];
+        popoverOpen: boolean;
+      };
+    } | null = null;
+
+    const chatEl = new dom.FakeElement("section");
+    chatEl.dataset.component = "chat";
+    const navEl = new dom.FakeElement("section");
+    navEl.dataset.component = "sessions";
+    const wsEl = new dom.FakeElement("section");
+    wsEl.dataset.component = "workspace";
+    dom.regionEl.append(chatEl, navEl, wsEl);
+
+    const cleanup = mod.default.apply(
+      {
+        provide(k: { name: string }, v: typeof api) {
+          if (k === mod.workbenchKey) api = v;
+        },
+      },
+      makeView(dom),
+    );
+
+    const wb = dom.regionEl.querySelector(".umw-workbench")!;
+    const leftRail = wb.querySelector(".umw-wb-rail")!;
+    const rightPane = wb.querySelector(".umw-wb-right")!;
+    expect(api!.getState().leftCollapsed).toBe(true);
+    expect(api!.getState().rightCollapsed).toBe(true);
+    expect(api!.getState().maximizedZone).toBeNull();
+    expect(api!.getState().actions).toEqual([]);
+    expect(api!.getState().popoverOpen).toBe(false);
+    expect(leftRail.hidden).toBe(true);
+    expect(rightPane.hidden).toBe(true);
+
+    // Maximize center, then openRightTab -> auto-uncollapses right and clears conflicting maximize
+    api!.maximize("center");
+    expect(api!.getState().maximizedZone).toBe("center");
+    api!.openRightTab("workspace");
+    expect(api!.getState().rightCollapsed).toBe(false);
+    expect(api!.getState().maximizedZone).toBeNull();
+    expect(rightPane.hidden).toBe(false);
+
+    // Maximize right, then activate left -> auto-uncollapses left and clears conflicting maximize
+    api!.maximize("right");
+    expect(api!.getState().maximizedZone).toBe("right");
+    api!.activate("left", "sessions");
+    expect(api!.getState().leftCollapsed).toBe(false);
+    expect(api!.getState().maximizedZone).toBeNull();
+    expect(leftRail.hidden).toBe(false);
+
+    // maximizedZone is transient and never persisted to localStorage
+    api!.maximize("center");
+    const saved = JSON.parse(dom.storageMap.get("umw.workbench.v2:/shell/")!);
+    expect("maximizedZone" in saved).toBe(false);
+
+    cleanup();
+  });
+
+  it("provides extensible topbar icon toggles, registerAction reconciliation, and data-zone=topbar adoption/disposal", async () => {
+    const dom = installDomShim({ withTopbar: true });
+    restoreDom = dom.restore;
+    const mod = await loadWorkbenchModule();
+
+    let api: {
+      registerAction(spec: {
+        id: string;
+        label: string;
+        icon?: string;
+        side?: "left" | "right";
+        tooltip?: string;
+        active?: boolean;
+        badge?: string | number;
+        onClick?: () => void;
+      }): () => void;
+      getState(): { leftCollapsed: boolean; rightCollapsed: boolean; actions: string[] };
+    } | null = null;
+
+    const topLeftAdopted = new dom.FakeElement("div");
+    topLeftAdopted.dataset.zone = "topbar";
+    topLeftAdopted.dataset.side = "left";
+    const topRightAdopted = new dom.FakeElement("div");
+    topRightAdopted.dataset.zone = "topbar";
+    dom.regionEl.append(topLeftAdopted, topRightAdopted);
+
+    const cleanup = mod.default.apply(
+      {
+        provide(k: { name: string }, v: typeof api) {
+          if (k === mod.workbenchKey) api = v;
+        },
+      },
+      makeView(dom),
+    );
+    await flushMicrotasks();
+
+    const topbar = dom.bodyEl.querySelector("header.topbar")!;
+    const leftSlot = topbar.querySelector(".umw-wb-topbar-left")!;
+    const rightSlot = topbar.querySelector(".umw-wb-topbar-right")!;
+    const leftToggle = topbar.children.find((c) => c.dataset.wbToggle === "left")!;
+    const rightToggle = topbar.querySelector(".umw-wb-topbar-actions")!.children.find((c) => c.dataset.wbToggle === "right")!;
+
+    expect(leftToggle.classList.contains("umw-wb-icon-btn")).toBe(true);
+    expect(leftToggle.getAttribute("aria-label")).toBe("Toggle left sidebar");
+    expect(leftToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(rightToggle.classList.contains("umw-wb-icon-btn")).toBe(true);
+    expect(rightToggle.getAttribute("aria-label")).toBe("Toggle right sidebar");
+    expect(rightToggle.getAttribute("aria-expanded")).toBe("false");
+
+    leftToggle.onclick?.();
+    expect(api!.getState().leftCollapsed).toBe(false);
+    expect(leftToggle.getAttribute("aria-expanded")).toBe("true");
+
+    // Adopted data-zone="topbar" elements moved into slots and un-hid them
+    expect(topLeftAdopted.parentElement).toBe(leftSlot);
+    expect(topRightAdopted.parentElement).toBe(rightSlot);
+    expect(leftSlot.hidden).toBe(false);
+    expect(rightSlot.hidden).toBe(false);
+
+    // registerAction reconciles in place by id
+    let clicks = 0;
+    const unregInspect = api!.registerAction({
+      id: "inspect",
+      label: "Inspect",
+      side: "right",
+      badge: 2,
+      active: false,
+      onClick: () => {
+        clicks++;
+      },
+    });
+    expect(api!.getState().actions).toEqual(["inspect"]);
+    const actionBtn = rightSlot.querySelector(".umw-wb-action-btn")!;
+    expect(actionBtn.textContent).toContain("Inspect");
+    expect(actionBtn.textContent).toContain("2");
+    expect(actionBtn.getAttribute("aria-pressed")).toBe("false");
+
+    api!.registerAction({
+      id: "inspect",
+      label: "Inspecting",
+      side: "right",
+      badge: 5,
+      active: true,
+      onClick: () => {
+        clicks += 10;
+      },
+    });
+    expect(rightSlot.querySelector(".umw-wb-action-btn")).toBe(actionBtn);
+    expect(actionBtn.textContent).toContain("Inspecting");
+    expect(actionBtn.textContent).toContain("5");
+    expect(actionBtn.getAttribute("aria-pressed")).toBe("true");
+    actionBtn.onclick?.();
+    expect(clicks).toBe(10);
+
+    unregInspect();
+    expect(api!.getState().actions).toEqual([]);
+    expect(rightSlot.querySelector(".umw-wb-action-btn")).toBeNull();
+
+    // If both action and adopted element leave rightSlot, rightSlot becomes hidden
+    topRightAdopted.remove();
+    await flushMicrotasks();
+    expect(rightSlot.hidden).toBe(true);
+
+    // Disposal restores topLeftAdopted back to region and removes topbar chrome
+    cleanup();
+    expect(topLeftAdopted.parentElement).toBe(dom.regionEl);
+    expect(topbar.querySelector(".umw-wb-topbar-left")).toBeNull();
+    expect(topbar.querySelector(".umw-wb-topbar-actions")).toBeNull();
+  });
+
+  it("supports maximize/restore for center and right, float button, and Escape restore except inside inputs", async () => {
+    const dom = installDomShim({ withTopbar: true });
+    restoreDom = dom.restore;
+    const mod = await loadWorkbenchModule();
+
+    let api: {
+      maximize(zone: string | null): void;
+      toggleMaximize(zone: "center" | "right"): void;
+      getState(): { maximizedZone: string | null; leftCollapsed: boolean; rightCollapsed: boolean };
+    } | null = null;
+
+    const chatEl = new dom.FakeElement("section");
+    chatEl.dataset.component = "chat";
+    const wsEl = new dom.FakeElement("section");
+    wsEl.dataset.component = "workspace";
+    const inputEl = new dom.FakeElement("input");
+    chatEl.append(inputEl);
+    dom.regionEl.append(chatEl, wsEl);
+
+    const cleanup = mod.default.apply(
+      {
+        provide(k: { name: string }, v: typeof api) {
+          if (k === mod.workbenchKey) api = v;
+        },
+      },
+      makeView(dom),
+      { defaultLeftCollapsed: false, defaultRightCollapsed: false },
+    );
+
+    const wb = dom.regionEl.querySelector(".umw-workbench")!;
+    const leftRail = wb.querySelector(".umw-wb-rail")!;
+    const centerStage = wb.querySelector(".umw-wb-center")!;
+    const rightPane = wb.querySelector(".umw-wb-right")!;
+    const floatBtn = wb.querySelector(".umw-wb-center-expand-float")!;
+    const rightMaxBtn = wb.querySelector(".umw-wb-tab-actions")!.children.find((c) => c.dataset.wbMaximize === "right")!;
+
+    // Maximize right
+    rightMaxBtn.onclick?.();
+    expect(api!.getState().maximizedZone).toBe("right");
+    expect(wb.dataset.maximized).toBe("right");
+    expect(leftRail.hidden).toBe(true);
+    expect(centerStage.hidden).toBe(true);
+    expect(rightPane.hidden).toBe(false);
+    expect(rightMaxBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Toggle right back to restored -> restores previous non-collapsed rails
+    rightMaxBtn.onclick?.();
+    expect(api!.getState().maximizedZone).toBeNull();
+    expect(wb.dataset.maximized).toBeUndefined();
+    expect(leftRail.hidden).toBe(false);
+    expect(centerStage.hidden).toBe(false);
+    expect(rightPane.hidden).toBe(false);
+
+    // Maximize center via float button
+    floatBtn.onclick?.();
+    expect(api!.getState().maximizedZone).toBe("center");
+    expect(wb.dataset.maximized).toBe("center");
+    expect(leftRail.hidden).toBe(true);
+    expect(rightPane.hidden).toBe(true);
+    expect(centerStage.hidden).toBe(false);
+    expect(floatBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Escape while an INPUT is focused does NOT restore maximize
+    inputEl.focus();
+    dom.fakeWindow.dispatchEvent("keydown", { key: "Escape" });
+    expect(api!.getState().maximizedZone).toBe("center");
+
+    // Escape outside inputs restores maximize
+    floatBtn.focus();
+    dom.fakeWindow.dispatchEvent("keydown", { key: "Escape" });
+    expect(api!.getState().maximizedZone).toBeNull();
+    expect(wb.dataset.maximized).toBeUndefined();
+
+    cleanup();
+  });
+
+  it("renders grouped right-pane sub-launcher menu with custom items and closes on selection or outside click", async () => {
+    const dom = installDomShim({ withTopbar: true });
+    restoreDom = dom.restore;
+    const mod = await loadWorkbenchModule();
+
+    let api: {
+      registerPanel(spec: { id: string; title: string; zone: string; group?: string; element: unknown }): () => void;
+      registerLauncherItem(spec: { id: string; label: string; group?: string; description?: string; onSelect: () => void }): () => void;
+      getState(): { rightCollapsed: boolean; activeRightId: string | null };
+    } | null = null;
+
+    const chatEl = new dom.FakeElement("section");
+    chatEl.dataset.component = "chat";
+    const termEl = new dom.FakeElement("section");
+    termEl.dataset.component = "terminal";
+    termEl.dataset.group = "Runtime";
+    dom.regionEl.append(chatEl, termEl);
+
+    const cleanup = mod.default.apply(
+      {
+        provide(k: { name: string }, v: typeof api) {
+          if (k === mod.workbenchKey) api = v;
+        },
+      },
+      makeView(dom),
+    );
+
+    const customEl = new dom.FakeElement("section");
+    api!.registerPanel({
+      id: "inspector",
+      title: "Inspector",
+      zone: "right",
+      group: "Debug",
+      element: customEl,
+    });
+
+    let customTriggered = 0;
+    const unregItem = api!.registerLauncherItem({
+      id: "open-settings",
+      label: "Shell Settings",
+      group: "Tools",
+      description: "Configure appearance",
+      onSelect: () => {
+        customTriggered++;
+      },
+    });
+
+    const wb = dom.regionEl.querySelector(".umw-workbench")!;
+    const launcherBtn = wb.querySelector(".umw-wb-launcher-btn")!;
+    expect(launcherBtn.getAttribute("aria-expanded")).toBe("false");
+
+    launcherBtn.onclick?.();
+    expect(launcherBtn.getAttribute("aria-expanded")).toBe("true");
+    const menu = wb.querySelector(".umw-wb-launcher-menu")!;
+    expect(menu).not.toBeNull();
+
+    const groupLabels = menu.children.map((g) => g.querySelector(".umw-wb-launcher-group-label")!.textContent);
+    expect(groupLabels).toContain("Runtime");
+    expect(groupLabels).toContain("Debug");
+    expect(groupLabels).toContain("Tools");
+    expect(groupLabels).toContain("Views");
+
+    // Clicking a right panel item activates & uncollapses right pane and closes menu
+    const inspectorBtn = menu.children
+      .flatMap((g) => g.children)
+      .find((n) => n.dataset?.launcherId === "inspector")!;
+    inspectorBtn.onclick?.();
+    expect(api!.getState().rightCollapsed).toBe(false);
+    expect(api!.getState().activeRightId).toBe("inspector");
+    expect(wb.querySelector(".umw-wb-launcher-menu")).toBeNull();
+    expect(launcherBtn.getAttribute("aria-expanded")).toBe("false");
+
+    // Re-open, click custom launcher item
+    launcherBtn.onclick?.();
+    const menu2 = wb.querySelector(".umw-wb-launcher-menu")!;
+    const settingsBtn = menu2.children
+      .flatMap((g) => g.children)
+      .find((n) => n.dataset?.launcherId === "open-settings")!;
+    settingsBtn.onclick?.();
+    expect(customTriggered).toBe(1);
+    expect(wb.querySelector(".umw-wb-launcher-menu")).toBeNull();
+
+    // Re-open, outside pointerdown closes menu
+    launcherBtn.onclick?.();
+    expect(wb.querySelector(".umw-wb-launcher-menu")).not.toBeNull();
+    dom.fakeWindow.dispatchEvent("pointerdown", { target: dom.bodyEl });
+    expect(wb.querySelector(".umw-wb-launcher-menu")).toBeNull();
+
+    unregItem();
+    cleanup();
+  });
+
+  it("manages anchored popovers and openSubView modes (right, fullscreen, popover) without losing live panel state", async () => {
+    const dom = installDomShim({ withTopbar: true });
+    restoreDom = dom.restore;
+    const mod = await loadWorkbenchModule();
+
+    let api: {
+      openPopover(opts: {
+        id?: string;
+        anchor?: unknown;
+        title?: string;
+        content: unknown;
+        width?: number;
+        onClose?: () => void;
+      }): () => void;
+      closePopover(): void;
+      openSubView(id: string, opts?: { mode?: "right" | "fullscreen" | "popover"; content?: unknown; title?: string; onClose?: () => void }): (() => void) | void;
+      getState(): {
+        rightCollapsed: boolean;
+        activeRightId: string | null;
+        maximizedZone: string | null;
+        popoverOpen: boolean;
+        panels: Array<{ id: string }>;
+      };
+    } | null = null;
+
+    const chatEl = new dom.FakeElement("section");
+    chatEl.dataset.component = "chat";
+    const termEl = new dom.FakeElement("section");
+    termEl.dataset.component = "terminal";
+    dom.regionEl.append(chatEl, termEl);
+
+    const cleanup = mod.default.apply(
+      {
+        provide(k: { name: string }, v: typeof api) {
+          if (k === mod.workbenchKey) api = v;
+        },
+      },
+      makeView(dom),
+    );
+
+    const wb = dom.regionEl.querySelector(".umw-workbench")!;
+    const rightBody = wb.querySelector(".umw-wb-right-body")!;
+
+    // 1. String popover + Escape close + onClose callback
+    let closedCount = 0;
+    api!.openPopover({
+      id: "hint",
+      title: "Quick Tip",
+      content: "Hello popover",
+      width: 320,
+      onClose: () => {
+        closedCount++;
+      },
+    });
+    expect(api!.getState().popoverOpen).toBe(true);
+    const pop = wb.querySelector(".umw-wb-popover")!;
+    expect(pop.querySelector(".umw-wb-popover-title")!.textContent).toBe("Quick Tip");
+    expect(pop.querySelector(".umw-wb-popover-body")!.textContent).toBe("Hello popover");
+
+    dom.fakeWindow.dispatchEvent("keydown", { key: "Escape" });
+    expect(api!.getState().popoverOpen).toBe(false);
+    expect(closedCount).toBe(1);
+    expect(wb.querySelector(".umw-wb-popover")).toBeNull();
+
+    // 2. openSubView(..., { mode: "popover" }) temporarily mounts live panel element and restores it on close
+    api!.openSubView("terminal", { mode: "popover" });
+    await flushMicrotasks();
+    expect(api!.getState().popoverOpen).toBe(true);
+    const popBody = wb.querySelector(".umw-wb-popover-body")!;
+    expect(termEl.parentElement).toBe(popBody);
+    expect(termEl.dataset.wbSlot).toBe("primary");
+    expect(termEl.getAttribute("aria-hidden")).toBe("false");
+    expect(api!.getState().panels.map((p) => p.id)).toContain("terminal");
+
+    // Outside pointerdown closes popover and restores termEl back to rightBody
+    dom.fakeWindow.dispatchEvent("pointerdown", { target: chatEl });
+    await flushMicrotasks();
+    expect(api!.getState().popoverOpen).toBe(false);
+    expect(termEl.parentElement).toBe(rightBody);
+    expect(api!.getState().panels.map((p) => p.id)).toContain("terminal");
+
+    // 3. openSubView(..., { mode: "fullscreen" }) activates panel and maximizes its zone
+    api!.openSubView("terminal", { mode: "fullscreen" });
+    expect(api!.getState().activeRightId).toBe("terminal");
+    expect(api!.getState().maximizedZone).toBe("right");
+
+    // 4. Disposing while popover is open cleans popover, restores panel, and cleans topbar/body
+    api!.openSubView("terminal", { mode: "popover" });
+    cleanup();
+    expect(wb.querySelector(".umw-wb-popover")).toBeNull();
+    expect(termEl.parentElement).toBe(dom.regionEl);
+    expect(termEl.dataset.wbSlot).toBeUndefined();
+    expect(dom.bodyEl.classList.contains("umw-wb-active")).toBe(false);
   });
 });

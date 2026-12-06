@@ -28,6 +28,21 @@ import {
   resolveTheme,
   type ShellTheme,
 } from "../src/theme.js";
+import {
+  SHELL_LAYOUT_CONTRACT,
+  SHELL_PANEL_CONTRACT,
+  buildShellLlmsTxt,
+  validateShellComponentSource,
+  type ShellComponentValidationResult,
+} from "../src/contract.js";
+
+export {
+  SHELL_PANEL_CONTRACT,
+  SHELL_LAYOUT_CONTRACT,
+  validateShellComponentSource,
+  buildShellLlmsTxt,
+  type ShellComponentValidationResult,
+};
 
 export interface ShellManifestEntry {
   id: string;
@@ -149,6 +164,8 @@ export interface ShellResponse {
 const SAFE_MODULE = /^[a-zA-Z0-9_-]+\.js$/;
 /** Self-hosted Geist files (OFL) plus the license text. */
 const SAFE_FONT = /^[a-zA-Z0-9_.-]+\.(woff2|txt)$/;
+/** Self-hosted vendored browser libraries (e.g. xterm.js + CSS + license). */
+const SAFE_VENDOR = /^[a-zA-Z0-9_.-]+\.(js|css|txt)$/;
 
 function ownPackageRoot(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -481,6 +498,21 @@ export async function resolveShellRequest(
         body: await readFile(fontPath),
       };
     }
+    if (rel.startsWith("vendor/")) {
+      const name = rel.slice("vendor/".length);
+      if (!SAFE_VENDOR.test(name)) return notFound;
+      const vendorPath = join(shellDir, "vendor", name);
+      const contentType = name.endsWith(".js")
+        ? JS
+        : name.endsWith(".css")
+          ? "text/css; charset=utf-8"
+          : "text/plain; charset=utf-8";
+      return {
+        status: 200,
+        contentType,
+        body: await readFile(vendorPath),
+      };
+    }
     if (rel === "manifest.json") {
       return {
         status: 200,
@@ -490,6 +522,18 @@ export async function resolveShellRequest(
           null,
           2,
         ),
+      };
+    }
+    if (rel === "llms.txt") {
+      const resolved = await resolveHostTheme(options);
+      return {
+        status: 200,
+        contentType: "text/markdown; charset=utf-8",
+        body: buildShellLlmsTxt({
+          entries: await listShellComponents(options),
+          themeName: resolved.theme.name,
+          basePath: prefix,
+        }),
       };
     }
     if (rel.startsWith("solo/")) {

@@ -64,9 +64,15 @@ const suite = new EvalSuite({
 await suite.run();
 ```
 
-### 3. Host Durable Agents (`@umwelten/agent`)
+### 3. Host Durable Agents & Umwelten Shell (`@umwelten/agent`, `@umwelten/substrate`)
 
-`DurableAgent`, `AgentHost`, and `serveAgent` power durable, SQLite-backed agents: open an agent and serve it over A2A 1.0 (`agent.createA2ASurface()`), Streamable HTTP `/mcp` (`createAgentMcpHandler`), OpenAI SSE (`createOpenAiCompletionsHandler`), `/api/terminal` (`attachTerminalWebSocket`), and the Umwelten Workbench Shell (`/shell/*`) via `serveAgent()` or `pnpm run cli -- agent up`. Fleet orchestration lives in [`habitats-gaia`](https://github.com/The-Focus-AI/habitats-gaia).
+`DurableAgent`, `AgentHost`, and `serveAgent` power durable, SQLite-backed agents: open an agent and serve it over A2A 1.0 (`agent.createA2ASurface()`), Streamable HTTP `/mcp` (`createAgentMcpHandler`), OpenAI SSE (`createOpenAiCompletionsHandler`), `/api/terminal` (`attachTerminalWebSocket`), and the zero-build **Umwelten Workbench Shell** (`/shell/*`) via `serveAgent()` or `pnpm run cli -- agent up`. Fleet orchestration lives in [`habitats-gaia`](https://github.com/The-Focus-AI/habitats-gaia).
+
+For the Shell's quiet-by-default 5-slot workbench chrome, swappable ADR 0034 layouts, 17 built-in components, and theming system, see:
+- [**Shell Architecture & Component Guide**](./packages/substrate/shell/GUIDE.md)
+- [**Shell Recipes & Cookbook** (13 copy-pasteable patterns)](./packages/substrate/shell/COOKBOOK.md)
+- [**Design Tokens & `design.md` Reference**](./packages/substrate/shell/DESIGN.md)
+- [**Lab 32 Layout & Component Stress Suite**](./examples/32-substrate-layout-stress-test/README.md)
 
 ### 4. Search Sessions & Promote Knowledge (`@umwelten/sessions`)
 

@@ -10,6 +10,13 @@ and are removed by reverting their effects.
 Zero dependencies, isomorphic (Node and browser). Domain language lives in
 the repo-root `CONTEXT.md` under *Substrate & composition*.
 
+## Shell & Layout Documentation
+
+- **[`shell/GUIDE.md`](./shell/GUIDE.md)** — Conceptual architecture, quiet-by-default 5-slot progressive chrome, services & communication patterns, ADR 0034 layout modes, and full 17-component catalog.
+- **[`shell/COOKBOOK.md`](./shell/COOKBOOK.md)** — 13 complete copy-pasteable recipes (minimal panels, topbar actions & anchored popovers, `+` sub-launcher commands, zero-JS dashboards, WebSockets, `shell:tools`, custom `layout.js`, `design.md` branding, agent self-assembly).
+- **[`shell/DESIGN.md`](./shell/DESIGN.md)** — 5 theme presets, 3 densities, `design.md` syntax reference, CSS custom properties, and built-in `.shell-card` / `.btn` / `.tag` utility classes.
+- **[`shell/SERVING-CONTRACT.md`](./shell/SERVING-CONTRACT.md)** — Host HTTP endpoints (`/shell/`, `/shell/manifest.json`, `/shell/llms.txt`, `/shell/solo/<id>/`) and browser ESM serving rules.
+
 ## Current state
 
 | Mechanism | Status | Ticket |
@@ -192,9 +199,11 @@ a later layer over this capability boundary, not current substrate APIs.
 
 ## Umwelten Shell (`@umwelten/substrate/serve`)
 
-`createShellHandler`, `resolveShellRequest`, and `listShellComponents` serve the zero-build plain-ESM Shell (`/shell/`), solo panel pages (`/shell/solo/<id>/`), `design.md` theming (`parseDesignMd`, `compileThemeCss`, `THEME_PRESETS`, `DENSITY_PRESETS`), and 17 built-in components under `shell/components/`:
+`createShellHandler`, `resolveShellRequest`, and `listShellComponents` serve the zero-build plain-ESM Shell (`/shell/`), solo panel pages (`/shell/solo/<id>/`), dynamic authoring contract (`/shell/llms.txt`), `design.md` theming (`/shell/theme.css`, `/shell/theme.json`, `parseDesignMd`, `compileThemeCss`, `THEME_PRESETS`, `DENSITY_PRESETS`), and 17 built-in components under `shell/components/`:
 
-- **Swappable ADR 0034 Layouts**: `workbench-layout` (3-rail IDE with zero DOM re-parenting), `bottom-dock-layout` (full-width stage + collapsible bottom drawer), and `focus-layout` (single-stage pill switcher).
+- **Swappable ADR 0034 Layouts**: `workbench-layout` (quiet-by-default 5-slot IDE chrome with `center`, `left`, `right`, `topbar`, transient `popover`/sub-views, and zero DOM re-parenting), `bottom-dock-layout` (full-width stage + collapsible bottom drawer), and `focus-layout` (single-stage pill switcher). Creating `custom:layout` (`layout.js`) automatically disables `workbench-layout`.
+- **Quiet-by-Default Workbench Chrome API (`ctx.get(serviceKey("shell:workbench"))`)**: Optional service (never placed in `inject` so panels still work in `/shell/solo/<id>/` and bare-grid hosts) exposing `activate(zone, id)`, `openRightTab(id)`, `movePanel(id, zone)`, `toggleSplit(mode?)`, `toggleRail(side, force?)`, `maximize(zone)`, `toggleMaximize(zone)`, `registerAction(spec)`, `registerLauncherItem(spec)`, `openSubView(id, opts?)`, `openPopover(spec)`, `closePopover()`, `registerPanel(spec)`, and `getState()`.
+- **Agent Authoring Contract & Static Validator (`@umwelten/substrate`)**: `SHELL_PANEL_CONTRACT`, `SHELL_LAYOUT_CONTRACT`, `validateShellComponentSource(name, code)`, and `buildShellLlmsTxt(options)` (also served live at `/shell/llms.txt`) validate zero-build ESM imports, optional `shell:workbench` usage, `export default`, and `custom:layout` invariants before mounting.
 - **Built-In Panels**: `chat`, `beats` (dual-scope Session & Beats), `connections`, `workspace`, `terminal`, `traces`, `fleet-connections`, `kpi-strip`, `data-table`, `markdown-doc`, `detail-inspector`, `activity-log`, `form-panel`, and `theme-switcher`.
 
 ```bash

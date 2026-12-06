@@ -20,6 +20,7 @@ interface CliOpts {
   smoke: boolean;
   port: number;
   workspace?: string;
+  model?: string;
 }
 
 function parseArgs(): CliOpts {
@@ -27,14 +28,16 @@ function parseArgs(): CliOpts {
   let smoke = false;
   let port = 7464;
   let workspace: string | undefined;
+  let model: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--smoke") smoke = true;
     else if (a === "--port" && argv[i + 1]) port = Number(argv[++i]);
     else if (a === "--workspace" && argv[i + 1]) workspace = resolve(argv[++i]!);
+    else if (a === "--model" && argv[i + 1]) model = argv[++i];
   }
-  return { smoke, port, workspace };
+  return { smoke, port, workspace, model };
 }
 
 function modelsWithFaux(faux: ReturnType<typeof fauxProvider>) {
@@ -242,16 +245,12 @@ async function runInteractive(opts: CliOpts): Promise<void> {
     : await mkdtemp(join(tmpdir(), "umw-lab34-live-"));
   await mkdir(root, { recursive: true });
 
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
-  faux.setResponses([fauxAssistantMessage("Terminal workbench is live.")]);
-
   const srv = await serveAgent({
     id: "lab34-terminal",
     name: "Lab 34 Terminal Workbench",
     workspaceDir: root,
     port: opts.port,
-    models: modelsWithFaux(faux),
-    model: { provider: "faux", modelId: "faux-1" },
+    ...(opts.model ? { model: opts.model } : {}),
     sandbox: false,
     shell: {
       components: ["workbench-layout", "terminal", "workspace", "chat"],
@@ -259,6 +258,13 @@ async function runInteractive(opts: CliOpts): Promise<void> {
   });
 
   console.log(`Lab 34 Terminal Workbench running at ${srv.url}/shell/`);
+  console.log(
+    `Model: ${
+      srv.model
+        ? `${srv.model.provider}:${srv.model.modelId}`
+        : "none (start local-model-labs-m4-max, start Ollama, or set UMWELTEN_MODEL / MYCEL_API_KEY)"
+    }`,
+  );
   console.log(`Workspace: ${root}`);
   console.log(`Terminal WS: ${srv.url.replace(/^http/, "ws")}/api/terminal`);
 

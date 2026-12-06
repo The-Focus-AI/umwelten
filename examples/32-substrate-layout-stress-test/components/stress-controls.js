@@ -21,6 +21,7 @@ export default {
     card.className = "shell-card";
     card.dataset.component = "stress-controls";
     card.dataset.zone = "center";
+    card.dataset.group = "Stress";
     card.dataset.title = config?.title || "Stress Runner";
     card.style.cssText = "display:flex;flex-direction:column;gap:12px;";
 
@@ -236,6 +237,64 @@ export default {
 
     card.append(head, desc, actions, output);
     region.append(card);
+
+    // Optional quiet topbar action opening an anchored progressive-chrome summary popover.
+    // Declared reactively via ctx.declare so it attaches regardless of load order and detaches cleanly on layout swaps.
+    ctx.declare({
+      inject: [workbenchKey],
+      activate(subView) {
+        const wb = subView.get(workbenchKey);
+        const removeAction = wb.registerAction({
+          id: "stress-info",
+          label: "Chrome Info",
+          side: "right",
+          tooltip: "Inspect quiet 5-slot workbench state",
+          onClick(ev) {
+            const st = wb.getState();
+            const box = document.createElement("div");
+            box.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+            const meta = document.createElement("pre");
+            meta.className = "mono";
+            meta.style.cssText =
+              "margin:0;padding:8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg-subtle);font-size:11.5px;white-space:pre-wrap;";
+            meta.textContent = [
+              `left:  ${st.leftCollapsed ? "collapsed" : `${st.leftWidth}px`}`,
+              `right: ${st.rightCollapsed ? "collapsed" : `${st.rightWidth}px`} (${st.splitMode})`,
+              `max:   ${st.maximizedZone ?? "none"}`,
+              `panels: ${st.panels.length} mounted`,
+            ].join("\n");
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+            row.append(
+              mkBtn("Toggle Rails", "secondary", () => {
+                const cur = wb.getState();
+                const collapse = !cur.leftCollapsed || !cur.rightCollapsed;
+                wb.toggleRail("left", collapse);
+                wb.toggleRail("right", collapse);
+                wb.closePopover();
+              }),
+              mkBtn("Maximize Right", "secondary", () => {
+                wb.closePopover();
+                wb.maximize("right");
+              }),
+            );
+            box.append(meta, row);
+            wb.openPopover({
+              id: "stress-info-popover",
+              anchor: ev?.currentTarget,
+              title: "5-Slot Workbench Chrome",
+              width: 340,
+              content: box,
+            });
+          },
+        });
+
+        return () => {
+          wb.closePopover();
+          removeAction();
+        };
+      },
+    });
 
     return () => {
       closeAllDynamic();

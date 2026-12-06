@@ -39,3 +39,10 @@ export {
   type ShellThemeSpacing,
   type ShellThemeTypography,
 } from "./theme.js";
+export {
+  SHELL_PANEL_CONTRACT,
+  SHELL_LAYOUT_CONTRACT,
+  validateShellComponentSource,
+  buildShellLlmsTxt,
+  type ShellComponentValidationResult,
+} from "./contract.js";

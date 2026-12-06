@@ -13,6 +13,8 @@ const baseKey = serviceKey("shell:base");
 
 const STYLE_CSS = `
 .umw-ws { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.umw-ws-head, .umw-ws-gitbar, .umw-ws-status, .umw-ws-diff { flex-shrink: 0; }
+.umw-ws-meta { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; max-height: 24%; overflow-y: auto; }
 .umw-ws-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .umw-ws-head h2 { margin: 0; }
 .umw-ws-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -56,6 +58,7 @@ export default {
     const card = document.createElement("section");
     card.className = "shell-card umw-ws";
     card.dataset.component = "workspace";
+    card.dataset.fill = "true";
 
     // Header
     const head = document.createElement("div");
@@ -146,7 +149,8 @@ export default {
 
     // Git metadata & findings footer
     const metaBody = document.createElement("div");
-    metaBody.className = "umw-ws";
+    metaBody.className = "umw-ws-meta";
+    metaBody.hidden = true;
 
     card.append(head, gitForm, statusLine, diffBox, editorWrap, metaBody);
     region.append(card);
@@ -406,6 +410,7 @@ export default {
         fBox.append(renderMarkdown(data.findings));
         metaBody.append(fh, fBox);
       }
+      metaBody.hidden = metaBody.childElementCount === 0;
       renderFileTree();
     }
 

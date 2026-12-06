@@ -21,7 +21,7 @@
 import ts from "typescript";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import type { Duplex } from "node:stream";
@@ -962,6 +962,15 @@ class CdpClient {
     await this.call("Input.dispatchKeyEvent", { type: "keyUp", key });
   }
 
+  async capturePng(outPath: string): Promise<void> {
+    await new Promise((r) => setTimeout(r, 150));
+    const res = await this.call("Page.captureScreenshot", { format: "png" });
+    if (typeof res.data !== "string" || !res.data) {
+      throw new Error(`Empty screenshot capture for ${outPath}`);
+    }
+    await writeFile(outPath, Buffer.from(res.data, "base64"));
+  }
+
   async close(): Promise<void> {
     try {
       this.ws?.close();
@@ -982,7 +991,7 @@ async function waitFor<T>(fn: () => Promise<T>, pred: (val: T) => boolean, label
   throw new Error(`Timed out waiting for: ${label}`);
 }
 
-async function runBrowserStress(baseUrl: string): Promise<void> {
+async function runBrowserStress(baseUrl: string, saveScreenshots = false): Promise<void> {
   const chromeBin = findChromeBinary();
   if (!chromeBin) {
     console.log("SKIP: headless Chrome not found; skipping live CDP browser stress.");
@@ -993,9 +1002,10 @@ async function runBrowserStress(baseUrl: string): Promise<void> {
   let proc: ChildProcess | null = null;
   let cdp: CdpClient | null = null;
   let passedCount = 0;
+  const totalSteps = 21;
   const step = (n: number, name: string) => {
     passedCount = n;
-    console.log(`  [${String(n).padStart(2, "0")}/20] PASS: ${name}`);
+    console.log(`  [${String(n).padStart(2, "0")}/${totalSteps}] PASS: ${name}`);
   };
 
   try {
@@ -1084,12 +1094,101 @@ async function runBrowserStress(baseUrl: string): Promise<void> {
       }
     };
 
-    // ── [1–5] Baseline Workbench + Gaia + Custom Layout + Tab Overflow + Solo ──
+    // ── [1–5] Baseline Workbench + Quiet Chrome + Gaia + Custom Layout + Tab Overflow ──
     await goto("/workbench/shell/", 8);
     await waitFor(
       () => cdp!.eval<string>('document.querySelector(\'[data-component="iframe-probe"]\')?.dataset?.bootCount || ""'),
       (v) => v === "1",
       "iframe-probe initial boot",
+    );
+
+    // Verify quiet-by-default chrome before opening sidebars/tabs
+    await waitFor(
+      () => cdp!.eval<boolean>('Boolean(document.querySelector(\'[data-action-id="stress-info"]\'))'),
+      (ok) => ok === true,
+      "topbar stress-info action mounted",
+    );
+    const quietInit = await cdp.eval<{
+      leftHidden: boolean;
+      rightHidden: boolean;
+      hasLeftToggle: boolean;
+      hasRightToggle: boolean;
+      hasAction: boolean;
+    }>(`({
+      leftHidden: Boolean(document.querySelector(".umw-wb-rail")?.hidden),
+      rightHidden: Boolean(document.querySelector(".umw-wb-right")?.hidden),
+      hasLeftToggle: Boolean(document.querySelector('[data-wb-toggle="left"]')),
+      hasRightToggle: Boolean(document.querySelector('[data-wb-toggle="right"]')),
+      hasAction: Boolean(document.querySelector('[data-action-id="stress-info"]')),
+    })`);
+    if (
+      !quietInit.leftHidden ||
+      !quietInit.rightHidden ||
+      !quietInit.hasLeftToggle ||
+      !quietInit.hasRightToggle ||
+      !quietInit.hasAction
+    ) {
+      throw new Error(`Quiet-by-default chrome assertion failed: ${JSON.stringify(quietInit)}`);
+    }
+    if (saveScreenshots) {
+      await cdp.capturePng(join(hereDir, "quiet-default.png"));
+    }
+
+    // Popover capture & verify from topbar action
+    await cdp.eval(`document.querySelector('[data-action-id="stress-info"]').click()`);
+    await waitFor(
+      () => cdp!.eval<boolean>('Boolean(document.querySelector(".umw-wb-popover"))'),
+      (ok) => ok === true,
+      "topbar popover opened",
+    );
+    if (saveScreenshots) {
+      await cdp.capturePng(join(hereDir, "popover.png"));
+    }
+    await cdp.dispatchKey("Escape");
+    await waitFor(
+      () => cdp!.eval<boolean>('!document.querySelector(".umw-wb-popover")'),
+      (ok) => ok === true,
+      "popover dismissed on Escape",
+    );
+
+    // Open both sidebars and verify grouped '+' sub-launcher + maximize/Escape
+    await cdp.eval(`document.querySelector('[data-wb-toggle="left"]').click()`);
+    await cdp.eval(`document.querySelector('[data-wb-toggle="right"]').click()`);
+    await waitFor(
+      () =>
+        cdp!.eval<boolean>(
+          '!document.querySelector(".umw-wb-rail")?.hidden && !document.querySelector(".umw-wb-right")?.hidden',
+        ),
+      (ok) => ok === true,
+      "left & right sidebars opened",
+    );
+    await cdp.eval(`document.querySelector(".umw-wb-launcher-btn").click()`);
+    await waitFor(
+      () =>
+        cdp!.eval<number>('document.querySelectorAll(".umw-wb-launcher-menu .umw-wb-launcher-item").length'),
+      (n) => n >= 7,
+      "launcher menu items visible",
+    );
+    if (saveScreenshots) {
+      await cdp.capturePng(join(hereDir, "expanded-launcher.png"));
+    }
+    await cdp.eval(`document.querySelector('[data-wb-maximize="right"]').click()`);
+    await waitFor(
+      () =>
+        cdp!.eval<boolean>(
+          'document.querySelector(".umw-workbench")?.dataset?.maximized === "right" && !document.querySelector(".umw-wb-launcher-menu")',
+        ),
+      (ok) => ok === true,
+      "right pane maximized cleanly",
+    );
+    if (saveScreenshots) {
+      await cdp.capturePng(join(hereDir, "maximized.png"));
+    }
+    await cdp.dispatchKey("Escape");
+    await waitFor(
+      () => cdp!.eval<boolean>('!document.querySelector(".umw-workbench")?.dataset?.maximized'),
+      (ok) => ok === true,
+      "maximize restored via Escape",
     );
 
     const prep = await cdp.eval<{ firstToken: string; cCount: number; rCount: number }>(`(() => {
@@ -1240,7 +1339,8 @@ async function runBrowserStress(baseUrl: string): Promise<void> {
     );
     step(7, "Active tab & split state persist across full page reload via umw.workbench.v2:/workbench/shell/");
 
-    // [8] Resizer drag over iframe + window blur recovery
+    // [8] Resizer drag over iframe + window blur recovery (ensure right pane is uncollapsed first)
+    await cdp.eval(`if (document.querySelector(".umw-wb-right")?.hidden) document.querySelector('[data-wb-toggle="right"]')?.click()`);
     const resPt = await cdp.eval<{ x: number; y: number }>(`(() => {
       const r = document.querySelector('[data-resizer="right"]').getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -1478,11 +1578,55 @@ async function runBrowserStress(baseUrl: string): Promise<void> {
     }
     step(20, "Server-side designMd transforms both /branded/shell/ and /solo/kpi-strip/ on first paint");
 
+    // [21] /workbench/shell/llms.txt dynamic authoring contract + quiet 5-slot verification
+    const llmsRes = await fetch(`${baseUrl}/workbench/shell/llms.txt`);
+    const llmsCt = llmsRes.headers.get("content-type") || "";
+    const llmsBody = await llmsRes.text();
+    if (
+      llmsRes.status !== 200 ||
+      !llmsCt.includes("text/markdown") ||
+      !llmsBody.includes("workbench-layout") ||
+      !llmsBody.includes("Quiet-by-Default 5-Slot Workbench Chrome")
+    ) {
+      throw new Error(`Unexpected /workbench/shell/llms.txt response (${llmsRes.status}, ${llmsCt})`);
+    }
+    step(21, "Quiet 5-slot progressive chrome + /shell/llms.txt dynamic contract verified");
+
+    if (saveScreenshots) {
+      await setViewport(1440, 900);
+      // Branded preview (/branded/shell/ with expanded sidebars in TheFocus.AI Dark & Amber)
+      await goto("/branded/shell/", 6);
+      await cdp.eval(`(() => {
+        if (document.querySelector(".umw-wb-rail")?.hidden) document.querySelector('[data-wb-toggle="left"]')?.click();
+        if (document.querySelector(".umw-wb-right")?.hidden) document.querySelector('[data-wb-toggle="right"]')?.click();
+      })()`);
+      await cdp.capturePng(join(hereDir, "preview.png"));
+
+      // Catalog expanded in Habitats Light (reset theme override left over from Check [19])
+      await goto("/catalog/shell/", 14);
+      await cdp.eval(`(() => {
+        document.querySelector('[data-component="theme-switcher"] [data-preset-id="habitats-light"]')?.click();
+        document.querySelector('[data-component="theme-switcher"] [data-density-id="comfortable"]')?.click();
+        if (document.querySelector(".umw-wb-rail")?.hidden) document.querySelector('[data-wb-toggle="left"]')?.click();
+        if (document.querySelector(".umw-wb-right")?.hidden) document.querySelector('[data-wb-toggle="right"]')?.click();
+      })()`);
+      await cdp.capturePng(join(hereDir, "habitats-light.png"));
+
+      // Gallery index
+      await cdp.call("Page.navigate", { url: `${baseUrl}/` });
+      await waitFor(
+        () => cdp!.eval<number>("document.querySelectorAll('a').length"),
+        (n) => n >= 8,
+        "gallery index links rendered",
+      );
+      await cdp.capturePng(join(hereDir, "gallery.png"));
+    }
+
     if (cdp.errors.length > 0) {
       throw new Error(`Browser reported runtime/console errors:\n${cdp.errors.join("\n")}`);
     }
 
-    console.log(`PASS: all ${passedCount}/20 Chrome CDP layout, component, and theming stress checks succeeded (0 console errors).`);
+    console.log(`PASS: all ${passedCount}/${totalSteps} Chrome CDP layout, component, and theming stress checks succeeded (0 console errors).`);
   } finally {
     await cdp?.close();
     if (proc && !proc.killed) {
@@ -1492,7 +1636,7 @@ async function runBrowserStress(baseUrl: string): Promise<void> {
   }
 }
 
-async function runSmoke(noBrowser: boolean): Promise<void> {
+async function runSmoke(noBrowser: boolean, saveScreenshots = false): Promise<void> {
   const labFiles = (await readdir(componentsDir)).filter((f) => f.endsWith(".js")).sort();
   for (const f of labFiles) {
     await execFileAsync(process.execPath, ["--check", join(componentsDir, f)]);
@@ -1529,7 +1673,7 @@ async function runSmoke(noBrowser: boolean): Promise<void> {
     console.log("PASS: all 13 Lab 32 HTTP routes & manifests returned 200 OK.");
 
     if (!noBrowser) {
-      await runBrowserStress(srv.baseUrl);
+      await runBrowserStress(srv.baseUrl, saveScreenshots);
     } else {
       console.log("SKIP: --no-browser specified.");
     }
@@ -1542,12 +1686,13 @@ const { values } = parseArgs({
   options: {
     smoke: { type: "boolean", default: false },
     "no-browser": { type: "boolean", default: false },
+    screenshots: { type: "boolean", default: false },
     port: { type: "string", default: "7490" },
   },
 });
 
 if (values.smoke) {
-  await runSmoke(Boolean(values["no-browser"]));
+  await runSmoke(Boolean(values["no-browser"]), Boolean(values.screenshots));
 } else {
   const srv = await startExamplesServer(Number(values.port) || 7490);
   console.log(`Lab 32 — Substrate Component & Theming Gallery listening on ${srv.baseUrl}`);

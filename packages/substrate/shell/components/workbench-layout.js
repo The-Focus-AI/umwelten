@@ -33,13 +33,54 @@ const RESIZER_PX = 12;
 const DEFAULT_STATE = {
   leftWidth: 230,
   rightWidth: 520,
-  leftCollapsed: false,
-  rightCollapsed: false,
+  leftCollapsed: true,
+  rightCollapsed: true,
   splitMode: "none",
   activeCenterId: null,
   activeRightId: null,
   secondaryRightId: null,
 };
+
+function sidebarIconSvg(side) {
+  const dividerX = side === "left" ? 6 : 10;
+  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="${dividerX}" y1="2.5" x2="${dividerX}" y2="13.5"/></svg>`;
+}
+
+function maximizeIconSvg(isMaximized) {
+  if (isMaximized) {
+    return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 2.5 6 6 2.5 6"/><polyline points="10 13.5 10 10 13.5 10"/><line x1="2.5" y1="2.5" x2="6" y2="6"/><line x1="13.5" y1="13.5" x2="10" y2="10"/></svg>`;
+  }
+  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="10 2.5 13.5 2.5 13.5 6"/><polyline points="6 13.5 2.5 13.5 2.5 10"/><line x1="13.5" y1="2.5" x2="9.5" y2="6.5"/><line x1="2.5" y1="13.5" x2="6.5" y2="9.5"/></svg>`;
+}
+
+function launcherIconSvg() {
+  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/></svg>`;
+}
+
+function positionFloating(el, anchor) {
+  if (!el) return;
+  if (typeof anchor?.getBoundingClientRect === "function") {
+    const rect = anchor.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 800;
+    const width = el.offsetWidth || 320;
+    const height = el.offsetHeight || 240;
+    const preferredLeft = rect.left > vw / 2 ? rect.right - width : rect.left;
+    const left = clamp(preferredLeft, 8, Math.max(8, vw - width - 8));
+    const spaceBelow = vh - rect.bottom - 8;
+    const preferBelow = spaceBelow >= Math.min(height, 160) || rect.top < spaceBelow;
+    const top = preferBelow
+      ? clamp(rect.bottom + 6, 8, Math.max(8, vh - height - 8))
+      : clamp(rect.top - height - 6, 8, Math.max(8, vh - height - 8));
+    el.style.setProperty("position", "fixed");
+    el.style.setProperty("top", `${Math.round(top)}px`);
+    el.style.setProperty("left", `${Math.round(left)}px`);
+    el.style.setProperty("right", "auto");
+    return;
+  }
+  el.style.setProperty("top", "48px");
+  el.style.setProperty("right", "16px");
+}
 
 const IGNORED_TAGS = new Set(["STYLE", "SCRIPT", "LINK", "TEMPLATE", "DIALOG"]);
 
@@ -73,8 +114,14 @@ function normalizeState(parsed, defaults) {
       typeof parsed?.rightWidth === "number"
         ? clamp(parsed.rightWidth, MIN_RIGHT, MAX_RIGHT)
         : defaults.rightWidth,
-    leftCollapsed: Boolean(parsed?.leftCollapsed),
-    rightCollapsed: Boolean(parsed?.rightCollapsed),
+    leftCollapsed:
+      typeof parsed?.leftCollapsed === "boolean"
+        ? parsed.leftCollapsed
+        : defaults.leftCollapsed,
+    rightCollapsed:
+      typeof parsed?.rightCollapsed === "boolean"
+        ? parsed.rightCollapsed
+        : defaults.rightCollapsed,
     splitMode:
       parsed?.splitMode === "vertical" || parsed?.splitMode === "horizontal"
         ? parsed.splitMode
@@ -97,6 +144,14 @@ function readStoredState(storageKey, config) {
       typeof config?.defaultRightWidth === "number"
         ? clamp(config.defaultRightWidth, MIN_RIGHT, MAX_RIGHT)
         : DEFAULT_STATE.rightWidth,
+    leftCollapsed:
+      typeof config?.defaultLeftCollapsed === "boolean"
+        ? config.defaultLeftCollapsed
+        : DEFAULT_STATE.leftCollapsed,
+    rightCollapsed:
+      typeof config?.defaultRightCollapsed === "boolean"
+        ? config.defaultRightCollapsed
+        : DEFAULT_STATE.rightCollapsed,
   };
   try {
     const raw = globalThis.localStorage?.getItem(storageKey);
@@ -295,11 +350,20 @@ export default {
     centerTabList.className = "umw-wb-tab-list";
     centerTabList.setAttribute("role", "tablist");
     centerTabList.setAttribute("aria-label", "Center views");
-    centerTabs.append(centerTabList);
+    const centerMaxBtn = document.createElement("button");
+    centerMaxBtn.type = "button";
+    centerMaxBtn.className = "btn ghost sm umw-wb-icon-btn";
+    centerMaxBtn.dataset.wbMaximize = "center";
+    centerTabs.append(centerTabList, centerMaxBtn);
+
+    const centerFloatMaxBtn = document.createElement("button");
+    centerFloatMaxBtn.type = "button";
+    centerFloatMaxBtn.className = "btn ghost sm umw-wb-icon-btn umw-wb-center-expand-float";
+    centerFloatMaxBtn.dataset.wbMaximize = "center";
 
     const centerBody = document.createElement("div");
     centerBody.className = "umw-wb-center-body";
-    centerStage.append(centerTabs, centerBody);
+    centerStage.append(centerTabs, centerFloatMaxBtn, centerBody);
 
     // ── Resizer Right ──
     const resizerRight = document.createElement("div");
@@ -334,6 +398,20 @@ export default {
     splitBtn.className = "btn ghost sm";
     splitBtn.title = "Toggle split view (Single / Columns / Rows)";
 
+    const launcherBtn = document.createElement("button");
+    launcherBtn.type = "button";
+    launcherBtn.className = "btn ghost sm umw-wb-icon-btn umw-wb-launcher-btn";
+    launcherBtn.setAttribute("aria-haspopup", "menu");
+    launcherBtn.setAttribute("aria-expanded", "false");
+    launcherBtn.title = "Open panel or sub-view";
+    launcherBtn.setAttribute("aria-label", "Open panel or sub-view");
+    launcherBtn.innerHTML = launcherIconSvg();
+
+    const rightMaxBtn = document.createElement("button");
+    rightMaxBtn.type = "button";
+    rightMaxBtn.className = "btn ghost sm umw-wb-icon-btn";
+    rightMaxBtn.dataset.wbMaximize = "right";
+
     const rightCollapseBtn = document.createElement("button");
     rightCollapseBtn.type = "button";
     rightCollapseBtn.className = "btn ghost sm";
@@ -341,7 +419,7 @@ export default {
     rightCollapseBtn.setAttribute("aria-label", "Collapse right pane");
     rightCollapseBtn.textContent = "›";
 
-    rightActions.append(secondarySelect, splitBtn, rightCollapseBtn);
+    rightActions.append(secondarySelect, splitBtn, launcherBtn, rightMaxBtn, rightCollapseBtn);
     rightBar.append(rightTabList, rightActions);
 
     const rightBody = document.createElement("div");
@@ -351,26 +429,53 @@ export default {
     wb.append(leftRail, resizerLeft, centerStage, resizerRight, rightPane);
     region.append(wb);
 
-    // Topbar toggles so collapsed rails can always be re-opened cleanly
-    const topbarActions = document.createElement("div");
-    topbarActions.className = "umw-wb-topbar-actions";
+    // Extensible topbar toggles & action containers
     const topLeftBtn = document.createElement("button");
     topLeftBtn.type = "button";
-    topLeftBtn.className = "btn secondary sm";
+    topLeftBtn.className = "btn ghost sm umw-wb-icon-btn umw-wb-topbar-toggle-left";
+    topLeftBtn.setAttribute("aria-label", "Toggle left sidebar");
+    topLeftBtn.dataset.wbToggle = "left";
+    topLeftBtn.innerHTML = sidebarIconSvg("left");
+
+    const topbarLeft = document.createElement("div");
+    topbarLeft.className = "umw-wb-topbar-left";
+    topbarLeft.hidden = true;
+
+    const topbarActions = document.createElement("div");
+    topbarActions.className = "umw-wb-topbar-actions";
+
+    const topbarRight = document.createElement("div");
+    topbarRight.className = "umw-wb-topbar-right";
+    topbarRight.hidden = true;
+
     const topRightBtn = document.createElement("button");
     topRightBtn.type = "button";
-    topRightBtn.className = "btn secondary sm";
-    topbarActions.append(topLeftBtn, topRightBtn);
-    if (topbar) topbar.append(topbarActions);
+    topRightBtn.className = "btn ghost sm umw-wb-icon-btn";
+    topRightBtn.setAttribute("aria-label", "Toggle right sidebar");
+    topRightBtn.dataset.wbToggle = "right";
+    topRightBtn.innerHTML = sidebarIconSvg("right");
 
-    /** @type {Map<string, { id: string; title: string; zone: "left"|"center"|"right"; order: number; element: HTMLElement; closeable: boolean; onActivate?: () => void; adopted: boolean; seq: number }>} */
+    topbarActions.append(topbarRight, topRightBtn);
+    if (topbar) topbar.append(topLeftBtn, topbarLeft, topbarActions);
+
+    /** @type {Map<string, { id: string; title: string; zone: "left"|"center"|"right"; order: number; group: string | null; element: HTMLElement; closeable: boolean; onActivate?: () => void; adopted: boolean; seq: number }>} */
     const panels = new Map();
+    const actions = new Map();
+    const topbarAdopted = new Map();
+    const launcherItems = new Map();
     const centerTabEls = new Map();
     const rightTabItems = new Map();
     const navCenterEls = new Map();
     const navRightEls = new Map();
     const secondaryOptionEls = new Map();
     let seq = 0;
+    let actionSeq = 0;
+    let launcherSeq = 0;
+    let topbarAdoptedSeq = 0;
+    let maximizedZone = null;
+    let launcherOpen = false;
+    let launcherMenuEl = null;
+    let activePopover = null;
 
     function panelsIn(zone) {
       return [...panels.values()]
@@ -427,20 +532,62 @@ export default {
       return { leftW, rightW };
     }
 
+    function updateMaximizeButtons() {
+      const isRightMax = maximizedZone === "right";
+      rightMaxBtn.setAttribute("aria-pressed", String(isRightMax));
+      rightMaxBtn.title = isRightMax ? "Restore right pane" : "Expand right pane";
+      rightMaxBtn.setAttribute("aria-label", isRightMax ? "Restore right pane" : "Expand right pane");
+      rightMaxBtn.innerHTML = maximizeIconSvg(isRightMax);
+
+      const isCenterMax = maximizedZone === "center";
+      const centerLabel = isCenterMax ? "Restore center stage" : "Expand center stage";
+      const centerSvg = maximizeIconSvg(isCenterMax);
+      for (const btn of [centerMaxBtn, centerFloatMaxBtn]) {
+        btn.setAttribute("aria-pressed", String(isCenterMax));
+        btn.title = centerLabel;
+        btn.setAttribute("aria-label", centerLabel);
+        btn.innerHTML = centerSvg;
+      }
+    }
+
     function applyGeometry() {
       const { leftW, rightW } = computeEffectiveWidths();
       wb.style.setProperty("--wb-left-w", `${leftW}px`);
       wb.style.setProperty("--wb-right-w", `${rightW}px`);
       wb.classList.toggle("is-left-collapsed", state.leftCollapsed);
       wb.classList.toggle("is-right-collapsed", state.rightCollapsed);
-      leftRail.hidden = state.leftCollapsed;
-      resizerLeft.hidden = state.leftCollapsed;
-      rightPane.hidden = state.rightCollapsed;
-      resizerRight.hidden = state.rightCollapsed;
-      topLeftBtn.textContent = state.leftCollapsed ? "Show rail" : "Hide rail";
-      topLeftBtn.setAttribute("aria-expanded", String(!state.leftCollapsed));
-      topRightBtn.textContent = state.rightCollapsed ? "Show panels" : "Hide panels";
-      topRightBtn.setAttribute("aria-expanded", String(!state.rightCollapsed));
+
+      if (maximizedZone === "right") {
+        wb.dataset.maximized = "right";
+        leftRail.hidden = true;
+        resizerLeft.hidden = true;
+        centerStage.hidden = true;
+        resizerRight.hidden = true;
+        rightPane.hidden = false;
+      } else if (maximizedZone === "center") {
+        wb.dataset.maximized = "center";
+        leftRail.hidden = true;
+        resizerLeft.hidden = true;
+        centerStage.hidden = false;
+        resizerRight.hidden = true;
+        rightPane.hidden = true;
+      } else {
+        delete wb.dataset.maximized;
+        leftRail.hidden = state.leftCollapsed;
+        resizerLeft.hidden = state.leftCollapsed;
+        centerStage.hidden = false;
+        rightPane.hidden = state.rightCollapsed;
+        resizerRight.hidden = state.rightCollapsed;
+      }
+
+      const leftVisible = maximizedZone === null && !state.leftCollapsed;
+      const rightVisible =
+        maximizedZone === "right" || (maximizedZone === null && !state.rightCollapsed);
+      topLeftBtn.title = leftVisible ? "Hide left sidebar" : "Show left sidebar";
+      topLeftBtn.setAttribute("aria-expanded", String(leftVisible));
+      topRightBtn.title = rightVisible ? "Hide right sidebar" : "Show right sidebar";
+      topRightBtn.setAttribute("aria-expanded", String(rightVisible));
+      updateMaximizeButtons();
     }
 
     function effectiveSelections(centerList, rightList) {
@@ -639,6 +786,163 @@ export default {
       }
     }
 
+    function isPanelInPopover(id) {
+      return activePopover?.panelId === id;
+    }
+
+    function reconcileTopbar() {
+      const sortSeq = (a, b) => a.seq - b.seq;
+      const leftDesired = [
+        ...[...actions.values()].filter((a) => a.side === "left").sort(sortSeq).map((a) => a.btn),
+        ...[...topbarAdopted.values()]
+          .filter((t) => t.side === "left" && t.element.parentElement === topbarLeft)
+          .sort(sortSeq)
+          .map((t) => t.element),
+      ];
+      reconcileOrder(topbarLeft, leftDesired);
+      topbarLeft.hidden = topbarLeft.children.length === 0;
+
+      const rightDesired = [
+        ...[...actions.values()].filter((a) => a.side === "right").sort(sortSeq).map((a) => a.btn),
+        ...[...topbarAdopted.values()]
+          .filter((t) => t.side === "right" && t.element.parentElement === topbarRight)
+          .sort(sortSeq)
+          .map((t) => t.element),
+      ];
+      reconcileOrder(topbarRight, rightDesired);
+      topbarRight.hidden = topbarRight.children.length === 0;
+    }
+
+    function closeLauncher() {
+      if (!launcherOpen) return;
+      launcherOpen = false;
+      launcherBtn.setAttribute("aria-expanded", "false");
+      launcherMenuEl?.remove();
+      launcherMenuEl = null;
+    }
+
+    function buildLauncherGroups() {
+      const groups = new Map();
+      const addEntry = (groupName, entry) => {
+        let list = groups.get(groupName);
+        if (!list) {
+          list = [];
+          groups.set(groupName, list);
+        }
+        list.push(entry);
+      };
+
+      const cur = effectiveSelections(panelsIn("center"), panelsIn("right"));
+      for (const zone of ["right", "center", "left"]) {
+        for (const p of panelsIn(zone)) {
+          const groupName = p.group || (zone === "center" ? "Views" : "Panels");
+          const isActive =
+            (zone === "center" && p.id === cur.activeCenterId) ||
+            (zone === "right" &&
+              !state.rightCollapsed &&
+              (p.id === cur.activeRightId ||
+                (state.splitMode !== "none" && p.id === cur.secondaryRightId)));
+          addEntry(groupName, {
+            id: p.id,
+            label: p.title,
+            description: "",
+            isActive,
+            onSelect: () => {
+              if (zone === "right") api.openRightTab(p.id);
+              else api.activate(zone, p.id);
+            },
+          });
+        }
+      }
+
+      for (const item of [...launcherItems.values()].sort((a, b) => a.seq - b.seq)) {
+        addEntry(item.group || "Views", {
+          id: item.id,
+          label: item.label,
+          description: item.description,
+          isActive: false,
+          onSelect: () => item.onSelect?.(),
+        });
+      }
+      return groups;
+    }
+
+    function renderLauncherMenu() {
+      if (!launcherOpen) return;
+      if (!launcherMenuEl) {
+        launcherMenuEl = document.createElement("div");
+        launcherMenuEl.className = "umw-wb-launcher-menu";
+        launcherMenuEl.setAttribute("role", "menu");
+        launcherMenuEl.setAttribute("aria-label", "Open panel or sub-view");
+        wb.append(launcherMenuEl);
+      }
+
+      const groups = buildLauncherGroups();
+      const groupNodes = [];
+      for (const [groupName, items] of groups.entries()) {
+        const groupEl = document.createElement("div");
+        groupEl.className = "umw-wb-launcher-group";
+        const labelEl = document.createElement("div");
+        labelEl.className = "umw-wb-launcher-group-label";
+        labelEl.textContent = groupName;
+        groupEl.append(labelEl);
+
+        for (const item of items) {
+          const itemBtn = document.createElement("button");
+          itemBtn.type = "button";
+          itemBtn.className = "umw-wb-launcher-item";
+          itemBtn.setAttribute("role", "menuitem");
+          itemBtn.dataset.launcherId = item.id;
+          if (item.isActive) itemBtn.setAttribute("aria-current", "true");
+          const titleSpan = document.createElement("span");
+          titleSpan.textContent = item.label;
+          itemBtn.append(titleSpan);
+          if (item.description) {
+            const descSpan = document.createElement("span");
+            descSpan.className = "umw-wb-launcher-item-desc";
+            descSpan.textContent = item.description;
+            itemBtn.append(descSpan);
+          }
+          itemBtn.onclick = () => {
+            closeLauncher();
+            item.onSelect();
+          };
+          groupEl.append(itemBtn);
+        }
+        groupNodes.push(groupEl);
+      }
+
+      launcherMenuEl.replaceChildren(...groupNodes);
+      positionFloating(launcherMenuEl, launcherBtn);
+    }
+
+    function toggleLauncher(force) {
+      const next = typeof force === "boolean" ? force : !launcherOpen;
+      if (!next) {
+        closeLauncher();
+        return;
+      }
+      closePopover();
+      launcherOpen = true;
+      launcherBtn.setAttribute("aria-expanded", "true");
+      renderLauncherMenu();
+    }
+
+    function closePopover() {
+      if (!activePopover) return;
+      const closing = activePopover;
+      activePopover = null;
+      closing.el.remove();
+      if (closing.panelId) {
+        const p = panels.get(closing.panelId);
+        if (p) {
+          moveIntoZone(p.element, p.zone);
+        }
+        render();
+      }
+      closing.onClose?.();
+    }
+
     function render() {
       applyGeometry();
 
@@ -652,8 +956,9 @@ export default {
         rightList,
       );
 
-      // Mount left panels into permanent leftPanelsWrap
+      // Mount left panels into permanent leftPanelsWrap (unless temporarily borrowed by popover)
       for (const p of leftList) {
+        if (isPanelInPopover(p.id)) continue;
         cleanPanelAttributes(p.element);
         p.element.dataset.wbPanelId = p.id;
         moveIntoZone(p.element, "left");
@@ -666,6 +971,7 @@ export default {
 
       // Update Center Stage slot visibility WITHOUT moving DOM nodes between containers
       for (const p of centerList) {
+        if (isPanelInPopover(p.id)) continue;
         moveIntoZone(p.element, "center");
         const isActive = p.id === activeCenterId;
         p.element.dataset.wbPanelId = p.id;
@@ -689,6 +995,7 @@ export default {
 
       // Update Right Pane slot visibility WITHOUT moving DOM nodes between containers
       for (const p of rightList) {
+        if (isPanelInPopover(p.id)) continue;
         moveIntoZone(p.element, "right");
         const isPrimary = p.id === activeRightId;
         const isSecondary = !isPrimary && showSplit && p.id === secondaryRightId;
@@ -698,11 +1005,17 @@ export default {
         p.element.setAttribute("role", "tabpanel");
         p.element.setAttribute("aria-hidden", slot === "hidden" ? "true" : "false");
       }
+
+      if (launcherOpen) renderLauncherMenu();
     }
 
     function unregister(id) {
       const existing = panels.get(id);
       if (!existing) return;
+      if (isPanelInPopover(id)) {
+        activePopover.panelId = null;
+        closePopover();
+      }
       panels.delete(id);
       cleanPanelAttributes(existing.element);
       if (state.activeCenterId === id) state.activeCenterId = null;
@@ -743,20 +1056,119 @@ export default {
         title: spec.title || inferTitle(spec.element, spec.id),
         zone,
         order: resolveOrder(spec, zone),
+        group: spec.group || spec.element?.dataset?.group || null,
         element: spec.element,
         closeable: Boolean(spec.closeable),
         onActivate: typeof spec.onActivate === "function" ? spec.onActivate : undefined,
         adopted,
         seq: prev ? prev.seq : ++seq,
       });
-      moveIntoZone(spec.element, zone);
+      if (!isPanelInPopover(spec.id)) {
+        moveIntoZone(spec.element, zone);
+      }
       render();
       return () => unregister(spec.id);
+    }
+
+    function clearConflictingMaximize(targetZone) {
+      if (maximizedZone && maximizedZone !== targetZone) {
+        maximizedZone = null;
+      }
+    }
+
+    function updateActionButton(btn, spec) {
+      btn.title = spec.tooltip || spec.label || "";
+      if (spec.label) btn.setAttribute("aria-label", spec.label);
+      else btn.removeAttribute("aria-label");
+
+      if (typeof spec.active === "boolean") {
+        btn.setAttribute("aria-pressed", spec.active ? "true" : "false");
+        btn.classList.toggle("is-active", spec.active);
+      } else {
+        btn.removeAttribute("aria-pressed");
+        btn.classList.remove("is-active");
+      }
+
+      btn.onclick = typeof spec.onClick === "function" ? (e) => spec.onClick(e) : null;
+
+      const children = [];
+      if (spec.icon) {
+        const iconEl = document.createElement("span");
+        iconEl.className = "umw-wb-action-icon";
+        if (typeof spec.icon === "string") {
+          if (spec.icon.trim().startsWith("<")) iconEl.innerHTML = spec.icon;
+          else iconEl.textContent = spec.icon;
+        } else if (spec.icon?.nodeType === 1) {
+          iconEl.append(spec.icon);
+        }
+        children.push(iconEl);
+      }
+      if (spec.label) {
+        const labelEl = document.createElement("span");
+        labelEl.className = "umw-wb-action-label";
+        labelEl.textContent = spec.label;
+        children.push(labelEl);
+      }
+      if (spec.badge !== undefined && spec.badge !== null && spec.badge !== "") {
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "umw-wb-action-badge";
+        badgeEl.textContent = String(spec.badge);
+        children.push(badgeEl);
+      }
+      btn.replaceChildren(...children);
     }
 
     const api = {
       registerPanel(spec) {
         return registerPanelInternal(spec, false);
+      },
+      registerAction(spec) {
+        if (!spec || !spec.id) {
+          throw new Error("registerAction requires { id }");
+        }
+        const side = spec.side === "left" ? "left" : "right";
+        const prev = actions.get(spec.id);
+        const btn = prev ? prev.btn : document.createElement("button");
+        if (!prev) {
+          btn.type = "button";
+          btn.className = "btn ghost sm umw-wb-action-btn";
+          btn.dataset.actionId = spec.id;
+        }
+        updateActionButton(btn, spec);
+        actions.set(spec.id, {
+          id: spec.id,
+          side,
+          btn,
+          seq: prev ? prev.seq : ++actionSeq,
+        });
+        reconcileTopbar();
+        return () => {
+          const cur = actions.get(spec.id);
+          if (!cur) return;
+          actions.delete(spec.id);
+          cur.btn.remove();
+          reconcileTopbar();
+        };
+      },
+      registerLauncherItem(spec) {
+        if (!spec || !spec.id) {
+          throw new Error("registerLauncherItem requires { id }");
+        }
+        const prev = launcherItems.get(spec.id);
+        launcherItems.set(spec.id, {
+          id: spec.id,
+          label: spec.label || spec.id,
+          group: spec.group || "Views",
+          description: spec.description || "",
+          onSelect: typeof spec.onSelect === "function" ? spec.onSelect : undefined,
+          seq: prev ? prev.seq : ++launcherSeq,
+        });
+        if (launcherOpen) renderLauncherMenu();
+        return () => {
+          if (!launcherItems.has(spec.id)) return;
+          launcherItems.delete(spec.id);
+          if (launcherOpen) renderLauncherMenu();
+        };
       },
       movePanel(id, targetZone) {
         const panel = panels.get(id);
@@ -768,12 +1180,18 @@ export default {
         if (state.secondaryRightId === id) state.secondaryRightId = null;
         panel.zone = targetZone;
         panel.order = resolveOrder({ id: panel.id }, targetZone);
-        moveIntoZone(panel.element, targetZone);
+        if (!isPanelInPopover(id)) {
+          moveIntoZone(panel.element, targetZone);
+        }
         if (targetZone === "center") state.activeCenterId = id;
         if (targetZone === "right") {
           state.activeRightId = id;
           state.rightCollapsed = false;
         }
+        if (targetZone === "left") {
+          state.leftCollapsed = false;
+        }
+        clearConflictingMaximize(targetZone);
         writeStoredState(storageKey, state);
         render();
       },
@@ -782,7 +1200,9 @@ export default {
         if (!panel) return;
         if (zone && (zone === "left" || zone === "center" || zone === "right") && zone !== panel.zone) {
           panel.zone = zone;
-          moveIntoZone(panel.element, zone);
+          if (!isPanelInPopover(id)) {
+            moveIntoZone(panel.element, zone);
+          }
         }
         const effectiveZone = panel.zone;
         const cur = effectiveSelections(panelsIn("center"), panelsIn("right"));
@@ -797,6 +1217,7 @@ export default {
         } else if (effectiveZone === "left") {
           state.leftCollapsed = false;
         }
+        clearConflictingMaximize(effectiveZone);
         writeStoredState(storageKey, state);
         render();
         const activeTabEl =
@@ -810,6 +1231,124 @@ export default {
       },
       openRightTab(id) {
         api.activate("right", id);
+      },
+      maximize(zone) {
+        closeLauncher();
+        const next = zone === "center" || zone === "right" ? zone : null;
+        if (next === "right") {
+          state.rightCollapsed = false;
+        }
+        maximizedZone = next;
+        render();
+      },
+      toggleMaximize(zone) {
+        if (zone !== "center" && zone !== "right") return;
+        api.maximize(maximizedZone === zone ? null : zone);
+      },
+      openPopover(opts = {}) {
+        closeLauncher();
+        closePopover();
+
+        const popEl = document.createElement("div");
+        popEl.className = "umw-wb-popover";
+        popEl.setAttribute("role", "dialog");
+        if (opts.id) popEl.dataset.popoverId = String(opts.id);
+        if (opts.width) {
+          popEl.style.setProperty(
+            "width",
+            typeof opts.width === "number" ? `${opts.width}px` : String(opts.width),
+          );
+        }
+
+        const headEl = document.createElement("div");
+        headEl.className = "umw-wb-popover-head";
+        const titleEl = document.createElement("span");
+        titleEl.className = "umw-wb-popover-title";
+        titleEl.textContent = opts.title || "";
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "btn ghost sm umw-wb-popover-close";
+        closeBtn.setAttribute("aria-label", "Close popover");
+        closeBtn.textContent = "×";
+        closeBtn.onclick = () => closePopover();
+        headEl.append(titleEl, closeBtn);
+
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "umw-wb-popover-body";
+        if (typeof opts.content === "string") {
+          bodyEl.textContent = opts.content;
+        } else if (opts.content && opts.content.nodeType === 1) {
+          bodyEl.append(opts.content);
+        }
+
+        popEl.append(headEl, bodyEl);
+        wb.append(popEl);
+        positionFloating(popEl, opts.anchor || rightActions);
+
+        const entry = {
+          id: opts.id || null,
+          el: popEl,
+          anchor: opts.anchor || null,
+          panelId: null,
+          onClose: typeof opts.onClose === "function" ? opts.onClose : undefined,
+        };
+        activePopover = entry;
+
+        return () => {
+          if (activePopover === entry) {
+            closePopover();
+          }
+        };
+      },
+      closePopover() {
+        closePopover();
+      },
+      openSubView(id, opts = {}) {
+        const mode = opts.mode || "right";
+        const panel = panels.get(id);
+        if (mode === "right") {
+          if (panel) api.openRightTab(id);
+          return;
+        }
+        if (mode === "fullscreen") {
+          if (!panel) return;
+          api.activate(panel.zone, id);
+          if (panel.zone === "center" || panel.zone === "right") {
+            api.maximize(panel.zone);
+          }
+          return;
+        }
+        if (mode === "popover") {
+          if (opts.content !== undefined) {
+            return api.openPopover({
+              id,
+              anchor: opts.anchor,
+              title: opts.title ?? panel?.title ?? id,
+              content: opts.content,
+              width: opts.width,
+              onClose: opts.onClose,
+            });
+          }
+          if (!panel) return () => {};
+          closeLauncher();
+          closePopover();
+          panel.element.dataset.wbPanelId = panel.id;
+          panel.element.dataset.wbSlot = "primary";
+          panel.element.setAttribute("role", "tabpanel");
+          panel.element.setAttribute("aria-hidden", "false");
+          const closer = api.openPopover({
+            id: panel.id,
+            anchor: opts.anchor || launcherBtn,
+            title: opts.title ?? panel.title,
+            content: panel.element,
+            width: opts.width,
+            onClose: opts.onClose,
+          });
+          if (activePopover) {
+            activePopover.panelId = panel.id;
+          }
+          return closer;
+        }
       },
       toggleSplit(mode) {
         if (mode === "none" || mode === "vertical" || mode === "horizontal") {
@@ -827,9 +1366,27 @@ export default {
       },
       toggleRail(side, force) {
         if (side === "left") {
-          state.leftCollapsed = typeof force === "boolean" ? force : !state.leftCollapsed;
+          if (typeof force === "boolean") {
+            state.leftCollapsed = force;
+          } else if (maximizedZone !== null) {
+            maximizedZone = null;
+            state.leftCollapsed = false;
+          } else {
+            state.leftCollapsed = !state.leftCollapsed;
+          }
+          if (!state.leftCollapsed) maximizedZone = null;
         } else if (side === "right") {
-          state.rightCollapsed = typeof force === "boolean" ? force : !state.rightCollapsed;
+          if (typeof force === "boolean") {
+            state.rightCollapsed = force;
+          } else if (maximizedZone === "center") {
+            maximizedZone = null;
+            state.rightCollapsed = false;
+          } else {
+            state.rightCollapsed = !state.rightCollapsed;
+          }
+          if (state.rightCollapsed && maximizedZone === "right") {
+            maximizedZone = null;
+          }
         }
         writeStoredState(storageKey, state);
         render();
@@ -838,6 +1395,9 @@ export default {
         const cur = effectiveSelections(panelsIn("center"), panelsIn("right"));
         return {
           ...state,
+          maximizedZone,
+          actions: [...actions.keys()],
+          popoverOpen: Boolean(activePopover),
           activeCenterId: cur.activeCenterId,
           activeRightId: cur.activeRightId,
           secondaryRightId: cur.secondaryRightId,
@@ -846,6 +1406,7 @@ export default {
             title: p.title,
             zone: p.zone,
             order: p.order,
+            group: p.group,
           })),
         };
       },
@@ -890,6 +1451,10 @@ export default {
     topLeftBtn.onclick = () => api.toggleRail("left");
     topRightBtn.onclick = () => api.toggleRail("right");
     splitBtn.onclick = () => api.toggleSplit();
+    launcherBtn.onclick = () => toggleLauncher();
+    rightMaxBtn.onclick = () => api.toggleMaximize("right");
+    centerMaxBtn.onclick = () => api.toggleMaximize("center");
+    centerFloatMaxBtn.onclick = () => api.toggleMaximize("center");
     secondarySelect.onchange = () => {
       const next = secondarySelect.value;
       if (!next) return;
@@ -1009,10 +1574,53 @@ export default {
       document.body.classList.add("umw-wb-resizing");
     };
 
+    function onWindowKeyDown(e) {
+      if (e?.key !== "Escape") return;
+      if (launcherOpen) {
+        closeLauncher();
+        return;
+      }
+      if (activePopover) {
+        closePopover();
+        return;
+      }
+      if (maximizedZone !== null) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== "INPUT" && activeTag !== "TEXTAREA" && activeTag !== "SELECT") {
+          api.maximize(null);
+        }
+      }
+    }
+
+    function onWindowPointerDown(e) {
+      const target = e?.target;
+      if (launcherOpen && launcherMenuEl) {
+        const insideMenu =
+          target &&
+          (target === launcherMenuEl ||
+            launcherMenuEl.contains?.(target) ||
+            target === launcherBtn ||
+            launcherBtn.contains?.(target));
+        if (!insideMenu) closeLauncher();
+      }
+      if (activePopover) {
+        const popEl = activePopover.el;
+        const anchorEl = activePopover.anchor;
+        const insidePopover =
+          target &&
+          (target === popEl ||
+            popEl.contains?.(target) ||
+            (anchorEl && (target === anchorEl || anchorEl.contains?.(target))));
+        if (!insidePopover) closePopover();
+      }
+    }
+
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerUp);
     window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("keydown", onWindowKeyDown);
+    window.addEventListener("pointerdown", onWindowPointerDown);
 
     let resizeObserver = null;
     if (typeof ResizeObserver === "function") {
@@ -1026,13 +1634,32 @@ export default {
       if (el.dataset?.workbenchShell === "true") return;
       if (el.dataset?.workbenchIgnore === "true") return;
       if (IGNORED_TAGS.has(el.tagName)) return;
+
+      if (el.dataset?.zone === "topbar") {
+        const side = el.dataset?.side === "left" ? "left" : "right";
+        const target = side === "left" ? topbarLeft : topbarRight;
+        const prev = topbarAdopted.get(el);
+        topbarAdopted.set(el, {
+          element: el,
+          side,
+          seq: prev ? prev.seq : ++topbarAdoptedSeq,
+        });
+        if (el.parentElement !== target) {
+          target.append(el);
+        }
+        reconcileTopbar();
+        return;
+      }
+
       const id = el.dataset?.component || el.id || `panel-${seq + 1}`;
+      const zone = resolveZone({ id, element: el });
       registerPanelInternal(
         {
           id,
           title: inferTitle(el, id),
-          zone: resolveZone({ id, element: el }),
-          order: resolveOrder({ id }, resolveZone({ id, element: el })),
+          zone,
+          order: resolveOrder({ id }, zone),
+          group: el.dataset?.group || null,
           element: el,
         },
         true,
@@ -1054,18 +1681,27 @@ export default {
 
     // Detect external removals (e.g. component unmount / HMR reload) from zone containers
     const removalObserver = new MutationObserver((records) => {
+      let topbarChanged = false;
       for (const rec of records) {
         for (const node of rec.removedNodes) {
           if (node.nodeType !== 1) continue;
+          if (topbarAdopted.has(node)) {
+            if (node.parentElement !== topbarLeft && node.parentElement !== topbarRight) {
+              topbarAdopted.delete(node);
+              topbarChanged = true;
+            }
+          }
           for (const [id, p] of panels.entries()) {
+            if (isPanelInPopover(id)) continue;
             if (p.element === node && (!p.element.isConnected || !wb.contains(p.element))) {
               unregister(id);
             }
           }
         }
       }
+      if (topbarChanged) reconcileTopbar();
     });
-    for (const container of [leftPanelsWrap, centerBody, rightBody]) {
+    for (const container of [leftPanelsWrap, centerBody, rightBody, topbarLeft, topbarRight]) {
       removalObserver.observe(container, { childList: true });
     }
 
@@ -1073,6 +1709,8 @@ export default {
 
     return () => {
       endDrag(false);
+      closeLauncher();
+      closePopover();
       regionObserver.disconnect();
       removalObserver.disconnect();
       resizeObserver?.disconnect();
@@ -1080,6 +1718,8 @@ export default {
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("keydown", onWindowKeyDown);
+      window.removeEventListener("pointerdown", onWindowPointerDown);
       document.body.classList.remove("umw-wb-resizing");
       document.body.classList.remove("umw-wb-active");
 
@@ -1090,7 +1730,14 @@ export default {
           region.append(p.element);
         }
       }
+      for (const entry of [...topbarAdopted.values()]) {
+        region.append(entry.element);
+      }
+      topbarAdopted.clear();
+      actions.clear();
 
+      topLeftBtn.remove();
+      topbarLeft.remove();
       topbarActions.remove();
       wb.remove();
     };

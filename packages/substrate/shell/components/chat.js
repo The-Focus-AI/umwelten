@@ -692,7 +692,8 @@ export default {
         ...conversations.map((c) => {
           const opt = document.createElement("option");
           opt.value = String(c.id);
-          opt.textContent = c.title ? `#${c.id} · ${c.title}` : `Thread #${c.id}`;
+          const baseLabel = c.title ? `#${c.id} · ${c.title}` : `Thread #${c.id}`;
+          opt.textContent = c.busy ? `● ${baseLabel} (working…)` : baseLabel;
           opt.selected = c.id === st.conversationId;
           return opt;
         }),
@@ -799,16 +800,19 @@ export default {
 
       showErr(st.error || "");
       sendBtn.disabled = Boolean(st.busy);
-      newBtn.disabled = Boolean(st.busy) || (st.pending ?? []).length > 0;
     }
 
     async function poll() {
       if (disposed) return;
+      const requestedId = activeConversationId;
       currentAbort?.abort();
       currentAbort = new AbortController();
       try {
-        const q = activeConversationId !== undefined ? `?conversationId=${encodeURIComponent(activeConversationId)}` : "";
+        const q = requestedId !== undefined ? `?conversationId=${encodeURIComponent(requestedId)}` : "";
         const st = await requestJson(`/api/state${q}`);
+        if (disposed || (requestedId !== undefined && activeConversationId !== requestedId)) {
+          return;
+        }
         const sig = JSON.stringify(st);
         if (sig !== lastSig) {
           lastSig = sig;
@@ -956,6 +960,7 @@ export default {
     };
 
     newBtn.onclick = async () => {
+      newBtn.disabled = true;
       try {
         const res = await requestJson("/api/chat/new", {});
         activeConversationId = res.conversationId;
@@ -963,6 +968,8 @@ export default {
         await poll();
       } catch (err) {
         showErr(err.message);
+      } finally {
+        newBtn.disabled = false;
       }
     };
 
