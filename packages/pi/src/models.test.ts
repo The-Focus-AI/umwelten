@@ -441,6 +441,9 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
 
   it("resolves default runtime models in order: explicit -> UMWELTEN_MODEL -> local-lab -> ollama -> mycel -> undefined", async () => {
     delete process.env.UMWELTEN_MODEL;
+    delete process.env.UMWELTEN_LOCAL_MODELS;
+    delete process.env.UMWELTEN_LOCAL_PROVIDER;
+    delete process.env.OLLAMA_MODEL;
     delete process.env.MYCEL_API_KEY;
 
     const labSrv = createServer((_req, res) => {
@@ -553,6 +556,61 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
         probeTimeoutMs: 200,
       });
       expect(noneRes).toBeUndefined();
+
+      // 7. UMWELTEN_LOCAL_MODELS=false skips running local servers and falls through to Mycel or undefined
+      process.env.UMWELTEN_LOCAL_MODELS = "false";
+      const mLocalOff = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mLocalOff, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toBeUndefined();
+
+      process.env.MYCEL_API_KEY = "test-mycel-key";
+      const mLocalOffMycel = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mLocalOffMycel, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toMatchObject({ provider: "mycel", modelId: "default", source: "mycel" });
+      delete process.env.UMWELTEN_LOCAL_MODELS;
+      delete process.env.MYCEL_API_KEY;
+
+      // 8. UMWELTEN_LOCAL_PROVIDER=ollama skips running local-lab and honors OLLAMA_MODEL
+      process.env.UMWELTEN_LOCAL_PROVIDER = "ollama";
+      process.env.OLLAMA_MODEL = "gpt-oss:latest";
+      const mOllamaOnly = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mOllamaOnly, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toMatchObject({ provider: "ollama", modelId: "gpt-oss:latest", source: "ollama" });
+      delete process.env.OLLAMA_MODEL;
+
+      // 9. UMWELTEN_LOCAL_PROVIDER=local-lab does not fall back to Ollama when local-lab is stopped
+      process.env.UMWELTEN_LOCAL_PROVIDER = "local-lab";
+      const mLabOnlyStopped = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mLabOnlyStopped, {
+          localLabUrl: "http://127.0.0.1:1/v1",
+          ollamaHost,
+          probeTimeoutMs: 200,
+        }),
+      ).toBeUndefined();
+
+      // 10. UMWELTEN_LOCAL_PROVIDER=off skips local probes
+      process.env.UMWELTEN_LOCAL_PROVIDER = "off";
+      const mProviderOff = createModels();
+      expect(
+        await resolveDefaultRuntimeModel(mProviderOff, {
+          localLabUrl: labUrl,
+          ollamaHost,
+        }),
+      ).toBeUndefined();
+      delete process.env.UMWELTEN_LOCAL_PROVIDER;
     } finally {
       await new Promise<void>((r) => labSrv.close(() => r()));
       await new Promise<void>((r) => ollamaSrv.close(() => r()));

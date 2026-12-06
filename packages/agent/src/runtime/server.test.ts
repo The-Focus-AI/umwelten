@@ -1154,4 +1154,135 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     const res404 = await fetch(`${noMcpSrv.url}/mcp`, { method: "POST" });
     expect(res404.status).toBe(404);
   });
+
+  it("allows creating and running multiple independent chat threads concurrently", async () => {
+    let releaseThread1!: () => void;
+    const thread1Gate = new Promise<void>((resolve) => {
+      releaseThread1 = resolve;
+    });
+    let thread1Started!: () => void;
+    const thread1StartedPromise = new Promise<void>((resolve) => {
+      thread1Started = resolve;
+    });
+
+    const respond = async (context: unknown) => {
+      const serialized = JSON.stringify(context);
+      if (serialized.includes("THREAD_1_PROMPT")) {
+        thread1Started();
+        await thread1Gate;
+        return fauxAssistantMessage("Thread 1 delayed reply");
+      }
+      return fauxAssistantMessage("Thread 2 immediate reply");
+    };
+
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    faux.setResponses([respond, respond]);
+
+    const srv = await serveAgent({
+      id: "concurrent-threads-agent",
+      storage: new MemoryStorage(),
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+      sandbox: false,
+    });
+    serversToClose.push(srv);
+
+    const initialState = (await (await fetch(`${srv.url}/api/state`)).json()) as {
+      conversationId: number;
+    };
+    const t1 = initialState.conversationId;
+
+    // 1. Start Thread 1 (blocks on thread1Gate)
+    const chat1 = await fetch(`${srv.url}/api/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "THREAD_1_PROMPT", conversationId: t1 }),
+    });
+    expect(chat1.status).toBe(202);
+    await thread1StartedPromise;
+
+    const t1BusyState = (await (
+      await fetch(`${srv.url}/api/state?conversationId=${t1}`)
+    ).json()) as {
+      busy: boolean;
+      conversations: Array<{ id: number; busy?: boolean }>;
+    };
+    expect(t1BusyState.busy).toBe(true);
+
+    // 2. While Thread 1 is still busy, create Thread 2 and run it independently
+    const newRes = await fetch(`${srv.url}/api/chat/new`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(newRes.status).toBe(200);
+    const { conversationId: t2 } = (await newRes.json()) as { conversationId: number };
+    expect(t2).not.toBe(t1);
+
+    const t2IdleState = (await (
+      await fetch(`${srv.url}/api/state?conversationId=${t2}`)
+    ).json()) as {
+      busy: boolean;
+      conversations: Array<{ id: number; busy?: boolean }>;
+    };
+    expect(t2IdleState.busy).toBe(false);
+    expect(t2IdleState.conversations.find((c) => c.id === t1)?.busy).toBe(true);
+    expect(t2IdleState.conversations.find((c) => c.id === t2)?.busy).toBe(false);
+
+    const chat2 = await fetch(`${srv.url}/api/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "THREAD_2_PROMPT", conversationId: t2 }),
+    });
+    expect(chat2.status).toBe(202);
+
+    // Wait for Thread 2 to complete WHILE Thread 1 is still blocked
+    let t2Final:
+      | { busy: boolean; messages: Array<{ role: string; text?: string }> }
+      | undefined;
+    for (let i = 0; i < 80; i++) {
+      const s = (await (
+        await fetch(`${srv.url}/api/state?conversationId=${t2}`)
+      ).json()) as {
+        busy: boolean;
+        messages: Array<{ role: string; text?: string }>;
+      };
+      if (!s.busy && s.messages.some((m) => m.text?.includes("Thread 2 immediate reply"))) {
+        t2Final = s;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(t2Final).toBeDefined();
+    expect(t2Final!.busy).toBe(false);
+    expect(t2Final!.messages.some((m) => m.text?.includes("Thread 1"))).toBe(false);
+
+    // Thread 1 must still be busy until released
+    const t1StillBusy = (await (
+      await fetch(`${srv.url}/api/state?conversationId=${t1}`)
+    ).json()) as { busy: boolean };
+    expect(t1StillBusy.busy).toBe(true);
+
+    // 3. Release Thread 1 and verify it finishes cleanly with isolated transcript
+    releaseThread1();
+    let t1Final:
+      | { busy: boolean; messages: Array<{ role: string; text?: string }> }
+      | undefined;
+    for (let i = 0; i < 80; i++) {
+      const s = (await (
+        await fetch(`${srv.url}/api/state?conversationId=${t1}`)
+      ).json()) as {
+        busy: boolean;
+        messages: Array<{ role: string; text?: string }>;
+      };
+      if (!s.busy && s.messages.some((m) => m.text?.includes("Thread 1 delayed reply"))) {
+        t1Final = s;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(t1Final).toBeDefined();
+    expect(t1Final!.busy).toBe(false);
+    expect(t1Final!.messages.some((m) => m.text?.includes("Thread 2"))).toBe(false);
+  });
 });

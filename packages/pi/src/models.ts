@@ -942,6 +942,29 @@ export async function ensureModelProviderOn(
   });
 }
 
+export type LocalProviderPreference = "auto" | "local-lab" | "ollama" | "off";
+
+export function isLocalModelsEnabled(
+  raw = process.env.UMWELTEN_LOCAL_MODELS,
+): boolean {
+  const norm = raw?.trim().toLowerCase();
+  if (!norm) return true;
+  return norm !== "false" && norm !== "0" && norm !== "off" && norm !== "no";
+}
+
+export function getLocalProviderPreference(
+  raw = process.env.UMWELTEN_LOCAL_PROVIDER,
+): LocalProviderPreference {
+  const norm = raw?.trim().toLowerCase();
+  if (!norm || norm === "auto") return "auto";
+  if (norm === "off" || norm === "none" || norm === "false" || norm === "0") {
+    return "off";
+  }
+  if (norm === "ollama") return "ollama";
+  if (norm === "local" || norm === "local-lab") return "local-lab";
+  return "auto";
+}
+
 export interface ResolvedDefaultRuntimeModel {
   provider: string;
   modelId: string;
@@ -949,7 +972,12 @@ export interface ResolvedDefaultRuntimeModel {
   baseUrl?: string;
 }
 
-function pickPreferredOllamaModel(available: string[]): string {
+function pickPreferredOllamaModel(
+  available: string[],
+  preferredModel?: string,
+): string {
+  const explicit = preferredModel?.trim();
+  if (explicit && available.includes(explicit)) return explicit;
   for (const preferred of DEFAULT_OLLAMA_MODEL_PREFERENCE) {
     if (available.includes(preferred)) return preferred;
   }
@@ -962,8 +990,11 @@ export async function resolveDefaultRuntimeModel(
   options?: {
     explicitModel?: string | { provider: string; modelId: string };
     probeTimeoutMs?: number;
+    localModels?: boolean;
+    localProvider?: LocalProviderPreference;
     localLabUrl?: string;
     ollamaHost?: string;
+    ollamaModel?: string;
     mycelUrl?: string;
     mycelApiKey?: string;
   },
@@ -991,49 +1022,59 @@ export async function resolveDefaultRuntimeModel(
     return { ...ref, source: "env" };
   }
 
-  const localLabBase = normalizeOpenAiBaseUrl(
-    options?.localLabUrl ?? process.env.LOCAL_LAB_URL ?? "http://127.0.0.1:8000/v1",
-  );
-  const labModels = await probeLocalLabModels(localLabBase, timeoutMs);
-  if (labModels.length > 0) {
-    registerOpenAiCompatibleProviderOn(models, {
-      providerId: "local",
-      name: "Local Model Lab",
-      baseUrl: localLabBase,
-      modelIds: labModels,
-    });
-    const modelId = labModels.includes(DEFAULT_LOCAL_LAB_MODEL)
-      ? DEFAULT_LOCAL_LAB_MODEL
-      : labModels[0]!;
-    return {
-      provider: "local",
-      modelId,
-      source: "local-lab",
-      baseUrl: localLabBase,
-    };
+  const localEnabled = options?.localModels ?? isLocalModelsEnabled();
+  const localProvider = options?.localProvider ?? getLocalProviderPreference();
+
+  if (localEnabled && (localProvider === "auto" || localProvider === "local-lab")) {
+    const localLabBase = normalizeOpenAiBaseUrl(
+      options?.localLabUrl ?? process.env.LOCAL_LAB_URL ?? "http://127.0.0.1:8000/v1",
+    );
+    const labModels = await probeLocalLabModels(localLabBase, timeoutMs);
+    if (labModels.length > 0) {
+      registerOpenAiCompatibleProviderOn(models, {
+        providerId: "local",
+        name: "Local Model Lab",
+        baseUrl: localLabBase,
+        modelIds: labModels,
+      });
+      const modelId = labModels.includes(DEFAULT_LOCAL_LAB_MODEL)
+        ? DEFAULT_LOCAL_LAB_MODEL
+        : labModels[0]!;
+      return {
+        provider: "local",
+        modelId,
+        source: "local-lab",
+        baseUrl: localLabBase,
+      };
+    }
   }
 
-  const ollamaHost = (
-    options?.ollamaHost ??
-    process.env.OLLAMA_HOST ??
-    "http://127.0.0.1:11434"
-  ).replace(/\/$/, "");
-  const ollamaModels = await probeOllamaModels(ollamaHost, timeoutMs);
-  if (ollamaModels.length > 0) {
-    const ollamaBase = normalizeOpenAiBaseUrl(ollamaHost);
-    registerOpenAiCompatibleProviderOn(models, {
-      providerId: "ollama",
-      name: "Ollama (local)",
-      baseUrl: ollamaBase,
-      modelIds: ollamaModels,
-    });
-    const modelId = pickPreferredOllamaModel(ollamaModels);
-    return {
-      provider: "ollama",
-      modelId,
-      source: "ollama",
-      baseUrl: ollamaBase,
-    };
+  if (localEnabled && (localProvider === "auto" || localProvider === "ollama")) {
+    const ollamaHost = (
+      options?.ollamaHost ??
+      process.env.OLLAMA_HOST ??
+      "http://127.0.0.1:11434"
+    ).replace(/\/$/, "");
+    const ollamaModels = await probeOllamaModels(ollamaHost, timeoutMs);
+    if (ollamaModels.length > 0) {
+      const ollamaBase = normalizeOpenAiBaseUrl(ollamaHost);
+      registerOpenAiCompatibleProviderOn(models, {
+        providerId: "ollama",
+        name: "Ollama (local)",
+        baseUrl: ollamaBase,
+        modelIds: ollamaModels,
+      });
+      const modelId = pickPreferredOllamaModel(
+        ollamaModels,
+        options?.ollamaModel ?? process.env.OLLAMA_MODEL,
+      );
+      return {
+        provider: "ollama",
+        modelId,
+        source: "ollama",
+        baseUrl: ollamaBase,
+      };
+    }
   }
 
   const mycelApiKey = (options?.mycelApiKey ?? process.env.MYCEL_API_KEY)?.trim();

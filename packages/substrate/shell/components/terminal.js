@@ -1,8 +1,8 @@
 /**
  * Umwelten Shell built-in component: `terminal`
  *
- * Full xterm.js WebSocket PTY terminal panel connecting to `ws(s)://.../api/terminal`
- * (resolved relative to `shell:base` `../api/terminal`).
+ * Full xterm.js WebSocket PTY terminal panel with multi-session tabs connecting to
+ * `ws(s)://.../api/terminal` (resolved relative to `shell:base` `../api/terminal`).
  */
 
 import { serviceKey } from "../substrate/index.js";
@@ -57,6 +57,20 @@ const SAFE_CLIPBOARD_PROVIDER = {
     }
   },
 };
+
+function dotClassForState(state) {
+  if (state === "connected") return "live-dot";
+  if (state === "connecting") return "live-dot warn";
+  if (state === "error") return "live-dot danger";
+  return "live-dot off";
+}
+
+function tagClassForState(state) {
+  if (state === "connected") return "tag live";
+  if (state === "connecting") return "tag warn";
+  if (state === "error") return "tag danger";
+  return "tag";
+}
 
 export default {
   name: "terminal",
@@ -113,323 +127,470 @@ export default {
     actions.append(piBtn, sigIntBtn, clearBtn, reconnectBtn);
     head.append(titleWrap, actions);
 
-    const viewport = document.createElement("div");
-    viewport.className = "umw-term-out";
-    viewport.setAttribute("aria-label", "Terminal");
+    const tabsBar = document.createElement("div");
+    tabsBar.className = "umw-term-tabs";
+    tabsBar.setAttribute("role", "tablist");
+    tabsBar.setAttribute("aria-label", "Terminal sessions");
 
-    card.append(head, viewport);
+    const newBtn = document.createElement("button");
+    newBtn.type = "button";
+    newBtn.className = "umw-term-new";
+    newBtn.dataset.termNew = "true";
+    newBtn.title = "Open a new terminal session";
+    newBtn.textContent = "+ New";
+    tabsBar.append(newBtn);
+
+    const stage = document.createElement("div");
+    stage.className = "umw-term-stage";
+
+    card.append(head, tabsBar, stage);
     region.append(card);
 
-    const term = new Terminal({
-      allowProposedApi: true,
-      cursorBlink: true,
-      cursorStyle: "block",
-      fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace',
-      fontSize: 13,
-      lineHeight: 1.25,
-      scrollback: 10000,
-      convertEol: false,
-      macOptionIsMeta: true,
-      macOptionClickForcesSelection: true,
-      rightClickSelectsWord: true,
-      drawBoldTextInBrightColors: true,
-      scrollOnUserInput: true,
-      theme: {
-        background: "#0e1116",
-        foreground: "#e6edf3",
-        cursor: "#f2b33d",
-        cursorAccent: "#0e1116",
-        selectionBackground: "rgba(242, 179, 61, 0.28)",
-        black: "#1b1f24",
-        red: "#ff7b72",
-        green: "#3fb950",
-        yellow: "#d29922",
-        blue: "#58a6ff",
-        magenta: "#bc8cff",
-        cyan: "#39c5cf",
-        white: "#b1bac4",
-        brightBlack: "#6e7681",
-        brightRed: "#ffa198",
-        brightGreen: "#56d364",
-        brightYellow: "#e3b341",
-        brightBlue: "#79c0ff",
-        brightMagenta: "#d2a8ff",
-        brightCyan: "#56d4dd",
-        brightWhite: "#f0f6fc",
-      },
-    });
-
-    const fitAddon = new FitAddon();
-    const webLinksAddon = new WebLinksAddon((event, uri) => {
-      if (event) event.preventDefault();
-      window.open(uri, "_blank", "noopener,noreferrer");
-    });
-    const unicode11Addon = new Unicode11Addon();
-    const clipboardAddon = new ClipboardAddon(undefined, SAFE_CLIPBOARD_PROVIDER);
-
-    term.loadAddon(fitAddon);
-    term.loadAddon(webLinksAddon);
-    term.loadAddon(unicode11Addon);
-    term.unicode.activeVersion = "11";
-    term.loadAddon(clipboardAddon);
-    term.open(viewport);
-
     let disposed = false;
-    let ws = null;
-    let fitRaf = 0;
-    let lastSentCols = 0;
-    let lastSentRows = 0;
+    let sessionSeq = 0;
+    let activeId = 0;
+    const sessions = [];
 
-    function setConnState(state, label) {
-      statusTag.textContent = label || state;
-      if (state === "connected") {
-        dot.className = "live-dot";
-        statusTag.className = "tag live";
-      } else if (state === "connecting") {
-        dot.className = "live-dot warn";
-        statusTag.className = "tag warn";
-      } else if (state === "error") {
-        dot.className = "live-dot danger";
-        statusTag.className = "tag danger";
-      } else {
-        dot.className = "live-dot off";
-        statusTag.className = "tag";
+    function getActiveSession() {
+      return sessions.find((s) => s.id === activeId) ?? sessions[0] ?? null;
+    }
+
+    function syncHeader(session) {
+      if (!session) return;
+      dot.className = dotClassForState(session.state);
+      statusTag.className = tagClassForState(session.state);
+      statusTag.textContent = session.labelState || session.state;
+      dimsEl.textContent = `${session.term.cols}×${session.term.rows}`;
+    }
+
+    function activateSession(id, focus = true) {
+      const target = sessions.find((s) => s.id === id);
+      if (!target) return;
+      activeId = id;
+      for (const s of sessions) {
+        const isActive = s.id === id;
+        s.viewport.hidden = !isActive;
+        s.tabWrap.dataset.active = String(isActive);
+        s.tabBtn.setAttribute("aria-selected", String(isActive));
+      }
+      syncHeader(target);
+      target.scheduleFit();
+      if (focus) {
+        target.term.focus();
       }
     }
 
-    function sendFrame(frame) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-      ws.send(JSON.stringify(frame));
-      return true;
-    }
-
-    function sendResize(cols, rows) {
-      if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 2 || rows < 1) return;
-      if (cols === lastSentCols && rows === lastSentRows) return;
-      if (sendFrame({ type: "resize", cols, rows })) {
-        lastSentCols = cols;
-        lastSentRows = rows;
+    function closeSession(id) {
+      const idx = sessions.findIndex((s) => s.id === id);
+      if (idx === -1) return;
+      const [removed] = sessions.splice(idx, 1);
+      removed.dispose();
+      if (sessions.length === 0) {
+        const fresh = createSession();
+        activateSession(fresh.id, true);
+      } else if (activeId === id) {
+        const next = sessions[Math.min(idx, sessions.length - 1)];
+        activateSession(next.id, true);
       }
     }
 
-    function performFit() {
-      if (disposed) return;
-      if (viewport.clientWidth < 40 || viewport.clientHeight < 40) return;
-      try {
-        fitAddon.fit();
-      } catch {
-        // ignore layout edge cases while hidden
-      }
-      dimsEl.textContent = `${term.cols}×${term.rows}`;
-      sendResize(term.cols, term.rows);
-    }
+    function createSession() {
+      const id = ++sessionSeq;
+      const label = `Shell ${id}`;
 
-    function scheduleFit() {
-      if (disposed || fitRaf) return;
-      fitRaf = requestAnimationFrame(() => {
-        fitRaf = 0;
-        performFit();
+      const tabWrap = document.createElement("div");
+      tabWrap.className = "umw-term-tab";
+      tabWrap.dataset.sessionId = String(id);
+      tabWrap.dataset.active = "false";
+
+      const tabBtn = document.createElement("button");
+      tabBtn.type = "button";
+      tabBtn.className = "umw-term-tab-btn";
+      tabBtn.setAttribute("role", "tab");
+      tabBtn.setAttribute("aria-selected", "false");
+      const tabDot = document.createElement("span");
+      tabDot.className = "live-dot off";
+      const tabText = document.createElement("span");
+      tabText.textContent = label;
+      tabBtn.append(tabDot, tabText);
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "umw-term-tab-close";
+      closeBtn.setAttribute("aria-label", `Close ${label}`);
+      closeBtn.title = `Close ${label}`;
+      closeBtn.textContent = "×";
+
+      tabWrap.append(tabBtn, closeBtn);
+      tabsBar.insertBefore(tabWrap, newBtn);
+
+      const viewport = document.createElement("div");
+      viewport.className = "umw-term-out";
+      viewport.setAttribute("aria-label", label);
+      viewport.hidden = true;
+      stage.append(viewport);
+
+      const term = new Terminal({
+        allowProposedApi: true,
+        cursorBlink: true,
+        cursorStyle: "block",
+        fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace',
+        fontSize: 13,
+        lineHeight: 1.25,
+        scrollback: 10000,
+        convertEol: false,
+        macOptionIsMeta: true,
+        macOptionClickForcesSelection: true,
+        rightClickSelectsWord: true,
+        drawBoldTextInBrightColors: true,
+        scrollOnUserInput: true,
+        theme: {
+          background: "#0e1116",
+          foreground: "#e6edf3",
+          cursor: "#f2b33d",
+          cursorAccent: "#0e1116",
+          selectionBackground: "rgba(242, 179, 61, 0.28)",
+          black: "#1b1f24",
+          red: "#ff7b72",
+          green: "#3fb950",
+          yellow: "#d29922",
+          blue: "#58a6ff",
+          magenta: "#bc8cff",
+          cyan: "#39c5cf",
+          white: "#b1bac4",
+          brightBlack: "#6e7681",
+          brightRed: "#ffa198",
+          brightGreen: "#56d364",
+          brightYellow: "#e3b341",
+          brightBlue: "#79c0ff",
+          brightMagenta: "#d2a8ff",
+          brightCyan: "#56d4dd",
+          brightWhite: "#f0f6fc",
+        },
       });
-    }
 
-    const isMac = /mac/i.test(navigator.platform || navigator.userAgent || "");
-    term.attachCustomKeyEventHandler((ev) => {
-      if (ev.type !== "keydown") return true;
-      const key = ev.key.toLowerCase();
+      const fitAddon = new FitAddon();
+      const webLinksAddon = new WebLinksAddon((event, uri) => {
+        if (event) event.preventDefault();
+        window.open(uri, "_blank", "noopener,noreferrer");
+      });
+      const unicode11Addon = new Unicode11Addon();
+      const clipboardAddon = new ClipboardAddon(undefined, SAFE_CLIPBOARD_PROVIDER);
 
-      const copyMatch = isMac
-        ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "c"
-        : ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "c";
-      if (copyMatch && term.hasSelection()) {
-        navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
-        return false;
-      }
+      term.loadAddon(fitAddon);
+      term.loadAddon(webLinksAddon);
+      term.loadAddon(unicode11Addon);
+      term.unicode.activeVersion = "11";
+      term.loadAddon(clipboardAddon);
+      term.open(viewport);
 
-      const pasteMatch = isMac
-        ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "v"
-        : ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "v";
-      if (pasteMatch) {
-        return false;
-      }
+      let sessionDisposed = false;
+      let ws = null;
+      let fitRaf = 0;
+      let lastSentCols = 0;
+      let lastSentRows = 0;
 
-      if (isMac && ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "k") {
-        term.clear();
-        return false;
-      }
-
-      if (ev.key === "Enter" && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-        sendFrame({ type: "input", data: "\x1b\r" });
-        return false;
-      }
-
-      return true;
-    });
-
-    const dataSub = term.onData((data) => {
-      sendFrame({ type: "input", data });
-    });
-
-    const binarySub = term.onBinary((data) => {
-      sendFrame({ type: "input", data });
-    });
-
-    const resizeSub = term.onResize(({ cols, rows }) => {
-      dimsEl.textContent = `${cols}×${rows}`;
-      sendResize(cols, rows);
-    });
-
-    const onPointerDown = () => {
-      term.focus();
-    };
-    viewport.addEventListener("pointerdown", onPointerDown);
-
-    function connect() {
-      if (disposed) return;
-      if (ws) {
-        try {
-          ws.close();
-        } catch {
-          // ignore
-        }
-        ws = null;
-      }
-
-      performFit();
-
-      const wsUrl = new URL(baseHttpUrl.href);
-      wsUrl.searchParams.set("cols", String(term.cols));
-      wsUrl.searchParams.set("rows", String(term.rows));
-
-      setConnState("connecting", "connecting");
-      let socket;
-      try {
-        socket = new WebSocket(wsUrl.href);
-      } catch (err) {
-        setConnState("error", "unavailable");
-        term.write(`\r\n\x1b[31m[terminal error: ${err.message}]\x1b[0m\r\n`);
-        return;
-      }
-      ws = socket;
-
-      socket.onopen = () => {
-        if (disposed || ws !== socket) return;
-        setConnState("connected", "connected");
-        lastSentCols = 0;
-        lastSentRows = 0;
-        scheduleFit();
-        sendResize(term.cols, term.rows);
-      };
-
-      socket.onmessage = (event) => {
-        if (disposed || ws !== socket) return;
-        const raw = typeof event.data === "string" ? event.data : String(event.data ?? "");
-        try {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === "object") {
-            if (parsed.type === "output" && typeof parsed.data === "string") {
-              term.write(parsed.data);
-              return;
-            }
-            if (parsed.type === "ready") {
-              term.options.convertEol = parsed.pty === false;
-              if (Number.isFinite(parsed.cols) && Number.isFinite(parsed.rows)) {
-                dimsEl.textContent = `${term.cols}×${term.rows}`;
-              }
-              return;
-            }
-            if (parsed.type === "exit") {
-              setConnState("disconnected", "exited");
-              term.write(
-                `\r\n\x1b[2m[process exited${parsed.code !== undefined && parsed.code !== null ? `: ${parsed.code}` : ""}]\x1b[0m\r\n`,
-              );
-              return;
-            }
-            if (parsed.type === "error") {
-              term.write(`\r\n\x1b[31m[error: ${parsed.message || parsed.error || "unknown"}]\x1b[0m\r\n`);
-              return;
-            }
+      const session = {
+        id,
+        label,
+        tabWrap,
+        tabBtn,
+        viewport,
+        term,
+        state: "connecting",
+        labelState: "connecting",
+        sendFrame(frame) {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+          ws.send(JSON.stringify(frame));
+          return true;
+        },
+        scheduleFit,
+        reconnect() {
+          term.reset();
+          connect();
+        },
+        dispose() {
+          sessionDisposed = true;
+          if (fitRaf) {
+            cancelAnimationFrame(fitRaf);
+            fitRaf = 0;
           }
+          viewport.removeEventListener("pointerdown", onPointerDown);
+          resizeObserver?.disconnect();
+          intersectionObserver?.disconnect();
+          dataSub.dispose();
+          binarySub.dispose();
+          resizeSub.dispose();
+          if (ws) {
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
+            ws = null;
+          }
+          term.dispose();
+          viewport.remove();
+          tabWrap.remove();
+        },
+      };
+
+      function setConnState(state, text) {
+        session.state = state;
+        session.labelState = text || state;
+        tabDot.className = dotClassForState(state);
+        if (session.id === activeId) {
+          syncHeader(session);
+        }
+      }
+
+      function sendResize(cols, rows) {
+        if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 2 || rows < 1) return;
+        if (cols === lastSentCols && rows === lastSentRows) return;
+        if (session.sendFrame({ type: "resize", cols, rows })) {
+          lastSentCols = cols;
+          lastSentRows = rows;
+        }
+      }
+
+      function performFit() {
+        if (disposed || sessionDisposed || viewport.hidden) return;
+        if (viewport.clientWidth < 40 || viewport.clientHeight < 40) return;
+        try {
+          fitAddon.fit();
         } catch {
-          // Fall through to raw text frame
+          // ignore layout edge cases while hidden
         }
-        term.write(raw);
+        if (session.id === activeId) {
+          dimsEl.textContent = `${term.cols}×${term.rows}`;
+        }
+        sendResize(term.cols, term.rows);
+      }
+
+      function scheduleFit() {
+        if (disposed || sessionDisposed || fitRaf) return;
+        fitRaf = requestAnimationFrame(() => {
+          fitRaf = 0;
+          performFit();
+        });
+      }
+
+      const isMac = /mac/i.test(navigator.platform || navigator.userAgent || "");
+      term.attachCustomKeyEventHandler((ev) => {
+        if (ev.type !== "keydown") return true;
+        const key = ev.key.toLowerCase();
+
+        const copyMatch = isMac
+          ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "c"
+          : ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "c";
+        if (copyMatch && term.hasSelection()) {
+          navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+          return false;
+        }
+
+        const pasteMatch = isMac
+          ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "v"
+          : ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "v";
+        if (pasteMatch) {
+          return false;
+        }
+
+        if (isMac && ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === "k") {
+          term.clear();
+          return false;
+        }
+
+        if (ev.key === "Enter" && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+          session.sendFrame({ type: "input", data: "\x1b\r" });
+          return false;
+        }
+
+        return true;
+      });
+
+      const dataSub = term.onData((data) => {
+        session.sendFrame({ type: "input", data });
+      });
+
+      const binarySub = term.onBinary((data) => {
+        session.sendFrame({ type: "input", data });
+      });
+
+      const resizeSub = term.onResize(({ cols, rows }) => {
+        if (session.id === activeId) {
+          dimsEl.textContent = `${cols}×${rows}`;
+        }
+        sendResize(cols, rows);
+      });
+
+      const onPointerDown = () => {
+        term.focus();
+      };
+      viewport.addEventListener("pointerdown", onPointerDown);
+
+      function connect() {
+        if (disposed || sessionDisposed) return;
+        if (ws) {
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+          ws = null;
+        }
+
+        performFit();
+
+        const wsUrl = new URL(baseHttpUrl.href);
+        wsUrl.searchParams.set("cols", String(term.cols));
+        wsUrl.searchParams.set("rows", String(term.rows));
+
+        setConnState("connecting", "connecting");
+        let socket;
+        try {
+          socket = new WebSocket(wsUrl.href);
+        } catch (err) {
+          setConnState("error", "unavailable");
+          term.write(`\r\n\x1b[31m[terminal error: ${err.message}]\x1b[0m\r\n`);
+          return;
+        }
+        ws = socket;
+
+        socket.onopen = () => {
+          if (disposed || sessionDisposed || ws !== socket) return;
+          setConnState("connected", "connected");
+          lastSentCols = 0;
+          lastSentRows = 0;
+          scheduleFit();
+          sendResize(term.cols, term.rows);
+        };
+
+        socket.onmessage = (event) => {
+          if (disposed || sessionDisposed || ws !== socket) return;
+          const raw = typeof event.data === "string" ? event.data : String(event.data ?? "");
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              if (parsed.type === "output" && typeof parsed.data === "string") {
+                term.write(parsed.data);
+                return;
+              }
+              if (parsed.type === "ready") {
+                term.options.convertEol = parsed.pty === false;
+                if (session.id === activeId) {
+                  dimsEl.textContent = `${term.cols}×${term.rows}`;
+                }
+                return;
+              }
+              if (parsed.type === "exit") {
+                setConnState("disconnected", "exited");
+                term.write(
+                  `\r\n\x1b[2m[process exited${parsed.code !== undefined && parsed.code !== null ? `: ${parsed.code}` : ""}]\x1b[0m\r\n`,
+                );
+                return;
+              }
+              if (parsed.type === "error") {
+                term.write(`\r\n\x1b[31m[error: ${parsed.message || parsed.error || "unknown"}]\x1b[0m\r\n`);
+                return;
+              }
+            }
+          } catch {
+            // Fall through to raw text frame
+          }
+          term.write(raw);
+        };
+
+        socket.onerror = () => {
+          if (disposed || sessionDisposed || ws !== socket) return;
+          setConnState("error", "disconnected");
+        };
+
+        socket.onclose = () => {
+          if (disposed || sessionDisposed || ws !== socket) return;
+          if (session.labelState !== "exited") {
+            setConnState("disconnected", "disconnected");
+          }
+        };
+      }
+
+      tabBtn.onclick = () => {
+        activateSession(id, true);
+      };
+      tabBtn.onauxclick = (e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          closeSession(id);
+        }
+      };
+      closeBtn.onclick = (e) => {
+        e.stopPropagation();
+        closeSession(id);
       };
 
-      socket.onerror = () => {
-        if (disposed || ws !== socket) return;
-        setConnState("error", "disconnected");
-      };
+      let resizeObserver = null;
+      if (typeof ResizeObserver === "function") {
+        resizeObserver = new ResizeObserver(() => scheduleFit());
+        resizeObserver.observe(viewport);
+      }
 
-      socket.onclose = () => {
-        if (disposed || ws !== socket) return;
-        if (statusTag.textContent !== "exited") {
-          setConnState("disconnected", "disconnected");
-        }
-      };
+      let intersectionObserver = null;
+      if (typeof IntersectionObserver === "function") {
+        intersectionObserver = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) scheduleFit();
+          }
+        });
+        intersectionObserver.observe(viewport);
+      }
+
+      sessions.push(session);
+      connect();
+      return session;
     }
+
+    newBtn.onclick = () => {
+      const created = createSession();
+      activateSession(created.id, true);
+    };
 
     piBtn.onclick = () => {
-      sendFrame({ type: "input", data: "pi\r" });
-      term.focus();
+      const active = getActiveSession();
+      if (!active) return;
+      active.sendFrame({ type: "input", data: "pi\r" });
+      active.term.focus();
     };
 
     sigIntBtn.onclick = () => {
-      sendFrame({ type: "input", data: "\x03" });
-      term.focus();
+      const active = getActiveSession();
+      if (!active) return;
+      active.sendFrame({ type: "input", data: "\x03" });
+      active.term.focus();
     };
 
     clearBtn.onclick = () => {
-      term.clear();
-      term.focus();
+      const active = getActiveSession();
+      if (!active) return;
+      active.term.clear();
+      active.term.focus();
     };
 
     reconnectBtn.onclick = () => {
-      term.reset();
-      connect();
-      term.focus();
+      const active = getActiveSession();
+      if (!active) return;
+      active.reconnect();
+      active.term.focus();
     };
 
-    let resizeObserver = null;
-    if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(() => scheduleFit());
-      resizeObserver.observe(viewport);
-    }
+    document.fonts?.ready?.then(() => getActiveSession()?.scheduleFit()).catch(() => {});
 
-    let intersectionObserver = null;
-    if (typeof IntersectionObserver === "function") {
-      intersectionObserver = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) scheduleFit();
-        }
-      });
-      intersectionObserver.observe(viewport);
-    }
-
-    document.fonts?.ready?.then(() => scheduleFit()).catch(() => {});
-
-    connect();
+    const first = createSession();
+    activateSession(first.id, false);
 
     return () => {
       disposed = true;
-      if (fitRaf) {
-        cancelAnimationFrame(fitRaf);
-        fitRaf = 0;
+      for (const s of sessions.splice(0)) {
+        s.dispose();
       }
-      viewport.removeEventListener("pointerdown", onPointerDown);
-      resizeObserver?.disconnect();
-      intersectionObserver?.disconnect();
-      dataSub.dispose();
-      binarySub.dispose();
-      resizeSub.dispose();
-      if (ws) {
-        try {
-          ws.close();
-        } catch {
-          // ignore
-        }
-        ws = null;
-      }
-      term.dispose();
       card.remove();
     };
   },
