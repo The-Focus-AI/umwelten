@@ -14,7 +14,7 @@ Historical VitePress documentation and numbered ADRs (`0001–0036`) are preserv
 | :--- | :--- | :--- |
 | **Node.js / Package Manager** | `Node.js >= 22.19` (`24 LTS` in CI), `pnpm@11.0.8` | Required for `@earendil-works/pi-*` (`node:sqlite`) and `--experimental-strip-types` |
 | **Self-Contained Agent (`umwelten agent up`)** | Port `7460` (configurable) | `serveAgent()` HTTP/A2A/Host-API + jailed `/api/workspace/*` + `/shell/*` (`@umwelten/agent`, `@umwelten/substrate`) |
-| **Mycel Exchange (external: `habitats-mycel`)** | Port `7438` (`MYCEL_URL`) | `POST /v1/chat/completions`, `GET /v1/models`, `GET /api/traces` |
+| **Mycel Exchange (external: `habitats-mycel`)** | Port `7438` (`MYCEL_URL`) | `POST /v1/chat/completions`, `GET /v1/models`, `POST /api/audio/transcribe`, `GET /api/traces` |
 | **Auth Proxy (external: `habitats-auth-proxy`)** | Port `7453` / `7454` | Zero-key MITM egress proxy + JSONL audit log (`AUTH_PROXY_AUDIT_FILE`) |
 | **Project Working Data** | `.umwelten/` | `explorations/`, `reflections/`, `artifacts/` |
 
@@ -63,5 +63,5 @@ Protected, repository-agnostic rules shared across **TheFocus.AI** projects:
 
 ## Ledgers & Immutable Verification Runs
 
-- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-66`).
+- [`decisions.jsonl`](./decisions.jsonl) — Append-only JSONL record of architectural choices and simplifications (`D-1`..`D-67`).
 - [`runs/`](./runs/) — Immutable timestamped verification outputs (`<YYYY-MM-DDTHH-MM-SSZ>_<short-sha[-dirty]>/`).
