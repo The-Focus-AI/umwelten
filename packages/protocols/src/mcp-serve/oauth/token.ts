@@ -6,6 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import type { McpServeStore } from '../types.js';
+import { mcpResourceUrl, resourceMatchesServer } from './clients.js';
 import { json } from './helpers.js';
 
 export function hashToken(token: string): string {
@@ -31,14 +32,25 @@ async function issueTokens(store: McpServeStore, userId: string, clientId: strin
   return { accessToken, refreshToken };
 }
 
-async function handleAuthorizationCode(store: McpServeStore, params: URLSearchParams, res: ServerResponse): Promise<void> {
+async function handleAuthorizationCode(
+  store: McpServeStore,
+  params: URLSearchParams,
+  res: ServerResponse,
+  baseUrl?: string,
+): Promise<void> {
   const code = params.get('code');
   const codeVerifier = params.get('code_verifier');
   const clientId = params.get('client_id');
   const redirectUri = params.get('redirect_uri');
+  const resource = params.get('resource');
 
   if (!code || !codeVerifier || !clientId || !redirectUri) {
     json(res, { error: 'invalid_request', error_description: 'Missing required parameters' }, 400);
+    return;
+  }
+
+  if (resource && baseUrl && !resourceMatchesServer(resource, baseUrl)) {
+    json(res, { error: 'invalid_target', error_description: `Expected resource ${mcpResourceUrl(baseUrl)}` }, 400);
     return;
   }
 
@@ -64,6 +76,11 @@ async function handleAuthorizationCode(store: McpServeStore, params: URLSearchPa
     return;
   }
 
+  if (resource && session.resource && resource.replace(/\/$/, '') !== session.resource.replace(/\/$/, '')) {
+    json(res, { error: 'invalid_target', error_description: 'resource mismatch' }, 400);
+    return;
+  }
+
   if (!verifyPKCE(codeVerifier, session.code_challenge)) {
     json(res, { error: 'invalid_grant', error_description: 'PKCE verification failed' }, 400);
     return;
@@ -80,12 +97,23 @@ async function handleAuthorizationCode(store: McpServeStore, params: URLSearchPa
   });
 }
 
-async function handleRefreshToken(store: McpServeStore, params: URLSearchParams, res: ServerResponse): Promise<void> {
+async function handleRefreshToken(
+  store: McpServeStore,
+  params: URLSearchParams,
+  res: ServerResponse,
+  baseUrl?: string,
+): Promise<void> {
   const refreshTokenRaw = params.get('refresh_token');
   const clientId = params.get('client_id');
+  const resource = params.get('resource');
 
   if (!refreshTokenRaw || !clientId) {
     json(res, { error: 'invalid_request', error_description: 'Missing required parameters' }, 400);
+    return;
+  }
+
+  if (resource && baseUrl && !resourceMatchesServer(resource, baseUrl)) {
+    json(res, { error: 'invalid_target', error_description: `Expected resource ${mcpResourceUrl(baseUrl)}` }, 400);
     return;
   }
 
@@ -114,7 +142,12 @@ async function handleRefreshToken(store: McpServeStore, params: URLSearchParams,
   });
 }
 
-export async function handleToken(store: McpServeStore, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleToken(
+  store: McpServeStore,
+  req: IncomingMessage,
+  res: ServerResponse,
+  baseUrl?: string,
+): Promise<void> {
   const body = await new Promise<string>((resolve, reject) => {
     let data = '';
     req.on('data', (chunk: Buffer) => { data += chunk; });
@@ -126,11 +159,11 @@ export async function handleToken(store: McpServeStore, req: IncomingMessage, re
   const grantType = params.get('grant_type');
 
   if (grantType === 'authorization_code') {
-    return handleAuthorizationCode(store, params, res);
+    return handleAuthorizationCode(store, params, res, baseUrl);
   }
 
   if (grantType === 'refresh_token') {
-    return handleRefreshToken(store, params, res);
+    return handleRefreshToken(store, params, res, baseUrl);
   }
 
   json(res, { error: 'unsupported_grant_type', error_description: `Unsupported grant_type: ${grantType}` }, 400);

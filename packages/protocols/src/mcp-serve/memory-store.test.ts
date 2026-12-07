@@ -28,12 +28,18 @@ function session(overrides: Partial<AuthSession> = {}): AuthSession {
 }
 
 describe('MemoryStore', () => {
-  it('round-trips OAuth clients', async () => {
+  it('round-trips and upserts OAuth clients', async () => {
     const store = new MemoryStore();
     await store.createClient('c1', 'My Client', ['https://a/cb']);
     const client = await store.getClient('c1');
     expect(client?.client_name).toBe('My Client');
     expect(client?.redirect_uris).toEqual(['https://a/cb']);
+
+    await store.upsertClient('c1', 'Renamed Client', ['http://127.0.0.1/callback']);
+    const updated = await store.getClient('c1');
+    expect(updated?.client_name).toBe('Renamed Client');
+    expect(updated?.redirect_uris).toEqual(['http://127.0.0.1/callback']);
+    expect(updated?.created_at).toEqual(client?.created_at);
     expect(await store.getClient('missing')).toBeNull();
   });
 

@@ -7,7 +7,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import { memorySkillFiles, SkillsExtension } from '@modelcontextprotocol/server/ext/skills';
 import { z } from 'zod';
 import { RemoteMcpClient } from '../mcp/client/remote.js';
@@ -19,12 +21,13 @@ import type { McpServeRequestEvent, UpstreamOAuthProvider } from './types.js';
 
 const BASE = 'http://localhost:7430/agents/demo';
 
-function fakeReq(method: string, url: string, headers: Record<string, string> = {}): IncomingMessage {
-  return {
+function fakeReq(method: string, url: string, headers: Record<string, string> = {}, body?: string): IncomingMessage {
+  const stream = Readable.from(body !== undefined ? [Buffer.from(body, 'utf8')] : []);
+  return Object.assign(stream, {
     method,
     url,
     headers: { host: 'localhost:7430', ...headers },
-  } as unknown as IncomingMessage;
+  }) as unknown as IncomingMessage;
 }
 
 function fakeRes() {
@@ -76,22 +79,25 @@ function stubUpstream(): UpstreamOAuthProvider {
   };
 }
 
-function makeMount(store = new MemoryStore()) {
+function makeMount(store = new MemoryStore(), fetchImpl?: typeof globalThis.fetch) {
   return createMcpServeMount({
     name: 'demo-agent',
     upstream: stubUpstream(),
     registerTools: async () => {},
     store,
+    fetch: fetchImpl,
   });
 }
 
 describe('isMcpServeMountPath', () => {
-  it('reserves mcp, oauth/*, and the oauth well-known endpoints', () => {
+  it('reserves mcp, oauth/*, and the oauth well-known endpoints (including /mcp path-inserted forms)', () => {
     expect(isMcpServeMountPath('mcp')).toBe(true);
     expect(isMcpServeMountPath('oauth/token')).toBe(true);
     expect(isMcpServeMountPath('oauth/authorize')).toBe(true);
     expect(isMcpServeMountPath('.well-known/oauth-protected-resource')).toBe(true);
+    expect(isMcpServeMountPath('.well-known/oauth-protected-resource/mcp')).toBe(true);
     expect(isMcpServeMountPath('.well-known/oauth-authorization-server')).toBe(true);
+    expect(isMcpServeMountPath('.well-known/oauth-authorization-server/mcp')).toBe(true);
   });
 
   it('does not reserve static-ui style paths', () => {
@@ -103,7 +109,7 @@ describe('isMcpServeMountPath', () => {
 });
 
 describe('createMcpServeMount', () => {
-  it('serves authorization-server metadata with every endpoint under the prefix', async () => {
+  it('serves authorization-server metadata with every endpoint under the prefix and CIMD enabled', async () => {
     const mount = makeMount();
     const { res, status, json } = fakeRes();
 
@@ -121,27 +127,23 @@ describe('createMcpServeMount', () => {
     expect(meta.authorization_endpoint).toBe(`${BASE}/oauth/authorize`);
     expect(meta.token_endpoint).toBe(`${BASE}/oauth/token`);
     expect(meta.registration_endpoint).toBe(`${BASE}/oauth/register`);
+    expect(meta.client_id_metadata_document_supported).toBe(true);
   });
 
-  it('serves protected-resource metadata pointing at the prefixed auth server', async () => {
+  it('serves RFC 9728 protected-resource metadata matching the /mcp endpoint URL on both well-known forms', async () => {
     const mount = makeMount();
-    const { res, status, json } = fakeRes();
-
-    const handled = await mount.handle(
-      fakeReq('GET', '/agents/demo/.well-known/oauth-protected-resource'),
-      res,
-      '.well-known/oauth-protected-resource',
-      BASE,
-    );
-
-    expect(handled).toBe(true);
-    expect(status()).toBe(200);
-    const meta = json();
-    expect(meta.resource).toBe(BASE);
-    expect(meta.authorization_servers).toEqual([BASE]);
+    for (const sub of ['.well-known/oauth-protected-resource', '.well-known/oauth-protected-resource/mcp']) {
+      const { res, status, json } = fakeRes();
+      const handled = await mount.handle(fakeReq('GET', `/agents/demo/${sub}`), res, sub, BASE);
+      expect(handled).toBe(true);
+      expect(status()).toBe(200);
+      const meta = json();
+      expect(meta.resource).toBe(`${BASE}/mcp`);
+      expect(meta.authorization_servers).toEqual([BASE]);
+    }
   });
 
-  it('answers unauthenticated /mcp with 401 + prefixed resource_metadata hint', async () => {
+  it('answers unauthenticated /mcp with 401 + prefixed resource_metadata hint and CORS expose header', async () => {
     const mount = makeMount();
     const { res, status, header } = fakeRes();
 
@@ -157,6 +159,7 @@ describe('createMcpServeMount', () => {
     expect(header('WWW-Authenticate')).toContain(
       `${BASE}/.well-known/oauth-protected-resource`,
     );
+    expect(header('Access-Control-Expose-Headers')).toContain('WWW-Authenticate');
   });
 
   it('redirects oauth/authorize upstream with the prefixed callback URL', async () => {
@@ -189,6 +192,233 @@ describe('createMcpServeMount', () => {
       expect.any(String),
     );
     expect(header('Location')).toContain('https://upstream.example/authorize');
+  });
+
+  it('completes a CIMD + RFC 8252 ephemeral-loopback-port PKCE flow without Dynamic Client Registration', async () => {
+    const cimdClientId = 'https://clients.example/antigravity/oauth-client.json';
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      expect(String(input)).toBe(cimdClientId);
+      return new Response(
+        JSON.stringify({
+          client_id: cimdClientId,
+          client_name: 'Antigravity MCP Client',
+          redirect_uris: ['http://127.0.0.1/callback', 'http://localhost/callback'],
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          token_endpoint_auth_method: 'none',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof globalThis.fetch;
+
+    const store = new MemoryStore();
+    const upstream = stubUpstream();
+    const mount = createMcpServeMount({
+      name: 'demo-agent',
+      upstream,
+      registerTools: async () => {},
+      store,
+      fetch: fetchMock,
+    });
+
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const ephemeralRedirect = 'http://127.0.0.1:53682/callback';
+
+    // 1. Authorize with HTTPS CIMD client_id + ephemeral loopback port + RFC 8707 /mcp resource.
+    const authRes = fakeRes();
+    const authQuery = new URLSearchParams({
+      client_id: cimdClientId,
+      redirect_uri: ephemeralRedirect,
+      response_type: 'code',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'st-1',
+      resource: `${BASE}/mcp`,
+    }).toString();
+    await mount.handle(fakeReq('GET', `/agents/demo/oauth/authorize?${authQuery}`), authRes.res, 'oauth/authorize', BASE);
+    expect(authRes.status()).toBe(302);
+    const upstreamRedirect = new URL(authRes.header('Location')!);
+    const upstreamState = upstreamRedirect.searchParams.get('state')!;
+    expect((await store.getClient(cimdClientId))?.redirect_uris).toEqual([
+      'http://127.0.0.1/callback',
+      'http://localhost/callback',
+    ]);
+
+    // 2. Complete upstream callback -> redirects back to ephemeral loopback port with MCP code.
+    const cbRes = fakeRes();
+    await mount.handle(
+      fakeReq('GET', `/agents/demo/oauth/upstream-callback?code=up-code&state=${encodeURIComponent(upstreamState)}`),
+      cbRes.res,
+      'oauth/upstream-callback',
+      BASE,
+    );
+    expect(cbRes.status()).toBe(302);
+    const clientCallback = new URL(cbRes.header('Location')!);
+    expect(`${clientCallback.origin}${clientCallback.pathname}`).toBe(ephemeralRedirect);
+    expect(clientCallback.searchParams.get('state')).toBe('st-1');
+    const mcpCode = clientCallback.searchParams.get('code')!;
+
+    // 3a. Token endpoint rejects a mismatched RFC 8707 resource without consuming the code.
+    {
+      const badTokRes = fakeRes();
+      const badTokBody = new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: mcpCode,
+        code_verifier: verifier,
+        client_id: cimdClientId,
+        redirect_uri: ephemeralRedirect,
+        resource: 'https://wrong.example/mcp',
+      }).toString();
+      await mount.handle(
+        fakeReq('POST', '/agents/demo/oauth/token', { 'content-type': 'application/x-www-form-urlencoded' }, badTokBody),
+        badTokRes.res,
+        'oauth/token',
+        BASE,
+      );
+      expect(badTokRes.status()).toBe(400);
+      expect(badTokRes.json().error).toBe('invalid_target');
+    }
+
+    // 3b. Exchange authorization code + PKCE verifier + exact ephemeral redirect_uri + matching resource for tokens.
+    const tokRes = fakeRes();
+    const tokBody = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: mcpCode,
+      code_verifier: verifier,
+      client_id: cimdClientId,
+      redirect_uri: ephemeralRedirect,
+      resource: `${BASE}/mcp`,
+    }).toString();
+    await mount.handle(
+      fakeReq('POST', '/agents/demo/oauth/token', { 'content-type': 'application/x-www-form-urlencoded' }, tokBody),
+      tokRes.res,
+      'oauth/token',
+      BASE,
+    );
+    expect(tokRes.status()).toBe(200);
+    const tokens = tokRes.json() as { access_token: string; refresh_token: string };
+    expect(await store.getUserByTokenHash(hashToken(tokens.access_token))).toBe('user-1');
+
+    // 4. Refresh grant also rejects mismatched RFC 8707 resource without consuming refresh_token, then succeeds when matching.
+    {
+      const badRefreshRes = fakeRes();
+      const badRefreshBody = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+        client_id: cimdClientId,
+        resource: 'https://wrong.example/mcp',
+      }).toString();
+      await mount.handle(
+        fakeReq('POST', '/agents/demo/oauth/token', { 'content-type': 'application/x-www-form-urlencoded' }, badRefreshBody),
+        badRefreshRes.res,
+        'oauth/token',
+        BASE,
+      );
+      expect(badRefreshRes.status()).toBe(400);
+      expect(badRefreshRes.json().error).toBe('invalid_target');
+
+      const okRefreshRes = fakeRes();
+      const okRefreshBody = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+        client_id: cimdClientId,
+        resource: `${BASE}/mcp`,
+      }).toString();
+      await mount.handle(
+        fakeReq('POST', '/agents/demo/oauth/token', { 'content-type': 'application/x-www-form-urlencoded' }, okRefreshBody),
+        okRefreshRes.res,
+        'oauth/token',
+        BASE,
+      );
+      expect(okRefreshRes.status()).toBe(200);
+    }
+  });
+
+  it('rejects SSRF CIMD hosts, mismatched CIMD client_id, insecure DCR redirects, and mismatched RFC 8707 resources', async () => {
+    const store = new MemoryStore();
+    await store.createClient('dcr-1', 'DCR Client', ['http://127.0.0.1/callback']);
+
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          client_id: 'https://other.example/client.json',
+          redirect_uris: ['http://127.0.0.1/callback'],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ) as unknown as typeof globalThis.fetch;
+
+    const mount = makeMount(store, fetchMock);
+
+    // 1. Private/loopback CIMD hosts must be blocked before calling fetch.
+    for (const ssrfUrl of ['https://127.0.0.1/client.json', 'https://169.254.169.254/client.json', 'https://localhost/client.json']) {
+      const r = fakeRes();
+      const q = new URLSearchParams({
+        client_id: ssrfUrl,
+        redirect_uri: 'http://127.0.0.1:4444/callback',
+        response_type: 'code',
+        code_challenge: 'abc',
+        code_challenge_method: 'S256',
+      }).toString();
+      await mount.handle(fakeReq('GET', `/agents/demo/oauth/authorize?${q}`), r.res, 'oauth/authorize', BASE);
+      expect(r.status()).toBe(400);
+      expect(r.json().error).toBe('invalid_client');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // 2. CIMD document whose client_id does not match the fetched URL is rejected.
+    {
+      const r = fakeRes();
+      const q = new URLSearchParams({
+        client_id: 'https://clients.example/spoof.json',
+        redirect_uri: 'http://127.0.0.1:4444/callback',
+        response_type: 'code',
+        code_challenge: 'abc',
+        code_challenge_method: 'S256',
+      }).toString();
+      await mount.handle(fakeReq('GET', `/agents/demo/oauth/authorize?${q}`), r.res, 'oauth/authorize', BASE);
+      expect(r.status()).toBe(400);
+      expect(r.json().error).toBe('invalid_client');
+    }
+
+    // 3. DCR rejects non-loopback plain http:// redirect_uris.
+    {
+      const r = fakeRes();
+      await mount.handle(
+        fakeReq(
+          'POST',
+          '/agents/demo/oauth/register',
+          { 'content-type': 'application/json' },
+          JSON.stringify({ client_name: 'Bad', redirect_uris: ['http://evil.example/callback'] }),
+        ),
+        r.res,
+        'oauth/register',
+        BASE,
+      );
+      expect(r.status()).toBe(400);
+      expect(r.json().error).toBe('invalid_redirect_uri');
+    }
+
+    // 4. Verified client + redirect_uri with mismatched RFC 8707 resource redirects error=invalid_target.
+    {
+      const r = fakeRes();
+      const q = new URLSearchParams({
+        client_id: 'dcr-1',
+        redirect_uri: 'http://127.0.0.1:51234/callback',
+        response_type: 'code',
+        code_challenge: 'abc',
+        code_challenge_method: 'S256',
+        state: 'st-9',
+        resource: 'https://wrong.example/mcp',
+      }).toString();
+      await mount.handle(fakeReq('GET', `/agents/demo/oauth/authorize?${q}`), r.res, 'oauth/authorize', BASE);
+      expect(r.status()).toBe(302);
+      const loc = new URL(r.header('Location')!);
+      expect(loc.origin).toBe('http://127.0.0.1:51234');
+      expect(loc.searchParams.get('error')).toBe('invalid_target');
+      expect(loc.searchParams.get('state')).toBe('st-9');
+    }
   });
 
   it('returns false for paths it does not own', async () => {

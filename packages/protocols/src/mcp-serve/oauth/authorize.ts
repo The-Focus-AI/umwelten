@@ -12,6 +12,14 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { McpServeStore, AuthSession, UpstreamOAuthProvider } from '../types.js';
+import {
+  fetchClientIdMetadataDocument,
+  isClientIdMetadataDocumentUrl,
+  mcpResourceUrl,
+  OAuthClientValidationError,
+  redirectUriIsRegistered,
+  resourceMatchesServer,
+} from './clients.js';
 import { json } from './helpers.js';
 
 export async function handleAuthorize(
@@ -20,6 +28,7 @@ export async function handleAuthorize(
   baseUrl: string,
   req: IncomingMessage,
   res: ServerResponse,
+  options?: { fetchImpl?: typeof globalThis.fetch },
 ): Promise<void> {
   const url = new URL(req.url!, `http://${req.headers.host}`);
   const params = url.searchParams;
@@ -37,14 +46,44 @@ export async function handleAuthorize(
     return;
   }
 
-  const client = await store.getClient(clientId);
-  if (!client) {
-    json(res, { error: 'invalid_client', error_description: 'Unknown client_id' }, 400);
+  let clientRedirectUris: string[];
+  if (isClientIdMetadataDocumentUrl(clientId)) {
+    try {
+      const cimd = await fetchClientIdMetadataDocument(clientId, options?.fetchImpl);
+      if (store.upsertClient) {
+        await store.upsertClient(cimd.client_id, cimd.client_name, cimd.redirect_uris);
+      } else if (!(await store.getClient(cimd.client_id))) {
+        await store.createClient(cimd.client_id, cimd.client_name, cimd.redirect_uris);
+      }
+      clientRedirectUris = cimd.redirect_uris;
+    } catch (err) {
+      if (err instanceof OAuthClientValidationError) {
+        json(res, { error: err.code, error_description: err.message }, err.status);
+        return;
+      }
+      throw err;
+    }
+  } else {
+    const client = await store.getClient(clientId);
+    if (!client) {
+      json(res, { error: 'invalid_client', error_description: 'Unknown client_id' }, 400);
+      return;
+    }
+    clientRedirectUris = client.redirect_uris;
+  }
+
+  if (!redirectUriIsRegistered(clientRedirectUris, redirectUri)) {
+    json(res, { error: 'invalid_request', error_description: 'redirect_uri not registered for this client' }, 400);
     return;
   }
 
-  if (!client.redirect_uris.includes(redirectUri)) {
-    json(res, { error: 'invalid_request', error_description: 'redirect_uri not registered for this client' }, 400);
+  if (resource && !resourceMatchesServer(resource, baseUrl)) {
+    const target = new URL(redirectUri);
+    target.searchParams.set('error', 'invalid_target');
+    target.searchParams.set('error_description', `Expected resource ${mcpResourceUrl(baseUrl)}`);
+    if (state) target.searchParams.set('state', state);
+    res.writeHead(302, { Location: target.toString() });
+    res.end();
     return;
   }
 

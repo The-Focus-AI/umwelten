@@ -74,12 +74,22 @@ export class NeonStore implements McpServeStore {
     `;
   }
 
-  // ── OAuth Clients (DCR) ─────────────────────────────────────────
+  // ── OAuth Clients (DCR & CIMD) ──────────────────────────────────
 
   async createClient(clientId: string, clientName: string | null, redirectUris: string[]): Promise<void> {
     await this.sql`
       INSERT INTO oauth_clients (client_id, client_name, redirect_uris)
       VALUES (${clientId}, ${clientName}, ${JSON.stringify(redirectUris)}::jsonb)
+    `;
+  }
+
+  async upsertClient(clientId: string, clientName: string | null, redirectUris: string[]): Promise<void> {
+    await this.sql`
+      INSERT INTO oauth_clients (client_id, client_name, redirect_uris)
+      VALUES (${clientId}, ${clientName}, ${JSON.stringify(redirectUris)}::jsonb)
+      ON CONFLICT (client_id) DO UPDATE SET
+        client_name = EXCLUDED.client_name,
+        redirect_uris = EXCLUDED.redirect_uris
     `;
   }
 

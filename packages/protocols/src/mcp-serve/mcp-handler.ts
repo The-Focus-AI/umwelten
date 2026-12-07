@@ -91,6 +91,7 @@ function sendUnauthorized(res: ServerResponse, publicBaseUrl: string, opts?: { h
     'WWW-Authenticate': `Bearer resource_metadata="${publicBaseUrl}/.well-known/oauth-protected-resource"`,
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
   };
   if (opts?.head) {
     headers['Content-Length'] = Buffer.byteLength(body);

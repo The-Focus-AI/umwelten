@@ -58,12 +58,14 @@ export function isMcpServeMountPath(subPath: string): boolean {
     p === 'mcp' ||
     p.startsWith('oauth/') ||
     p === '.well-known/oauth-protected-resource' ||
-    p === '.well-known/oauth-authorization-server'
+    p === '.well-known/oauth-protected-resource/mcp' ||
+    p === '.well-known/oauth-authorization-server' ||
+    p === '.well-known/oauth-authorization-server/mcp'
   );
 }
 
 export function createMcpServeMount(config: McpServeMountConfig): McpServeMount {
-  const { name, version = '0.1.0', upstream, registerTools, store, skills, onRequest } = config;
+  const { name, version = '0.1.0', upstream, registerTools, store, skills, onRequest, fetch: fetchImpl } = config;
 
   const handleMcpRequest = createMcpRequestHandler({
     serverName: name,
@@ -80,11 +82,11 @@ export function createMcpServeMount(config: McpServeMountConfig): McpServeMount 
       const path = subPath.replace(/^\//, '');
       const base = baseUrl.replace(/\/$/, '');
 
-      if (path === '.well-known/oauth-protected-resource') {
+      if (path === '.well-known/oauth-protected-resource' || path === '.well-known/oauth-protected-resource/mcp') {
         handleProtectedResource(base, req, res);
         return true;
       }
-      if (path === '.well-known/oauth-authorization-server') {
+      if (path === '.well-known/oauth-authorization-server' || path === '.well-known/oauth-authorization-server/mcp') {
         handleAuthServerMetadata(base, req, res);
         return true;
       }
@@ -93,7 +95,7 @@ export function createMcpServeMount(config: McpServeMountConfig): McpServeMount 
         return true;
       }
       if (path === 'oauth/authorize' && req.method === 'GET') {
-        await handleAuthorize(upstream, store, base, req, res);
+        await handleAuthorize(upstream, store, base, req, res, { fetchImpl });
         return true;
       }
       if (path === 'oauth/upstream-callback' && req.method === 'GET') {
@@ -101,7 +103,7 @@ export function createMcpServeMount(config: McpServeMountConfig): McpServeMount 
         return true;
       }
       if (path === 'oauth/token' && req.method === 'POST') {
-        await handleToken(store, req, res);
+        await handleToken(store, req, res, base);
         return true;
       }
       if (path === 'mcp') {

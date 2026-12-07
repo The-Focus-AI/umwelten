@@ -136,8 +136,9 @@ export interface McpTokenRow {
  * Implementations can use Neon Postgres, SQLite, or even files.
  */
 export interface McpServeStore {
-  // OAuth Clients (DCR)
+  // OAuth Clients (DCR & CIMD)
   createClient(clientId: string, clientName: string | null, redirectUris: string[]): Promise<void>;
+  upsertClient?(clientId: string, clientName: string | null, redirectUris: string[]): Promise<void>;
   getClient(clientId: string): Promise<OAuthClient | null>;
 
   // Auth Sessions (short-lived, pending flows)
@@ -195,4 +196,6 @@ export interface McpServeConfig {
    * Errors are logged and never fail the request.
    */
   onRequest?: (event: McpServeRequestEvent) => void | Promise<void>;
+  /** Optional `fetch` implementation used when resolving Client ID Metadata Documents. */
+  fetch?: typeof globalThis.fetch;
 }
