@@ -218,11 +218,16 @@ dialog.umw-ui-modal::backdrop {
 }
 .umw-chat-compose {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
 .umw-chat-compose .input { flex: 1; min-width: 0; }
+.umw-chat-mic {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+}
 .umw-chat-error {
   color: var(--danger);
   background: var(--danger-bg);
@@ -293,6 +298,57 @@ function toolLabel(m, argsMap) {
 
 const RESIZE_SNIPPET = `<script>new ResizeObserver(()=>{parent.postMessage({type:"ui-size-change",payload:{height:document.documentElement.scrollHeight}},"*")}).observe(document.documentElement)<\/script>`;
 
+async function blobTo16kMonoWavBase64(blob) {
+  const arrayBuf = await blob.arrayBuffer();
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const decodeCtx = new AudioCtx();
+  let decoded;
+  try {
+    decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
+  } finally {
+    await decodeCtx.close().catch(() => {});
+  }
+  const targetRate = 16000;
+  const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
+  const offline = new OfflineAudioContext(1, frameCount, targetRate);
+  const src = offline.createBufferSource();
+  src.buffer = decoded;
+  src.connect(offline.destination);
+  src.start(0);
+  const rendered = await offline.startRendering();
+  const samples = rendered.getChannelData(0);
+
+  const wavBuf = new ArrayBuffer(44 + samples.length * 2);
+  const dv = new DataView(wavBuf);
+  const writeAscii = (off, str) => {
+    for (let i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  dv.setUint32(4, 36 + samples.length * 2, true);
+  writeAscii(8, "WAVEfmt ");
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, targetRate, true);
+  dv.setUint32(28, targetRate * 2, true);
+  dv.setUint16(32, 2, true);
+  dv.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  dv.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+
+  const bytes = new Uint8Array(wavBuf);
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
 export default {
   name: "chat",
   inject: [regionKey, baseKey],
@@ -346,11 +402,17 @@ export default {
     input.type = "text";
     input.autocomplete = "off";
     input.placeholder = "Message the agent…";
+    const micBtn = document.createElement("button");
+    micBtn.type = "button";
+    micBtn.className = "btn secondary umw-chat-mic";
+    micBtn.textContent = "🎙";
+    micBtn.title = "Dictate message with Speech-to-Text";
+    micBtn.setAttribute("aria-label", "Speech to text");
     const sendBtn = document.createElement("button");
     sendBtn.type = "submit";
     sendBtn.className = "btn primary";
     sendBtn.textContent = "Send";
-    form.append(input, sendBtn);
+    form.append(input, micBtn, sendBtn);
 
     const errLine = document.createElement("div");
     errLine.className = "umw-chat-error";
@@ -973,8 +1035,96 @@ export default {
       }
     };
 
+    let activeRecorder = null;
+    let activeStream = null;
+    let recTimer = null;
+    let recSeconds = 0;
+
+    const stopRecordingTracks = () => {
+      if (recTimer) {
+        clearInterval(recTimer);
+        recTimer = null;
+      }
+      if (activeStream) {
+        for (const tr of activeStream.getTracks()) tr.stop();
+        activeStream = null;
+      }
+      activeRecorder = null;
+    };
+
+    micBtn.onclick = async () => {
+      if (activeRecorder && activeRecorder.state === "recording") {
+        activeRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showErr("Microphone access requires HTTPS or localhost.");
+        return;
+      }
+      showErr("");
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks = [];
+        const recorder = new MediaRecorder(activeStream);
+        activeRecorder = recorder;
+        recSeconds = 0;
+        micBtn.className = "btn danger umw-chat-mic";
+        micBtn.textContent = "⏹ 0:00";
+        micBtn.title = "Stop recording and transcribe";
+        recTimer = setInterval(() => {
+          recSeconds += 1;
+          const m = Math.floor(recSeconds / 60);
+          const s = String(recSeconds % 60).padStart(2, "0");
+          micBtn.textContent = `⏹ ${m}:${s}`;
+        }, 1000);
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          stopRecordingTracks();
+          micBtn.disabled = true;
+          micBtn.className = "btn secondary umw-chat-mic";
+          micBtn.textContent = "…";
+          try {
+            const rawBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+            const audioBase64 = await blobTo16kMonoWavBase64(rawBlob);
+            const res = await fetch(apiUrl("/api/audio/transcribe"), {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ audioBase64, format: "wav" }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(json.message || json.error || `HTTP ${res.status}`);
+            const spoken = String(json.text ?? "").trim();
+            if (spoken) {
+              input.value = input.value.trim() ? `${input.value.trim()} ${spoken}` : spoken;
+              input.focus();
+            }
+          } catch (err) {
+            showErr(`Speech-to-Text: ${err.message}`);
+          } finally {
+            micBtn.disabled = false;
+            micBtn.className = "btn secondary umw-chat-mic";
+            micBtn.textContent = "🎙";
+            micBtn.title = "Dictate message with Speech-to-Text";
+          }
+        };
+        recorder.start();
+      } catch (err) {
+        stopRecordingTracks();
+        micBtn.className = "btn secondary umw-chat-mic";
+        micBtn.textContent = "🎙";
+        showErr(err.message || "Microphone permission denied.");
+      }
+    };
+
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (activeRecorder && activeRecorder.state === "recording") {
+        activeRecorder.stop();
+        return;
+      }
       const text = input.value.trim();
       if (!text) return;
       input.value = "";
@@ -993,6 +1143,7 @@ export default {
 
     return () => {
       disposed = true;
+      stopRecordingTracks();
       clearTimeout(pollTimer);
       currentAbort?.abort();
       window.removeEventListener("message", onMessage);
