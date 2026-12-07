@@ -79,7 +79,7 @@ export interface McpHttpServer {
 }
 
 export function createMcpServer(config: McpServeConfig): McpHttpServer {
-  const { name, version = '0.1.0', upstream, registerTools, store, staticRoot, skills, onRequest } = config;
+  const { name, version = '0.1.0', upstream, registerTools, store, staticRoot, skills, onRequest, fetch: fetchImpl } = config;
   const port = config.port ?? 8080;
 
   const handleMcpRequest = createMcpRequestHandler({
@@ -101,7 +101,8 @@ export function createMcpServer(config: McpServeConfig): McpHttpServer {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version',
+        'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
       });
       res.end();
       return;
@@ -110,11 +111,11 @@ export function createMcpServer(config: McpServeConfig): McpHttpServer {
     try {
       const publicBaseUrl = getPublicBaseUrl(req);
 
-      // Well-known endpoints
-      if (path === '/.well-known/oauth-protected-resource') {
+      // Well-known endpoints (root and RFC 9728 / RFC 8414 /mcp path-inserted forms)
+      if (path === '/.well-known/oauth-protected-resource' || path === '/.well-known/oauth-protected-resource/mcp') {
         return handleProtectedResource(publicBaseUrl, req, res);
       }
-      if (path === '/.well-known/oauth-authorization-server') {
+      if (path === '/.well-known/oauth-authorization-server' || path === '/.well-known/oauth-authorization-server/mcp') {
         return handleAuthServerMetadata(publicBaseUrl, req, res);
       }
 
@@ -123,13 +124,13 @@ export function createMcpServer(config: McpServeConfig): McpHttpServer {
         return await handleRegister(store, req, res);
       }
       if (path === '/oauth/authorize' && req.method === 'GET') {
-        return await handleAuthorize(upstream, store, publicBaseUrl, req, res);
+        return await handleAuthorize(upstream, store, publicBaseUrl, req, res, { fetchImpl });
       }
       if (path === '/oauth/upstream-callback' && req.method === 'GET') {
         return await handleUpstreamCallback(upstream, store, publicBaseUrl, req, res);
       }
       if (path === '/oauth/token' && req.method === 'POST') {
-        return await handleToken(store, req, res);
+        return await handleToken(store, req, res, publicBaseUrl);
       }
 
       // MCP endpoint

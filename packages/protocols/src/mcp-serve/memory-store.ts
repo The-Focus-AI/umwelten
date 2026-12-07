@@ -21,15 +21,19 @@ export class MemoryStore implements McpServeStore {
   private tokens = new Map<string, McpTokenRow>();
   private upstreamTokens = new Map<string, UpstreamTokens>();
 
-  // ── OAuth Clients (DCR) ─────────────────────────────────────────
+  // ── OAuth Clients (DCR & CIMD) ──────────────────────────────────
 
   async createClient(clientId: string, clientName: string | null, redirectUris: string[]): Promise<void> {
     this.clients.set(clientId, {
       client_id: clientId,
       client_name: clientName,
       redirect_uris: [...redirectUris],
-      created_at: new Date(),
+      created_at: this.clients.get(clientId)?.created_at ?? new Date(),
     });
+  }
+
+  async upsertClient(clientId: string, clientName: string | null, redirectUris: string[]): Promise<void> {
+    await this.createClient(clientId, clientName, redirectUris);
   }
 
   async getClient(clientId: string): Promise<OAuthClient | null> {
