@@ -709,6 +709,36 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       branch: "main",
     });
 
+    // 4b. POST /api/workspace/git/promote refuses main (400 PROMOTE_BLOCKED), skips .env secrets, and pushes feature branch
+    const blockedMain = await fetch(`${srv.url}/api/workspace/git/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ branch: "main" }),
+    });
+    expect(blockedMain.status).toBe(400);
+    expect((await blockedMain.json()) as { code?: string }).toMatchObject({
+      code: "PROMOTE_BLOCKED",
+    });
+
+    await writeFile(join(ws, ".env"), "SECRET_KEY=must-not-stage\n", "utf8");
+    await writeFile(join(ws, "src/feature.ts"), "export const promoted = true;\n", "utf8");
+    const promoteOk = await fetch(`${srv.url}/api/workspace/git/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ branch: "feat/promoted", message: "feat: promote feature" }),
+    });
+    expect(promoteOk.status).toBe(200);
+    const promoteJson = (await promoteOk.json()) as {
+      ok: boolean;
+      branch: string;
+      skippedFiles?: string[];
+    };
+    expect(promoteJson.ok).toBe(true);
+    expect(promoteJson.branch).toBe("feat/promoted");
+    expect(promoteJson.skippedFiles).toContain(".env");
+    const remoteBranches = await execFileAsync("git", ["branch", "--list"], { cwd: bareRemote });
+    expect(remoteBranches.stdout).toContain("feat/promoted");
+
     // 5. extraApiHandler
     const customRes = await fetch(`${srv.url}/api/custom/ping`);
     expect(customRes.status).toBe(200);

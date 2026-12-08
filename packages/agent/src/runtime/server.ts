@@ -92,6 +92,7 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -606,6 +607,347 @@ async function pushWorkspaceGit(
   }
 }
 
+interface ParsedGitHostRepo {
+  provider: "github" | "gitlab" | "other";
+  host: string;
+  owner: string;
+  repo: string;
+  webUrl: string;
+}
+
+function parseGitRemoteRepo(remoteUrl: string | null | undefined): ParsedGitHostRepo | null {
+  const raw = remoteUrl?.trim();
+  if (!raw) return null;
+  let host = "";
+  let pathPart = "";
+
+  const sshShorthand = raw.match(/^(?:[^@]+@)?([A-Za-z0-9.-]+):([^/].*)$/);
+  if (sshShorthand && !raw.includes("://")) {
+    host = sshShorthand[1].toLowerCase();
+    pathPart = sshShorthand[2];
+  } else {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === "http:" || u.protocol === "https:" || u.protocol === "ssh:" || u.protocol === "git:") {
+        host = u.hostname.toLowerCase();
+        pathPart = u.pathname.replace(/^\/+/, "");
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  pathPart = pathPart.replace(/\.git$/i, "").replace(/\/+$/, "");
+  const segs = pathPart.split("/").filter(Boolean);
+  if (!host || segs.length < 2) return null;
+  const owner = segs[0];
+  const repo = segs.slice(1).join("/");
+  const provider =
+    host === "github.com"
+      ? "github"
+      : host === "gitlab.com" || host.includes("gitlab")
+        ? "gitlab"
+        : "other";
+  return {
+    provider,
+    host,
+    owner,
+    repo,
+    webUrl: `https://${host}/${owner}/${repo}`,
+  };
+}
+
+export function deriveGitCompareUrl(
+  remoteUrl: string | null | undefined,
+  branch: string,
+  baseBranch?: string,
+): string | null {
+  const parsed = parseGitRemoteRepo(remoteUrl);
+  if (!parsed) return null;
+  const encBranch = branch.split("/").map(encodeURIComponent).join("/");
+  if (parsed.provider === "github") {
+    if (baseBranch && baseBranch !== branch) {
+      const encBase = baseBranch.split("/").map(encodeURIComponent).join("/");
+      return `${parsed.webUrl}/compare/${encBase}...${encBranch}?expand=1`;
+    }
+    return `${parsed.webUrl}/compare/${encBranch}?expand=1`;
+  }
+  if (parsed.provider === "gitlab") {
+    return `${parsed.webUrl}/-/merge_requests/new?merge_request[source_branch]=${encodeURIComponent(branch)}`;
+  }
+  return null;
+}
+
+function isForbiddenPromoteSecretPath(relPath: string): boolean {
+  const norm = relPath.replace(/\\/g, "/").replace(/^\.\/+/, "");
+  const base = norm.split("/").at(-1) ?? norm;
+  if (/^\.env(\..+)?$/i.test(base) && !/^\.env\.(example|sample|template)$/i.test(base)) {
+    return true;
+  }
+  if (/\.(pem|key|p12|pfx)$/i.test(base)) return true;
+  if (/(^|\/)(secrets?|credentials?)(\/|$)/i.test(norm)) return true;
+  if (/\.sqlite(-wal|-shm)?$/i.test(base)) return true;
+  return false;
+}
+
+async function isExactWorkspaceGitRoot(root: string): Promise<boolean> {
+  if (!existsSync(join(root, ".git"))) return false;
+  try {
+    const [realRoot, topRes] = await Promise.all([
+      realpath(root),
+      execFileAsync("git", ["rev-parse", "--show-toplevel"], { cwd: root, timeout: 3000 }),
+    ]);
+    const topReal = await realpath(topRes.stdout.trim());
+    return topReal === realRoot;
+  } catch {
+    return false;
+  }
+}
+
+async function pullWorkspaceGit(
+  workspaceDir: string | undefined,
+  readOnlyWorkspace: boolean,
+) {
+  if (readOnlyWorkspace) {
+    throw new HttpError(403, "Workspace is read-only");
+  }
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const root = resolve(workspaceDir);
+  try {
+    const pullRes = await execFileAsync("git", ["pull", "--ff-only"], {
+      cwd: root,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      timeout: 30_000,
+    });
+    const rev = await execFileAsync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: root,
+      timeout: 3000,
+    });
+    return {
+      ok: true,
+      hash: rev.stdout.trim(),
+      output: [pullRes.stdout, pullRes.stderr].filter(Boolean).join("\n").trim(),
+    };
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    throw new HttpError(400, e.stderr?.trim() || e.stdout?.trim() || e.message || "git pull --ff-only failed");
+  }
+}
+
+interface PromoteWorkspaceGitOptions {
+  branch?: string;
+  message?: string;
+  createPr?: boolean;
+  title?: string;
+  body?: string;
+  base?: string;
+}
+
+async function promoteWorkspaceGit(
+  workspaceDir: string | undefined,
+  opts: PromoteWorkspaceGitOptions,
+  readOnlyWorkspace: boolean,
+) {
+  if (readOnlyWorkspace) {
+    throw new HttpError(403, "Workspace is read-only");
+  }
+  if (!workspaceDir) {
+    throw new HttpError(400, "No workspace directory configured");
+  }
+  const root = resolve(workspaceDir);
+  if (!(await isExactWorkspaceGitRoot(root))) {
+    throw new HttpError(400, "Workspace directory is not an initialized Git repository");
+  }
+
+  let currentBranch: string;
+  try {
+    const br = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: root,
+      timeout: 3000,
+    });
+    currentBranch = br.stdout.trim();
+  } catch {
+    currentBranch = "";
+  }
+
+  const requestedBranch = opts.branch?.trim();
+  const targetBranch = requestedBranch || currentBranch;
+  if (!targetBranch || ["main", "master", "HEAD"].includes(targetBranch)) {
+    throw new HttpError(
+      400,
+      `Refusing to promote directly onto protected branch "${targetBranch || "main"}"; specify a feature branch name (e.g. feat/update)`,
+      "PROMOTE_BLOCKED",
+    );
+  }
+
+  try {
+    await execFileAsync("git", ["check-ref-format", "--branch", targetBranch], {
+      cwd: root,
+      timeout: 3000,
+    });
+  } catch {
+    throw new HttpError(400, `Invalid Git branch name "${targetBranch}"`, "PROMOTE_BLOCKED");
+  }
+
+  if (targetBranch !== currentBranch) {
+    await execFileAsync("git", ["checkout", "-B", targetBranch], {
+      cwd: root,
+      timeout: 5000,
+    });
+  }
+
+  const statusRes = await execFileAsync("git", ["status", "--porcelain"], {
+    cwd: root,
+    timeout: 5000,
+  });
+  const eligiblePaths: string[] = [];
+  const skippedFiles: string[] = [];
+  for (const rawLine of statusRes.stdout.split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    let filePath = rawLine.slice(3).trim();
+    const arrowIdx = filePath.indexOf(" -> ");
+    if (arrowIdx >= 0) filePath = filePath.slice(arrowIdx + 4).trim();
+    if (filePath.startsWith('"') && filePath.endsWith('"')) {
+      filePath = filePath.slice(1, -1);
+    }
+    if (!filePath) continue;
+    if (isForbiddenPromoteSecretPath(filePath)) {
+      skippedFiles.push(filePath);
+    } else {
+      eligiblePaths.push(filePath);
+    }
+  }
+
+  const commitMessage = opts.message?.trim() || `feat: promote ${targetBranch}`;
+  if (eligiblePaths.length > 0) {
+    await execFileAsync("git", ["add", "--", ...eligiblePaths], {
+      cwd: root,
+      timeout: 10_000,
+    });
+    const stagedCheck = await execFileAsync("git", ["diff", "--cached", "--name-only"], {
+      cwd: root,
+      timeout: 5000,
+    });
+    if (stagedCheck.stdout.trim().length > 0) {
+      await execFileAsync(
+        "git",
+        [
+          "-c",
+          `user.name=${process.env.GIT_AUTHOR_NAME || "Habitat Agent"}`,
+          "-c",
+          `user.email=${process.env.GIT_AUTHOR_EMAIL || "habitat@thefocus.ai"}`,
+          "commit",
+          "-m",
+          commitMessage,
+        ],
+        { cwd: root, timeout: 10_000 },
+      );
+    }
+  }
+
+  const revRes = await execFileAsync("git", ["rev-parse", "HEAD"], {
+    cwd: root,
+    timeout: 3000,
+  });
+  const commitSha = revRes.stdout.trim();
+
+  let pushOutput: string;
+  try {
+    const pushRes = await execFileAsync(
+      "git",
+      ["push", "-u", "origin", `HEAD:refs/heads/${targetBranch}`],
+      {
+        cwd: root,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        timeout: 30_000,
+      },
+    );
+    pushOutput = [pushRes.stdout, pushRes.stderr].filter(Boolean).join("\n").trim();
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    throw new HttpError(400, e.stderr?.trim() || e.stdout?.trim() || e.message || "git push failed");
+  }
+
+  let remoteUrl: string | null;
+  try {
+    const rem = await execFileAsync("git", ["config", "--get", "remote.origin.url"], {
+      cwd: root,
+      timeout: 3000,
+    });
+    remoteUrl = rem.stdout.trim() || null;
+  } catch {
+    remoteUrl = null;
+  }
+
+  const baseBranch = opts.base?.trim() || "main";
+  const compareUrl = deriveGitCompareUrl(remoteUrl, targetBranch, baseBranch);
+  const parsedRepo = parseGitRemoteRepo(remoteUrl);
+
+  let prUrl: string | undefined;
+  let prNumber: number | undefined;
+  let prError: string | undefined;
+
+  if (opts.createPr && parsedRepo?.provider === "github") {
+    const apiBase = (process.env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
+    const headers: Record<string, string> = {
+      accept: "application/vnd.github+json",
+      "content-type": "application/json",
+      "user-agent": "umwelten-agent-workspace",
+      "x-github-api-version": "2022-11-28",
+      authorization: `Bearer ${process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "gaia-gateway"}`,
+    };
+    try {
+      const prRes = await fetch(`${apiBase}/repos/${parsedRepo.owner}/${parsedRepo.repo}/pulls`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          title: opts.title?.trim() || commitMessage,
+          head: targetBranch,
+          base: baseBranch,
+          body: opts.body ?? `Promoted branch \`${targetBranch}\` (\`${commitSha.slice(0, 7)}\`).`,
+        }),
+      });
+      if (prRes.ok) {
+        const prData = (await prRes.json()) as { html_url?: string; number?: number };
+        prUrl = prData.html_url;
+        prNumber = prData.number;
+      } else if (prRes.status === 422) {
+        const existingRes = await fetch(
+          `${apiBase}/repos/${parsedRepo.owner}/${parsedRepo.repo}/pulls?state=open&head=${encodeURIComponent(`${parsedRepo.owner}:${targetBranch}`)}`,
+          { headers },
+        );
+        if (existingRes.ok) {
+          const list = (await existingRes.json()) as Array<{ html_url?: string; number?: number }>;
+          if (list[0]?.html_url) {
+            prUrl = list[0].html_url;
+            prNumber = list[0].number;
+          }
+        }
+      } else {
+        const errBody = await prRes.text().catch(() => "");
+        prError = `GitHub PR API returned ${prRes.status}${errBody ? `: ${errBody.slice(0, 180)}` : ""}`;
+      }
+    } catch (err) {
+      prError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    ok: true,
+    branch: targetBranch,
+    commitSha,
+    shortHash: commitSha.slice(0, 7),
+    compareUrl,
+    ...(prUrl ? { prUrl } : {}),
+    ...(prNumber !== undefined ? { prNumber } : {}),
+    ...(prError ? { prError } : {}),
+    ...(skippedFiles.length > 0 ? { skippedFiles } : {}),
+    output: pushOutput,
+  };
+}
+
 async function inspectWorkspace(workspaceDir: string | undefined) {
   if (!workspaceDir) {
     return {
@@ -626,7 +968,12 @@ async function inspectWorkspace(workspaceDir: string | undefined) {
   }
 
   const root = resolve(workspaceDir);
-  let branch: string | null;
+  const isOwnGitRepo = await isExactWorkspaceGitRoot(root);
+  let branch: string | null = null;
+  let remoteUrl: string | null = null;
+  let repoWebUrl: string | null = null;
+  let repoFullName: string | null = null;
+  let compareUrl: string | null = null;
   let dirty = false;
   const modified: Array<{ status: string; path: string }> = [];
   const commits: Array<{
@@ -637,62 +984,82 @@ async function inspectWorkspace(workspaceDir: string | undefined) {
     subject: string;
   }> = [];
 
-  try {
-    const branchRes = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
-      cwd: root,
-      timeout: 3000,
-    });
-    branch = branchRes.stdout.trim() || null;
-  } catch {
+  if (isOwnGitRepo) {
     try {
-      const symRes = await execFileAsync("git", ["symbolic-ref", "--short", "HEAD"], {
+      const branchRes = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
         cwd: root,
         timeout: 3000,
       });
-      branch = symRes.stdout.trim() || null;
+      branch = branchRes.stdout.trim() || null;
     } catch {
-      branch = null;
-    }
-  }
-
-  try {
-    const statusRes = await execFileAsync("git", ["status", "--porcelain"], {
-      cwd: root,
-      timeout: 3000,
-    });
-    for (const line of statusRes.stdout.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      modified.push({
-        status: line.slice(0, 2).trim() || "M",
-        path: line.slice(3).trim(),
-      });
-    }
-    dirty = modified.length > 0;
-  } catch {
-    // Not a git repo or git unavailable
-  }
-
-  try {
-    const logRes = await execFileAsync(
-      "git",
-      ["log", "-n", "10", "--format=%H%x09%h%x09%an%x09%aI%x09%s"],
-      { cwd: root, timeout: 3000 },
-    );
-    for (const line of logRes.stdout.split(/\r?\n/)) {
-      if (!line) continue;
-      const [hash, shortHash, author, date, ...subjectParts] = line.split("\t");
-      if (hash && shortHash) {
-        commits.push({
-          hash,
-          shortHash,
-          author: author ?? "",
-          date: date ?? "",
-          subject: subjectParts.join("\t"),
+      try {
+        const symRes = await execFileAsync("git", ["symbolic-ref", "--short", "HEAD"], {
+          cwd: root,
+          timeout: 3000,
         });
+        branch = symRes.stdout.trim() || null;
+      } catch {
+        branch = null;
       }
     }
-  } catch {
-    // Empty git history or not a git repo
+
+    try {
+      const remRes = await execFileAsync("git", ["config", "--get", "remote.origin.url"], {
+        cwd: root,
+        timeout: 3000,
+      });
+      remoteUrl = remRes.stdout.trim() || null;
+      const parsed = parseGitRemoteRepo(remoteUrl);
+      if (parsed) {
+        repoWebUrl = parsed.webUrl;
+        repoFullName = `${parsed.owner}/${parsed.repo}`;
+        if (branch && branch !== "main" && branch !== "master" && branch !== "HEAD") {
+          compareUrl = deriveGitCompareUrl(remoteUrl, branch, "main");
+        }
+      }
+    } catch {
+      // No origin remote configured
+    }
+
+    try {
+      const statusRes = await execFileAsync("git", ["status", "--porcelain"], {
+        cwd: root,
+        timeout: 3000,
+      });
+      for (const line of statusRes.stdout.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        modified.push({
+          status: line.slice(0, 2).trim() || "M",
+          path: line.slice(3).trim(),
+        });
+      }
+      dirty = modified.length > 0;
+    } catch {
+      // Not a git repo or git unavailable
+    }
+
+    try {
+      const logRes = await execFileAsync(
+        "git",
+        ["log", "-n", "10", "--format=%H%x09%h%x09%an%x09%aI%x09%s"],
+        { cwd: root, timeout: 3000 },
+      );
+      for (const line of logRes.stdout.split(/\r?\n/)) {
+        if (!line) continue;
+        const [hash, shortHash, author, date, ...subjectParts] = line.split("\t");
+        if (hash && shortHash) {
+          commits.push({
+            hash,
+            shortHash,
+            author: author ?? "",
+            date: date ?? "",
+            subject: subjectParts.join("\t"),
+          });
+        }
+      }
+    } catch {
+      // Empty git history or not a git repo
+    }
   }
 
   let findings: string | null = null;
@@ -705,7 +1072,19 @@ async function inspectWorkspace(workspaceDir: string | undefined) {
     }
   }
 
-  return { configured: true, root, branch, dirty, modified, commits, findings };
+  return {
+    configured: true,
+    root,
+    branch,
+    remoteUrl,
+    repoWebUrl,
+    repoFullName,
+    compareUrl,
+    dirty,
+    modified,
+    commits,
+    findings,
+  };
 }
 
 async function spawnAppSubprocess(
@@ -1950,6 +2329,30 @@ export async function serveAgent(
           return sendJson(res, 200, await pushWorkspaceGit(workspaceDir, readOnlyWorkspace));
         }
 
+        if (req.method === "POST" && pathname === "/api/workspace/git/pull") {
+          return sendJson(res, 200, await pullWorkspaceGit(workspaceDir, readOnlyWorkspace));
+        }
+
+        if (req.method === "POST" && pathname === "/api/workspace/git/promote") {
+          const body = await readJsonBody(req);
+          return sendJson(
+            res,
+            200,
+            await promoteWorkspaceGit(
+              workspaceDir,
+              {
+                branch: typeof body.branch === "string" ? body.branch : undefined,
+                message: typeof body.message === "string" ? body.message : undefined,
+                createPr: body.createPr === true,
+                title: typeof body.title === "string" ? body.title : undefined,
+                body: typeof body.body === "string" ? body.body : undefined,
+                base: typeof body.base === "string" ? body.base : undefined,
+              },
+              readOnlyWorkspace,
+            ),
+          );
+        }
+
         if (options.extraApiHandler && (await options.extraApiHandler(req, res, pathname, url))) {
           return;
         }
@@ -1991,6 +2394,7 @@ export async function serveAgent(
         const status = error instanceof HttpError ? error.status : 400;
         sendJson(res, status, {
           error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
         });
       }
     }
