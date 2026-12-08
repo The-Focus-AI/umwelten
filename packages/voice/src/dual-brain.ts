@@ -380,6 +380,13 @@ export function createMockLiveTalker(
 
 export interface DualBrainLiveBridgeOptions {
   getAgent: () => DurableAgent;
+  /** Optional resolver for a dedicated voice conversation (defaults to `agent.root(ctx)`). */
+  getConversation?: () => Promise<Awaited<ReturnType<DurableAgent["root"]>>>;
+  /** Optional custom handler for `delegate_to_durable_agent` (e.g. spawning a separate subtask thread). */
+  onDelegateTask?: (
+    task: string,
+    callId: string,
+  ) => Promise<{ text: string; answerEntryId?: unknown; conversationId?: number }>;
   live?: boolean;
   initialVoice?: string;
   persisted?: boolean;
@@ -401,6 +408,13 @@ export interface DualBrainLiveBridge {
   onUpgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
   shellCustomDir: string;
   voiceController: VoiceController;
+  /** Broadcast a background subtask completion alert to connected voice clients and live talker sessions. */
+  announce: (alert: {
+    title: string;
+    summary: string;
+    conversationId?: number;
+    subtaskId?: string;
+  }) => void;
   initialize: () => Promise<void>;
   close: () => void;
 }
@@ -420,9 +434,15 @@ export function createDualBrainLiveBridge(
   const wsPath = options.wsPath ?? "/api/voice-live";
   const statusPath = options.statusPath ?? "/api/voice-live/status";
   const activeSockets = new Set<WsConnection>();
+  const activeTalkers = new Set<LiveTalkerSession>();
   const voiceListeners = new Set<
     (voice: string, source: "ui" | "tool", announce: boolean) => void
   >();
+
+  const resolveConv = () =>
+    options.getConversation
+      ? options.getConversation()
+      : options.getAgent().root(ctx);
 
   const voiceController = createVoiceController({
     getAgent: options.getAgent,
@@ -444,7 +464,7 @@ export function createDualBrainLiveBridge(
 
   async function attachDualBrain(ws: WsConnection): Promise<void> {
     const agent = options.getAgent();
-    const conv = await agent.root(ctx);
+    const conv = await resolveConv();
     await updateVoiceDoc(
       conv,
       (doc) => {
@@ -509,7 +529,10 @@ export function createDualBrainLiveBridge(
       resetResumption?: boolean;
       announceVoice?: string;
     }) => {
-      talker?.close();
+      if (talker) {
+        activeTalkers.delete(talker);
+        talker.close();
+      }
       const doc = await readVoiceDoc(agent.harness, conv.id, ctx);
       const savedHandle = openOpts?.resetResumption
         ? ""
@@ -760,7 +783,11 @@ export function createDualBrainLiveBridge(
                 },
                 ctx,
               )
-                .then(() => agent.ask(taskText, { conversation: conv, ctx }))
+                .then((): Promise<{ text: string; answerEntryId?: unknown }> =>
+                  options.onDelegateTask
+                    ? options.onDelegateTask(taskText, call.id)
+                    : agent.ask(taskText, { conversation: conv, ctx }),
+                )
                 .then(async (res) => {
                   thinkerBusy = false;
                   await updateVoiceDoc(
@@ -828,6 +855,7 @@ export function createDualBrainLiveBridge(
           callbacks,
         );
       }
+      activeTalkers.add(talker);
     };
 
     const onVoiceChanged = (
@@ -913,7 +941,10 @@ export function createDualBrainLiveBridge(
       activeSockets.delete(ws);
       voiceListeners.delete(onVoiceChanged);
       liveSub.detach();
-      talker?.close();
+      if (talker) {
+        activeTalkers.delete(talker);
+        talker.close();
+      }
     });
 
     await openTalker();
@@ -929,7 +960,7 @@ export function createDualBrainLiveBridge(
     }
     if (req.method === "GET" && pathname === statusPath) {
       const agent = options.getAgent();
-      const conv = await agent.root(ctx);
+      const conv = await resolveConv();
       const doc = await readVoiceDoc(agent.harness, conv.id, ctx);
       res.writeHead(200, {
         "content-type": "application/json",
@@ -964,9 +995,23 @@ export function createDualBrainLiveBridge(
     onUpgrade,
     shellCustomDir: voicePanelDir("dual-brain"),
     voiceController,
+    announce(alert) {
+      for (const sock of activeSockets) {
+        if (sock.isOpen()) {
+          sock.sendJson({ type: "subtask_alert", ...alert });
+        }
+      }
+      for (const session of activeTalkers) {
+        if (session.mode === "live") {
+          session.sendText(
+            `[Background subtask finished] ${alert.title}: ${alert.summary}. Briefly mention this to the user in one short sentence without calling any tools.`,
+          );
+        }
+      }
+    },
     async initialize() {
       const agent = options.getAgent();
-      const bootConv = await agent.root(ctx);
+      const bootConv = await resolveConv();
       const persistedDoc = await readVoiceDoc(agent.harness, bootConv.id, ctx);
       if (!options.initialVoice && persistedDoc.voice) {
         const storedVoice = resolveVoiceName(persistedDoc.voice);

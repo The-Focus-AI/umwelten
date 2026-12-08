@@ -149,4 +149,24 @@ describe("renderMarkdown tables", () => {
     expect(root.querySelectorAll("table")).toHaveLength(0);
     expect(root.children[0]!.tagName).toBe("P");
   });
+
+  it("renders blockquotes and horizontal rules cleanly without executing HTML", () => {
+    const md = [
+      "> **Callout:** Safe Markdown rendering (`umw-md`).",
+      ">",
+      "> Still inside the quote.",
+      "",
+      "---",
+      "",
+      "Paragraph after rule <img src=x onerror=alert(1)>",
+    ].join("\n");
+
+    const root = renderMarkdown(md) as unknown as MockElement;
+    expect(root.className).toBe("umw-md");
+    expect(root.children.map((c) => c.tagName)).toEqual(["BLOCKQUOTE", "HR", "P"]);
+    const bq = root.children[0]!;
+    expect(bq.querySelector("strong")?.textContent).toBe("Callout:");
+    expect(bq.querySelector("code")?.textContent).toBe("umw-md");
+    expect(root.querySelectorAll("img")).toHaveLength(0);
+  });
 });

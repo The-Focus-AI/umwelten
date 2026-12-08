@@ -17,8 +17,14 @@ function inline(parent: HTMLElement, source: string, links = true): void {
     } else if (match[2]) {
       const code = document.createElement("code");
       code.textContent = match[3].replace(/\n/g, " ");
-      code.style.background = "var(--bg)";
-      code.style.padding = "0.1em 0.25em";
+      Object.assign(code.style, {
+        fontFamily: "var(--font-mono)",
+        fontSize: "0.88em",
+        background: "var(--bg-subtle, var(--bg))",
+        border: "1px solid var(--border)",
+        borderRadius: "var(--r-sm, 4px)",
+        padding: "0.08em 0.32em",
+      });
       parent.append(code);
     } else if (match[4]) {
       // Absolute web/mail links only. No relative, protocol-relative, data:, or
@@ -62,6 +68,8 @@ function inline(parent: HTMLElement, source: string, links = true): void {
 
 const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const heading = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
+const hrRe = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const blockquoteRe = /^ {0,3}>\s?(.*)$/;
 const item = /^( *)([-+*]|\d+[.)])\s+(.*)$/;
 
 type TableAlign = "left" | "center" | "right" | "";
@@ -141,6 +149,7 @@ function isTableStart(lines: string[], index: number): boolean {
 /** Reparse the full accumulated text; incomplete delimiters stay readable. */
 export function renderMarkdown(source: string): HTMLElement {
   const root = document.createElement("div");
+  root.className = "umw-md";
   root.style.overflowWrap = "anywhere";
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   let index = 0;
@@ -156,6 +165,8 @@ export function renderMarkdown(source: string): HTMLElement {
     let block: HTMLElement;
     if (opening) {
       block = document.createElement("pre");
+      const lang = opening[2].trim();
+      if (lang) block.setAttribute("data-lang", lang);
       const code = document.createElement("code");
       const content: string[] = [];
       const closing = new RegExp(
@@ -171,13 +182,29 @@ export function renderMarkdown(source: string): HTMLElement {
         whiteSpace: "pre-wrap",
         overflowX: "auto",
         maxWidth: "100%",
-        background: "var(--bg)",
-        padding: "0.5rem",
-        borderRadius: "4px",
+        fontFamily: "var(--font-mono)",
+        fontSize: "0.86em",
+        lineHeight: "1.55",
+        background: "var(--bg-subtle, var(--bg))",
+        border: "1px solid var(--border)",
+        borderRadius: "var(--r-md, 6px)",
+        padding: "0.75rem 0.9rem",
       });
+    } else if (hrRe.test(line)) {
+      block = document.createElement("hr");
+      index++;
+    } else if (blockquoteRe.test(line)) {
+      block = document.createElement("blockquote");
+      const quoteLines: string[] = [];
+      while (index < lines.length) {
+        const qm = lines[index].match(blockquoteRe);
+        if (!qm) break;
+        quoteLines.push(qm[1]);
+        index++;
+      }
+      block.append(...renderMarkdown(quoteLines.join("\n")).childNodes);
     } else if (title) {
       block = document.createElement(`h${title[1].length}`);
-      block.style.fontSize = title[1].length <= 2 ? "1.15em" : "1em";
       inline(block, title[2]);
       index++;
     } else if (firstItem) {
@@ -288,6 +315,8 @@ export function renderMarkdown(source: string): HTMLElement {
         lines[index].trim() &&
         !fence.test(lines[index]) &&
         !heading.test(lines[index]) &&
+        !hrRe.test(lines[index]) &&
+        !blockquoteRe.test(lines[index]) &&
         !item.test(lines[index]) &&
         !isTableStart(lines, index)
       ) {
@@ -295,7 +324,6 @@ export function renderMarkdown(source: string): HTMLElement {
       }
       inline(block, content.join("\n"));
     }
-    block.style.margin = root.childElementCount ? "0.5rem 0 0" : "0";
     root.append(block);
   }
   return root;

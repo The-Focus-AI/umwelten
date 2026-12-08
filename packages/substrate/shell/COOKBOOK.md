@@ -821,3 +821,82 @@ const llmsMarkdown = buildShellLlmsTxt({
 ```
 
 Writing `customDir/metrics.js` makes `./custom/metrics.js` (`id: "custom:metrics"`) appear in `/shell/manifest.json`, and the browser shell hot-mounts it within 2 seconds.
+
+---
+
+## Recipe 14: Building Consistent Panels with `../substrate/ui.js` & `shell:notify` Toasts
+
+Use shared helpers from `../substrate/ui.js` instead of raw `innerHTML` or ad-hoc styling so every custom panel matches the built-in component catalog across all 5 themes, and preview it interactively inside `pnpm run substrate:gallery`:
+
+```js
+import { serviceKey } from "../substrate/index.js";
+import { renderMarkdown } from "../substrate/markdown.js";
+import {
+  SHELL_EVENTS,
+  createEmptyState,
+  createErrorBanner,
+  createPanelHead,
+  el,
+  emitShellEvent,
+  svgEl,
+} from "../substrate/ui.js";
+
+const regionKey = serviceKey("shell:region");
+const baseKey = serviceKey("shell:base");
+
+export default {
+  name: "custom:consistent-panel",
+  inject: [regionKey, baseKey],
+  apply(_ctx, view, config = {}) {
+    const region = view.get(regionKey);
+
+    const card = el(
+      "section",
+      {
+        className: "shell-card",
+        style: "display:flex;flex-direction:column;gap:10px;",
+        dataset: { component: "custom:consistent-panel", zone: config?.zone || "right", title: "Status" },
+      },
+      [
+        createPanelHead({
+          title: config?.title || "Service Status",
+          badge: { text: "live", tone: "live" },
+          actions: [
+            el("button", {
+              className: "btn secondary sm",
+              text: "Notify",
+              attrs: { type: "button" },
+              on: {
+                click: () =>
+                  emitShellEvent(SHELL_EVENTS.NOTIFY, {
+                    title: "Status checked",
+                    message: "Triggered via SHELL_EVENTS.NOTIFY.",
+                    tone: "live",
+                  }),
+              },
+            }),
+          ],
+        }),
+        svgEl("svg", { viewBox: "0 0 24 24", width: 24, height: 24 }, [
+          svgEl("circle", { cx: 12, cy: 12, r: 6, fill: "var(--accent)" }),
+        ]),
+        createEmptyState({
+          title: "Ready",
+          description: "Consistent empty-state card styled with CSS variables.",
+        }),
+      ],
+    );
+
+    const mdHost = el("div", { className: "umw-md-body" });
+    mdHost.append(renderMarkdown("> Use `mdHost.append(renderMarkdown(text))` safely."));
+    card.append(mdHost);
+
+    if (config?.error) {
+      card.append(createErrorBanner({ message: String(config.error) }));
+    }
+
+    region.append(card);
+    return () => card.remove();
+  },
+};
+```

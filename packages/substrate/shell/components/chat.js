@@ -352,9 +352,10 @@ async function blobTo16kMonoWavBase64(blob) {
 export default {
   name: "chat",
   inject: [regionKey, baseKey],
-  apply(_ctx, view) {
+  apply(_ctx, view, config = {}) {
     const region = view.get(regionKey);
     const base = view.get(baseKey);
+    const hideThreadControls = Boolean(config?.hideThreadControls);
     const apiUrl = (path) => new URL(path.replace(/^\//, ""), new URL("../", base)).href;
 
     const style = document.createElement("style");
@@ -393,6 +394,8 @@ export default {
     newBtn.type = "button";
     newBtn.className = "btn secondary sm";
     newBtn.textContent = "New thread";
+    threadSelect.hidden = hideThreadControls;
+    newBtn.hidden = hideThreadControls;
     controls.append(threadLink, threadSelect, newBtn);
 
     head.append(titleWrap, controls);
@@ -765,8 +768,11 @@ export default {
           return opt;
         }),
       );
-      threadSelect.hidden = conversations.length === 0;
+      threadSelect.hidden = hideThreadControls || conversations.length === 0;
       const activeConvObj = conversations.find((c) => c.id === st.conversationId);
+      if (hideThreadControls) {
+        heading.textContent = activeConvObj?.title || st.agent?.name || "Chat";
+      }
       if (
         activeConvObj?.externalUrl &&
         /^https?:\/\//i.test(String(activeConvObj.externalUrl))
@@ -1031,8 +1037,8 @@ export default {
     };
     window.addEventListener("message", onMessage);
 
-    threadSelect.onchange = async () => {
-      const id = Number(threadSelect.value);
+    const selectThreadById = async (rawId) => {
+      const id = Number(rawId);
       if (!Number.isFinite(id)) return;
       activeConversationId = id;
       lastSig = "";
@@ -1042,6 +1048,41 @@ export default {
         // Fallback to query-based selection if host only supports ?conversationId=
       }
       await poll();
+    };
+
+    const onThreadSelect = (e) => {
+      void selectThreadById(e?.detail?.conversationId);
+    };
+
+    const onThreadNew = async (e) => {
+      const providedId = Number(e?.detail?.conversationId);
+      if (Number.isFinite(providedId)) {
+        activeConversationId = providedId;
+        lastSig = "";
+        await poll();
+        return;
+      }
+      try {
+        const res = await requestJson("/api/chat/new", {});
+        activeConversationId = res.conversationId;
+        lastSig = "";
+        await poll();
+      } catch (err) {
+        showErr(err.message);
+      }
+    };
+
+    const onThreadRefresh = () => {
+      lastSig = "";
+      void poll();
+    };
+
+    window.addEventListener("shell:thread-select", onThreadSelect);
+    window.addEventListener("shell:thread-new", onThreadNew);
+    window.addEventListener("shell:thread-refresh", onThreadRefresh);
+
+    threadSelect.onchange = async () => {
+      await selectThreadById(threadSelect.value);
     };
 
     newBtn.onclick = async () => {
@@ -1170,6 +1211,9 @@ export default {
       clearTimeout(pollTimer);
       currentAbort?.abort();
       window.removeEventListener("message", onMessage);
+      window.removeEventListener("shell:thread-select", onThreadSelect);
+      window.removeEventListener("shell:thread-new", onThreadNew);
+      window.removeEventListener("shell:thread-refresh", onThreadRefresh);
       if (modal.open) modal.close();
       modal.remove();
       card.remove();

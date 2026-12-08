@@ -52,6 +52,10 @@ export type {
 } from "./evaluation/ranking/index.js";
 
 export { createJevBackend, type JevOptions } from "./evaluation/judgment/jev.js";
+export {
+  createPiClassifyBackend,
+  type PiClassifyBackendOptions,
+} from "./evaluation/judgment/pi-classify.js";
 export { createLlmJudgmentBackend, JUDGMENT_INSTRUCTIONS } from "./evaluation/judgment/llm.js";
 export {
   answerSchema,

@@ -130,7 +130,7 @@ Components reach page resources and host capabilities through **Services** (`ser
 
 ### Choosing the Right Communication Pattern
 
-- **Loose UI Events (`window.dispatchEvent(new CustomEvent(...))`)**: Built-in panels use `shell:select` (`{ source, title, item }`, emitted by `data-table` and consumed by `detail-inspector`) and `shell:form-submit` (`{ source, values }`, emitted by `form-panel` and consumed by `activity-log`).
+- **Shared UI & Loose Events (`../substrate/ui.js`)**: Import `el`, `svgEl`, `createPanelHead`, `createEmptyState`, `createErrorBanner`, `SHELL_EVENTS`, `emitShellEvent`, and `onShellEvent` for consistent token-styled DOM without `innerHTML`. Standard events include `shell:select` (`data-table`/`thread-rail`/`checklist-panel`/`diff-viewer` → `detail-inspector`), `shell:form-submit` (`form-panel` → `activity-log`), `shell:session-select` (`thread-rail` → `transcript-view`), `shell:beat-select` (`transcript-view` ↔ `classifier-beats`), `shell:thread-refresh`, `shell:approval-decision` (`approval-gate`), `shell:notify` (toast in `command-palette`), and `shell:command`.
 - **Typed Local State (`ctx.provide(myKey, store)`)**: Between two cooperating custom panels in the browser—dependents automatically drain/reactivate cleanly across HMR reloads.
 - **Host HTTP / WebSocket Endpoints**: Use `new URL("../api/...", base)` so relative paths work identically whether mounted at `/shell/` or `/agents/<id>/shell/`.
 - **Private Backend Operations (`shell:tools`)**: Browser code stays untrusted; call named MCP tools backed by server validation and credentials rather than passing raw secrets to the browser.
@@ -164,7 +164,7 @@ When `Loader` swaps layouts, the departing layout runs its inverse—disconnecti
 
 ---
 
-## 5. Complete 17-Component Built-In Catalog
+## 5. Complete 25-Component Built-In Catalog
 
 Every built-in lives in [`packages/substrate/shell/components/`](./components/). Zone inference falls back cleanly: explicit `data-zone` wins, otherwise `workbench-layout.js` infers zone and sort order automatically.
 
@@ -176,29 +176,42 @@ Every built-in lives in [`packages/substrate/shell/components/`](./components/).
 | `bottom-dock-layout` | Full-width stage + vertically resizable bottom drawer | `defaultOpen`, `defaultHeight`, `zones`, `storageKey`, `forceMount` |
 | `focus-layout` | Centered `940px` single-stage reader + top pill bar | `forceMount` |
 
-### Core Agent Panels (6)
+### Conversation & Agent Panels (9)
 
-| Component ID | Inferred Zone (Order) | Purpose | Host Endpoints / Requirements |
+| Component ID | Inferred Zone (Order) | Purpose | Host Endpoints / Events |
 |---|---|---|---|
+| `thread-rail` | `left` | Unified left rail for pinned threads (voice), active/idle `DurableAgent` threads, and historical sessions with search filter & `+ New` | `{ title?, actions?, threads?, sessions?, activeId?, endpoint?, newEndpoint? }`; emits `shell:session-select`, `shell:select`, `shell:thread-refresh` |
 | `chat` | `center` (`10`) | Multi-thread chat, safe Markdown transcript, compose box, pending approvals, sandboxed `ui://` MCP App iframes | `../api/threads`, `../api/chat`, `../api/apps/tools/call` |
+| `transcript-view` | `center` | Lightweight read-only beat stream with `renderMarkdown`, tool tags, inline `topicShift` dividers, and errored-turn banners | `{ title?, sessionTitle?, beats?, endpoint?, selectedBeat? }`; syncs via `shell:beat-select` & `shell:session-select` |
+| `classifier-beats` | `right` | Fast System 1 session pulse SVG strip (`svgEl`), calibrated probabilities (`is_over`, `topic_shift`, `open_loops`), auto-title, error banner + `New thread` recovery, and beat Q&A | `{ title?, autoTitle?, beats?, lastError?, endpoint?, askEndpoint? }`; syncs via `shell:beat-select` & `shell:thread-refresh` |
+| `approval-gate` | `right` + `topbar` badge | Human-in-the-loop (HITL) approval queue with risk badges, args/diff preview, reviewer note, Approve/Reject/Approve-All actions | `{ title?, items?, endpoint?, decisionEndpoint? }`; emits `shell:approval-decision`, `shell:notify` |
 | `workspace` | `right` (`10`) | Filtered file tree, `Ctrl/Cmd+S` monospace editor, git diff/commit/push, `notes/findings.md` viewer (honors `readOnly`) | `../api/workspace/files`, `../api/workspace/file`, git routes |
-| `terminal` | `right` (`20`) | Full xterm.js PTY terminal (`xterm.js` + Fit/WebLinks/Unicode11/Clipboard addons) with live `ResizeObserver`/`IntersectionObserver` resize, `Ctrl+C`, `Launch pi`, `Clear`, `Reconnect` | WebSocket `ws(s)://.../api/terminal` |
-| `beats` | `right` (`30`) | Dual-scope Session & Beats inspector (*Session* `spec-distill` view + per-turn isolated evaluation forks) | `../api/beats`, `../api/beats/ask`, `../api/beats/session/ask` |
-| `connections` | `right` (`40`) | Attached MCP/A2A endpoints, OAuth sign-in triggers, MCP skill catalog, pending tool/skill approvals | `../api/servers`, `../api/skills/approve` |
-| `traces` | `right` (`50`) | Recent LLM/Mycel traces table (`model`, tokens, cost, latency, filter tabs) | `../api/traces` |
+| `terminal` | `right` (`20`) | Full xterm.js PTY terminal (`xterm.js` + Fit/WebLinks/Unicode11/Clipboard addons) with live resize, `Ctrl+C`, `Launch pi`, `Clear`, `Reconnect` | WebSocket `ws(s)://.../api/terminal` |
+| `beats` | `right` (`30`) | Legacy dual-scope Session & Beats inspector (`spec-distill` view + per-turn evaluation forks) | `../api/beats`, `../api/beats/ask`, `../api/beats/session/ask` |
+| `traces` | `right` (`50`) | Recent LLM/Mycel traces & Egress Audit tables with click-to-inspect JSON detail card & Center/Full toggle | `../api/traces`, `../api/audit` |
 
-### Reusable Framework Panels (8)
+### Data & Visualization Panels (9)
 
 | Component ID | Inferred Zone (Order) | Key `config` Options | Endpoints / Events |
 |---|---|---|---|
-| `fleet-connections` | `left` (`10`) | `{ endpoint?, title?, pollMs?, itemsKey?, zone? }` | HTTP polling/WS (`../api/fleet` or custom endpoint) |
 | `kpi-strip` | `center` (`15`) | `{ title?, items?: [{ label, value, delta?, trend?, spark? }], endpoint?, pollMs?, zone? }` | Optional polling endpoint |
+| `chart-panel` | `center` | `{ title?, subtitle?, type?: "line"\|"bar"\|"distribution", labels?, series?, endpoint?, zone? }` | Zero-dependency SVG charts with mode switcher & legend |
 | `data-table` | `center` (`20`) | `{ title?, columns, rows?, endpoint?, itemsKey?, pollMs?, zone?, exportCsv? }` | Emits `shell:select` (`{ source, title, item }`), writes `shell:selection` |
-| `markdown-doc` | `center` (`25`) | `{ title?, markdown?, endpoint?, zone? }` | Optional Markdown endpoint; builds heading TOC via `renderMarkdown` |
+| `diff-viewer` | `center` | `{ title?, files?: [{ path, additions, deletions, hunks }], mode?: "unified"\|"split", endpoint?, zone? }` | Unified & Split diff hunks + Copy Patch; emits `shell:select` |
+| `markdown-doc` | `center` (`25`) | `{ title?, markdown?, endpoint?, zone? }` | Safe Markdown (`renderMarkdown` `.umw-md`) + heading TOC |
 | `detail-inspector` | `right` (`15`) | `{ id?, title?, initialItem?, initialSource?, emptyText?, autoOpen?, zone? }` | Listens to `shell:select`; `autoOpen: true` calls `openRightTab(id)` |
+| `checklist-panel` | `right` | `{ title?, steps?: [{ id?, title, status }], interactive?, endpoint?, zone? }` | Progress bar, status filter pills, click-to-cycle status (`shell:select`) |
 | `activity-log` | `right` (`25`) | `{ id?, title?, entries?: [{ ts, level, source, message }], endpoint?, pollMs?, zone? }` | Listens to `shell:form-submit`; severity filter + pause |
 | `form-panel` | `right` (`35`) | `{ id?, title?, description?, submitLabel?, endpoint?, method?, fields: [...], zone? }` | Dispatches `shell:form-submit`; POSTs validated values |
+
+### Chrome & Utility Panels (4)
+
+| Component ID | Inferred Zone (Order) | Key `config` Options | Behavior / Events |
+|---|---|---|---|
+| `command-palette` | `topbar` / `center` solo | `{ title?, commands?: [{ id, label, group?, shortcut?, targetPanel?, zone? }] }` | Global `Cmd/Ctrl+K` launcher across custom commands & mounted panels + floating `shell:notify` toast stack |
 | `theme-switcher` | `right` (`60`) | `{ title?, zone? }` | Reads `./theme.json`; live switches 5 presets, 3 densities, fonts/radii & imports/exports `design.md` |
+| `connections` | `right` (`40`) | `{ title?, zone? }` | Attached MCP/A2A endpoints, OAuth sign-in triggers, skill catalog, pending approvals (`../api/servers`) |
+| `fleet-connections` | `left` (`10`) | `{ endpoint?, title?, pollMs?, itemsKey?, zone? }` | HTTP polling/WS (`../api/fleet` or custom endpoint) |
 
 ---
 
@@ -212,6 +225,7 @@ Every built-in lives in [`packages/substrate/shell/components/`](./components/).
 
 ## Next Steps
 
-- Ready to build? Open [`COOKBOOK.md`](./COOKBOOK.md) for 13 complete, copy-pasteable recipes.
+- **Browse the interactive Substrate Gallery**: Run `pnpm run substrate:gallery` (or `umwelten substrate gallery`) to inspect all 25 built-in panels, design tokens, themes, densities, and 5 workbench demos live.
+- Ready to build? Open [`COOKBOOK.md`](./COOKBOOK.md) for 14 complete, copy-pasteable recipes.
 - Want to brand your shell or use built-in UI classes? Read [`DESIGN.md`](./DESIGN.md).
-- Want to see 20+ stress scenarios live in headless Chrome? Run `pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts` (see [`examples/32-substrate-layout-stress-test/README.md`](../../../examples/32-substrate-layout-stress-test/README.md)).
+- Want to run the 20+ headless Chrome stress scenarios? Run `pnpm exec tsx examples/32-substrate-layout-stress-test/run.ts` (see [`examples/32-substrate-layout-stress-test/README.md`](../../../examples/32-substrate-layout-stress-test/README.md)).

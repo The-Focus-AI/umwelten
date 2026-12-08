@@ -11,13 +11,31 @@ Your Habitat already has a live shell and frontend access point:
 - Your default web frontend is served at `/shell/` (and `/` redirects to `/shell/` unless a custom server is listening on `$HABITAT_PUBLIC_PORT`).
 - Custom UI panels are plain browser ES modules written to `components/*.js` via `create_component` (or edited in the workspace). They are served as `./custom/<name>.js` (manifest id `custom:<name>`) and hot-reloaded every 2 seconds with **zero build step**.
 - Read `GET /shell/llms.txt` (or call `list_components`) to see your active layout, theme, and mounted components at runtime.
+- Preview every built-in building block, theme preset, density, and config schema live in the **Substrate Gallery**:
+  - Repo: `pnpm run substrate:gallery` (smoke check: `pnpm run substrate:gallery -- --smoke`)
+  - CLI: `umwelten substrate gallery`
+
+---
+
+## Compose Built-In Components First (25 Available)
+
+Before writing a custom panel from scratch, compose from the **25 built-in `@umwelten/substrate` components** via `builtInComponents` in `serveAgent()` / `createShellHandler()`:
+
+| Category | Built-In IDs |
+|---|---|
+| **Layouts (3)** | `workbench-layout`, `bottom-dock-layout`, `focus-layout` |
+| **Conversation & Agent (9)** | `thread-rail`, `chat`, `transcript-view`, `classifier-beats`, `approval-gate`, `beats`, `traces`, `terminal`, `workspace` |
+| **Data & Visualization (9)** | `kpi-strip`, `chart-panel`, `data-table`, `detail-inspector`, `checklist-panel`, `diff-viewer`, `activity-log`, `form-panel`, `markdown-doc` |
+| **Chrome & Utilities (4)** | `command-palette`, `theme-switcher`, `connections`, `fleet-connections` |
+
+Read `references/components.md` for each built-in's zone, `config` shape, and emitted/consumed events.
 
 ---
 
 ## Mandatory Authoring Rules
 
 1. **Plain browser ESM only — zero bare imports**:
-   - Import Substrate helpers from `"../substrate/index.js"` (relative to `./components/` or `./custom/`).
+   - Import Substrate helpers from `"../substrate/index.js"`, `"../substrate/ui.js"`, and `"../substrate/markdown.js"`.
    - **NEVER** import bare specifiers (`"@umwelten/substrate"`, `"react"`, `"lit"`, etc.). Only `./`, `../`, `/`, `http://`, `https://`, or `data:` specifiers are valid.
 2. **Default export a `ComponentSpec`**:
    - `export default { name, inject, apply(ctx, view, config = {}) { ... return () => cleanup(); } }`
@@ -25,20 +43,12 @@ Your Habitat already has a live shell and frontend access point:
 3. **Never put `serviceKey("shell:workbench")` in `inject[]`**:
    - Always put `serviceKey("shell:region")` and `serviceKey("shell:base")` in `inject`.
    - Solo pages (`/shell/solo/<id>/`) and bare-grid fallback do **not** provide `shell:workbench`. Putting it in `inject[]` prevents your panel from ever mounting there (and `create_component` will reject it).
-   - Instead, read it optionally with `ctx.get(workbenchKey)` in event handlers, or attach mount-time workbench integrations reactively via:
-     ```js
-     ctx.declare({
-       inject: [workbenchKey],
-       activate(subView) {
-         const wb = subView.get(workbenchKey);
-         // registerAction / registerLauncherItem / etc., returning disposer
-       },
-     });
-     ```
-4. **Safe DOM & Markdown**:
-   - Never assign untrusted LLM/tool/user text to `innerHTML`. Use `textContent` or `import { renderMarkdown } from "../substrate/markdown.js";`.
-5. **Use CSS theme tokens, not hard-coded colors**:
-   - Style with `var(--bg)`, `var(--surface)`, `var(--border)`, `var(--ink)`, `var(--ink-2)`, `var(--ink-3)`, `var(--action)`, `var(--on-action)`, `var(--accent)`, `var(--font-sans)`, `var(--font-mono)` so host themes and `design.md` apply automatically.
+   - Instead, read it optionally with `ctx.get(workbenchKey)` in event handlers, or attach mount-time workbench integrations reactively via `ctx.declare({ inject: [workbenchKey], activate(subView) { ... } })`.
+4. **Safe DOM, SVG & Markdown (no raw `innerHTML`)**:
+   - Use `el`, `svgEl`, `createPanelHead`, `createEmptyState`, and `createErrorBanner` from `"../substrate/ui.js"`, and `renderMarkdown` from `"../substrate/markdown.js"`.
+   - Never assign untrusted LLM/tool/user text to `innerHTML`.
+5. **Follow the Habitats / `design.md` Design Language**:
+   - Use CSS custom properties (`--bg`, `--bg-subtle`, `--surface`, `--border`, `--border-strong`, `--ink`, `--ink-2`, `--ink-3`, `--action`, `--on-action`, `--accent`, `--live`, `--warn`, `--info`, `--danger`, `--font-sans`, `--font-mono`) and utility classes (`.shell-card`, `.umw-panel-head`, `.btn`, `.input`, `.tag`, `.note`, `.mono`, `.umw-kv-grid`, `.umw-empty-state`, `.umw-error-banner`, `.umw-progress`, `.umw-pill-row`) instead of hard-coded hex colors.
 
 ---
 
@@ -46,6 +56,13 @@ Your Habitat already has a live shell and frontend access point:
 
 ```js
 import { serviceKey } from "../substrate/index.js";
+import {
+  SHELL_EVENTS,
+  createEmptyState,
+  createPanelHead,
+  el,
+  emitShellEvent,
+} from "../substrate/ui.js";
 
 const regionKey = serviceKey("shell:region");
 const baseKey = serviceKey("shell:base");
@@ -58,67 +75,77 @@ export default {
     const region = view.get(regionKey);
     const base = view.get(baseKey);
 
-    const el = document.createElement("section");
-    el.className = "shell-card";
-    el.dataset.component = "custom:my-panel";
-    el.dataset.title = config?.title || "My Panel";
-    el.dataset.zone = "center"; // "left" | "center" | "right" | "topbar"
-    // Optional metadata:
-    // el.dataset.side = "right";          // "left" | "right" when data-zone="topbar"
-    // el.dataset.group = "tools";         // Grouping in navigation / + launcher
-    // el.dataset.fill = "true";           // Fill slot without card padding
-    // el.dataset.workbenchIgnore = "true"; // Opt portals/overlays out of layout adoption
+    const card = el(
+      "section",
+      {
+        className: "shell-card",
+        style: "display:flex;flex-direction:column;gap:10px;",
+        dataset: {
+          component: "custom:my-panel",
+          title: config?.title || "My Panel",
+          zone: config?.zone || "right", // "left" | "center" | "right" | "topbar"
+        },
+      },
+      [
+        createPanelHead({
+          title: config?.title || "My Panel",
+          badge: { text: "live", tone: "live" },
+          actions: [
+            el("button", {
+              className: "btn secondary sm",
+              text: "Notify",
+              attrs: { type: "button" },
+              on: {
+                click: () =>
+                  emitShellEvent(SHELL_EVENTS.NOTIFY, {
+                    title: "My Panel",
+                    message: `Action from ${base.pathname}`,
+                    tone: "info",
+                  }),
+              },
+            }),
+          ],
+        }),
+        createEmptyState({
+          title: "Ready",
+          description: `Mounted cleanly against ${base.pathname}`,
+        }),
+      ],
+    );
+    region.append(card);
 
-    const head = document.createElement("div");
-    head.className = "umw-panel-head";
-    const h2 = document.createElement("h2");
-    h2.textContent = el.dataset.title;
-    const badge = document.createElement("span");
-    badge.className = "tag live";
-    badge.textContent = "live";
-    head.append(h2, badge);
-
-    const body = document.createElement("p");
-    body.className = "note";
-    body.textContent = `Mounted at ${base.pathname}`;
-
-    el.append(head, body);
-    region.append(el);
-
-    return () => el.remove();
+    return () => card.remove();
   },
 };
 ```
 
 ---
 
-## Services & Calling Back into Your Habitat
+## Services & Cross-Panel Event Bus
 
 Always build host URLs relative to `base` (`new URL("../api/...", base)`) so your panel works identically whether accessed at `/shell/`, `/agents/<id>/shell/`, or `https://<id>.<domain>/shell/`.
 
 | Service Key | Put in `inject[]`? | Purpose |
 |---|---|---|
-| `shell:region` | **Yes** | `<main id="region">` container where panels append their root `<section class="shell-card">` |
+| `shell:region` | **Yes** | `<main id="region">` container where panels append `<section class="shell-card">` |
 | `shell:base` | **Yes** | Base `URL` for deriving `../api/...`, `ws(s)://.../api/terminal`, `./theme.json` |
-| `shell:workbench` | **NEVER** | Optional layout API (`ctx.get` / `ctx.declare`): `activate`, `openRightTab`, `movePanel`, `toggleSplit`, `toggleRail`, `maximize`, `toggleMaximize`, `registerAction`, `registerLauncherItem`, `openSubView`, `openPopover`, `closePopover`, `registerPanel`, `getState` |
-| `shell:tools` | Optional | Brokered authenticated MCP `tools/call` proxy (`await view.get(toolsKey).call(name, args)`) |
+| `shell:workbench` | **NEVER** | Optional layout API (`ctx.get` / `ctx.declare`): `activate`, `openRightTab`, `movePanel`, `toggleSplit`, `toggleRail`, `maximize`, `registerAction`, `registerLauncherItem`, `openSubView`, `openPopover`, `closePopover`, `registerPanel`, `getState` |
+| `shell:tools` | Optional | Brokered authenticated MCP `tools/call` proxy |
 | `shell:conversation` | Optional | Live conversation stream / posting into the agent thread |
 
-### Cross-Panel Events
-- Dispatch or listen on `window` for `shell:select` (`detail: { source, title, item }`) and `shell:form-submit` (`detail: { source, values }`).
-- For typed state shared between two custom panels, call `ctx.provide(myKey, store)` so HMR reloads cleanly drain and re-activate dependents.
-
----
-
-## Custom Full-Page Layouts & Brand Themes
-
-- **Custom layout override (ADR 0034)**: Naming a component `layout` (`create_component` with `name: "layout"`, producing `custom:layout`) **automatically disables** `workbench-layout` on the next manifest poll so you can own the entire page layout while preserving all existing panels.
-- **Brand theming (`design.md`)**: Writing a `design.md` file in your workspace root automatically compiles into `/shell/theme.css` and `/shell/theme.json` across both the main shell and solo pages.
-- **Custom non-Substrate servers**: If the user explicitly asks for a custom web server in another language or framework (Python, Go, static HTML, etc.), bind it to `127.0.0.1:$HABITAT_PUBLIC_PORT` (check `$HABITAT_PUBLIC_URL` and `$HABITAT_PUBLIC_PORT` via `habitat_whoami` or env). Your Habitat's `/` route automatically proxies to `$HABITAT_PUBLIC_PORT` while keeping `/shell/`, `/api/*`, `/mcp`, and `/a2a` intact.
+Use `emitShellEvent` / `onShellEvent` + `SHELL_EVENTS` from `"../substrate/ui.js"`:
+- `shell:select` (`{ source, title, item }`) — emitted by `data-table`, `thread-rail`, `checklist-panel`, `diff-viewer`; consumed by `detail-inspector`
+- `shell:session-select` (`{ source, kind, id, title, item }`) — emitted by `thread-rail`; consumed by `transcript-view`
+- `shell:beat-select` (`{ source, beatIndex, beat }`) — bidirectional sync between `transcript-view` and `classifier-beats`
+- `shell:thread-refresh` (`{ source, conversationId? }`) — syncs `thread-rail` & `classifier-beats` after new-thread recovery
+- `shell:approval-decision` (`{ source, id, decision, note, item }`) — emitted by `approval-gate`
+- `shell:notify` (`{ title, message?, tone?, durationMs? }`) — shows toast in `command-palette`
+- `shell:form-submit` (`{ source, values }`) — emitted by `form-panel`; consumed by `activity-log`
 
 ---
 
 ## Reference Files (Read with `skill_read`)
 
-- `references/cookbook.md` — Patterns for topbar actions, anchored popovers, interactive data/forms, calling Habitat APIs, and cross-panel services.
-- `references/layouts-and-theming.md` — Full 5-slot workbench API, ADR 0034 custom layout invariants, `design.md` syntax, CSS tokens, and built-in utility classes.
+- `references/components.md` — Complete catalog of all 25 built-in components (`zone`, `config`, and event contracts).
+- `references/cookbook.md` — Copy-pasteable patterns for `../substrate/ui.js`, topbar actions, popovers, forms, APIs, and toasts.
+- `references/layouts-and-theming.md` — 5-slot workbench API, ADR 0034 custom layouts, `design.md`, and CSS tokens.

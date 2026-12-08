@@ -98,6 +98,13 @@ Components can build clean UIs without writing custom stylesheets by combining b
 | `.note` | Muted secondary copy (`var(--ink-3)`, `var(--text-sm)`) |
 | `.mono` | Monospace text (`var(--font-mono)`) |
 | `.umw-kv-grid` (`<dl><dt><dd>`) & `.umw-kv-json` (`<pre>`) | Key-value summary grid and monospace JSON box matching `detail-inspector` |
+| `.umw-empty-state` & `.umw-empty-title` | Dashed subtle empty panel card (`createEmptyState()`) |
+| `.umw-error-banner` & `.umw-error-body` | Semantic `--danger` error banner with recovery button (`createErrorBanner()`) |
+| `.umw-progress` & `.umw-progress-fill` | Horizontal track + `--action` fill bar for progress & probabilities |
+| `.umw-pill-row` | Wrapping row of `.btn.sm.umw-theme-pill` filter/mode buttons |
+| `.umw-toast-stack` & `.umw-toast` | Floating bottom-right notification stack driven by `shell:notify` (`command-palette`) |
+
+For DOM helpers (`el`, `svgEl`, `createPanelHead`, `createEmptyState`, `createErrorBanner`) and cross-panel events (`SHELL_EVENTS`), import from `"../substrate/ui.js"`.
 
 ### Quick Markup Example
 

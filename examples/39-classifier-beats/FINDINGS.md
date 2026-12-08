@@ -1,0 +1,6 @@
+# Findings — Lab 39: Classifier-First Beats Explorer
+
+1. **System 1 Monitoring Fits Beats Better Than `spec-distill`:** Turning per-beat evaluation into a 4-signal `models.classify()` pass (~390–420ms per beat on real Claude Code sessions) makes beat status, quality, topic shifts, and open loops automatic and visual instead of requiring manual prose forks.
+2. **One Unified Beat Model Across Live & Historical Sessions:** Adapting both live `/api/state` beats and `@umwelten/sessions` `messagesToBeats()` outputs into the same `ExplorerBeat` shape lets the right-pane SVG strip, probability breakdown, and side-question drawer inspect historical Pi / Claude Code / Cursor logs identically to live chats.
+3. **Errored Beats Must Still Classify:** Guarding auto-classification on `answerEntryId || answer` left failed assistant turns (`stopReason: "error"`, empty `answer`) permanently stuck as unclassified; including `b.error` and forwarding `/api/state`'s `error` (`lastError`) surfaces failures visibly with `needs_work` + `has_open_loops` and a one-click **New thread** escape hatch.
+4. **Query Params Over Path Segments for Session IDs:** Pi session IDs can contain `:` and `/` (`piloc:/Users/...`), so passing `source` and `sessionId` as URL query params (`/api/clf-beats/history?source=...&sessionId=...`) avoids routing ambiguity.

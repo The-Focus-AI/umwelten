@@ -1,6 +1,11 @@
 import { resolve } from "node:path";
 import { Command } from "commander";
-import { loadAgentManifest, serveAgent } from "@umwelten/agent";
+import {
+  GALLERY_CATALOG,
+  loadAgentManifest,
+  serveAgent,
+  startSubstrateGallery,
+} from "@umwelten/agent";
 import { sessionsCommand } from "@umwelten/sessions";
 
 export const agentCommand = new Command("agent").description(
@@ -56,6 +61,56 @@ agentCommand
     });
   });
 
+export const substrateCommand = new Command("substrate").description(
+  "Inspect and preview @umwelten/substrate components and themes",
+);
+
+substrateCommand
+  .command("gallery")
+  .description("Launch the interactive Substrate Component & Design Language Gallery")
+  .option("-p, --port <n>", "HTTP port to listen on (0 for ephemeral)", "7491")
+  .option("-H, --host <host>", "Bind host", "127.0.0.1")
+  .option("--smoke", "Run offline gallery verification and exit cleanly")
+  .action(async (opts: { port: string; host: string; smoke?: boolean }) => {
+    const port = opts.smoke ? 0 : Number.parseInt(opts.port, 10);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      throw new Error(`Invalid port: ${opts.port}`);
+    }
+    const server = await startSubstrateGallery({ port, host: opts.host });
+    if (opts.smoke) {
+      try {
+        const res = await fetch(`${server.url}/api/catalog`);
+        if (!res.ok) throw new Error(`GET /api/catalog failed: ${res.status}`);
+        const catalog = (await res.json()) as {
+          items: Array<{ id: string; kind: string }>;
+          validations: Record<string, { ok: boolean; errors: string[] }>;
+        };
+        const failed = Object.entries(catalog.validations).filter(([, v]) => !v.ok);
+        if (failed.length > 0) {
+          throw new Error(
+            `Contract validation failed: ${failed.map(([k, v]) => `${k}: ${v.errors.join("; ")}`).join(" | ")}`,
+          );
+        }
+        console.log(
+          `PASS Substrate Gallery smoke (${catalog.items.length} entries, ${Object.keys(catalog.validations).length} validated components)`,
+        );
+      } finally {
+        await server.close();
+      }
+      return;
+    }
+
+    console.log(`Substrate Gallery listening at ${server.url} (${GALLERY_CATALOG.length} entries)`);
+    await new Promise<void>((resolveStop) => {
+      const stop = async () => {
+        await server.close();
+        resolveStop();
+      };
+      process.once("SIGINT", () => void stop());
+      process.once("SIGTERM", () => void stop());
+    });
+  });
+
 export const program = new Command("umwelten")
   .version("0.7.1")
   .description(
@@ -64,3 +119,4 @@ export const program = new Command("umwelten")
 
 program.addCommand(sessionsCommand);
 program.addCommand(agentCommand);
+program.addCommand(substrateCommand);

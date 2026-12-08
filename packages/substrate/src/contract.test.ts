@@ -108,6 +108,27 @@ export default {
     )).toBe(true);
   });
 
+  it("ignores quotes inside regex literals so valid export default checks pass", () => {
+    const withRegex = `
+import { serviceKey } from "../substrate/index.js";
+
+function csvEscape(s) {
+  return /[",\\n]/.test(s) ? \`"\${s.replace(/"/g, '""')}"\` : s;
+}
+
+export default {
+  name: "data-table",
+  inject: [serviceKey("shell:region")],
+  apply() { return () => csvEscape("a"); },
+};
+`;
+    expect(validateShellComponentSource("data-table.js", withRegex)).toEqual({
+      ok: true,
+      errors: [],
+      warnings: [],
+    });
+  });
+
   it("rejects modules missing export default", () => {
     const noDefault = `
 import { serviceKey } from "../substrate/index.js";
