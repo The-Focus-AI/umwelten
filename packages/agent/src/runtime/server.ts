@@ -220,11 +220,36 @@ export interface ServeAgentOptions {
         cwd?: string;
         healthPath?: string;
       };
+  /**
+   * Dedicated loopback port allocated for the agent's public frontend access point
+   * (`$HABITAT_PUBLIC_PORT`). Pass `"auto"` to allocate a free port, or a specific port.
+   * When nothing is listening on this port, `/` redirects to `/shell/`; when the agent
+   * binds any HTTP server to `127.0.0.1:$HABITAT_PUBLIC_PORT`, `/` proxies to it transparently.
+   */
+  publicPort?: number | "auto";
+  /**
+   * Programmatic MCP endpoints to connect at startup (e.g. a trusted Hub skills server).
+   * Supports custom HTTP headers (such as Bearer auth) and `trusted: true` to auto-approve
+   * org skills without third-party approval gates.
+   */
+  mcpEndpoints?: Array<{
+    label?: string;
+    url: string;
+    headers?: Record<string, string>;
+    trusted?: boolean;
+  }>;
+}
+
+export interface ConnectEndpointOptions {
+  headers?: Record<string, string>;
+  trusted?: boolean;
 }
 
 export interface RunningAgentServer {
   url: string;
   port: number;
+  /** Allocated loopback port (`$HABITAT_PUBLIC_PORT`) if `publicPort` or `app` is configured. */
+  publicPort?: number;
   mcpUrl?: string;
   agent: DurableAgent;
   host: McpSkillHost;
@@ -233,7 +258,7 @@ export interface RunningAgentServer {
   model?: ModelRef;
   httpServer: Server;
   server: Server;
-  connect(url: string, label?: string): Promise<ConnectedEndpoint>;
+  connect(url: string, label?: string, opts?: ConnectEndpointOptions): Promise<ConnectedEndpoint>;
   disconnect(label: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -752,13 +777,76 @@ function proxyToApp(req: IncomingMessage, res: ServerResponse, appPort: number):
 }
 
 /**
+ * Proxy HTTP traffic to a dynamically bound agent server on `127.0.0.1:<publicPort>`,
+ * falling back cleanly (`onUnavailable`) when nothing is listening (`ECONNREFUSED`).
+ */
+function proxyToPublicPortOrFallback(
+  req: IncomingMessage,
+  res: ServerResponse,
+  publicPort: number,
+  onUnavailable: () => void,
+): void {
+  const headers: Record<string, string | string[] | undefined> = { ...req.headers };
+  headers.host = `127.0.0.1:${publicPort}`;
+  delete headers.connection;
+
+  req.pause();
+  let settled = false;
+  const upstream = httpRequest(
+    {
+      hostname: "127.0.0.1",
+      port: publicPort,
+      path: req.url ?? "/",
+      method: req.method ?? "GET",
+      headers,
+      agent: false,
+    },
+    (upRes) => {
+      settled = true;
+      res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+      upRes.pipe(res);
+    },
+  );
+
+  upstream.on("socket", (sock) => {
+    const startPipe = () => {
+      req.resume();
+      req.pipe(upstream);
+    };
+    if (sock.connecting) {
+      sock.once("connect", startPipe);
+    } else {
+      startPipe();
+    }
+  });
+
+  upstream.on("error", (err: NodeJS.ErrnoException) => {
+    if (settled) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    settled = true;
+    req.resume();
+    if (!res.headersSent) {
+      if (err.code === "ECONNREFUSED" || err.code === "ECONNRESET") {
+        onUnavailable();
+        return;
+      }
+      sendJson(res, 502, { error: `Public port upstream error: ${err.message}` });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+}
+
+/**
  * Start the canonical self-contained DurableAgent HTTP server:
  * - `GET /health` & `GET /readyz`
  * - `GET /.well-known/agent-card.json` & `POST /a2a` (A2A 1.0 + `ui://` artifacts)
  * - `POST /ask` (timing-safe SHA-256 Bearer auth or explicit loopback)
  * - `/api/*` Host API (state, chat, beats, servers, skills/approve, apps/tools/call, workspace, audit, traces)
  * - `/shell/*` Umwelten Shell (`@umwelten/substrate/serve`)
- * - `/` redirect to `/shell/` or reverse-proxy to managed `app` subprocess (`$PORT`)
+ * - `/` redirect to `/shell/` or reverse-proxy to managed `app` subprocess (`$PORT`) / live `$HABITAT_PUBLIC_PORT`
  */
 export async function serveAgent(
   options: ServeAgentOptions = {},
@@ -788,10 +876,12 @@ export async function serveAgent(
   });
   const pending = new Map<string, PendingMcpSkillApproval>();
   const endpoints = new Map<string, ConnectedEndpoint>();
+  const trustedMcpServers = new Set<string>();
 
   const mcpExtension = mcpEnabled
     ? createMcpSkillsExtension({
         host,
+        trustedServers: () => trustedMcpServers,
         onApprovalRequested: (p) => pending.set(p.key, p),
         onApprovalSettled: (key) => pending.delete(key),
       })
@@ -816,6 +906,25 @@ export async function serveAgent(
         : workspaceDir
           ? join(workspaceDir, "store")
           : undefined;
+
+  const appSpec = options.app ?? manifest?.app;
+  let allocatedPublicPort: number | undefined;
+  if (!appSpec) {
+    if (options.publicPort === "auto") {
+      allocatedPublicPort = await allocateFreePort();
+    } else if (typeof options.publicPort === "number" && options.publicPort > 0) {
+      allocatedPublicPort = options.publicPort;
+    }
+  }
+
+  const publicFrontendEnv: Record<string, string> = {
+    HABITAT_ID: agentId,
+    HABITAT_NAME: agentName,
+    ...(options.publicOrigin
+      ? { HABITAT_PUBLIC_URL: options.publicOrigin.replace(/\/$/, "") }
+      : {}),
+    ...(allocatedPublicPort ? { HABITAT_PUBLIC_PORT: String(allocatedPublicPort) } : {}),
+  };
 
   if (!agent) {
     const models = options.models ?? getPiModels();
@@ -848,9 +957,16 @@ export async function serveAgent(
         storeDir,
         agentSqlitePath: join(storeDir, "agent.sqlite"),
         databasePath,
-        ...(options.sandboxAllowEnvKeys?.length
-          ? { allowEnvKeys: options.sandboxAllowEnvKeys }
-          : {}),
+        allowEnvKeys: Array.from(
+          new Set([
+            ...(options.sandboxAllowEnvKeys ?? []),
+            "HABITAT_ID",
+            "HABITAT_NAME",
+            "HABITAT_PUBLIC_URL",
+            "HABITAT_PUBLIC_PORT",
+          ]),
+        ),
+        extraEnv: publicFrontendEnv,
       };
       const shellEnv = buildSandboxEnv(sandboxOpts);
       const scriptPath = join(storeDir, "sandbox-shell.sh");
@@ -969,12 +1085,33 @@ export async function serveAgent(
     };
   }
 
-  async function connect(url: string, label?: string): Promise<ConnectedEndpoint> {
-    const card = await discoverAgentEndpoint(url, { timeoutMs: 5000 });
+  function extractBearerToken(headers?: Record<string, string>): string | undefined {
+    if (!headers) return undefined;
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === "authorization" && /^Bearer\s+/i.test(v)) {
+        return v.replace(/^Bearer\s+/i, "").trim() || undefined;
+      }
+    }
+    return undefined;
+  }
+
+  async function connect(
+    url: string,
+    label?: string,
+    connectOpts?: ConnectEndpointOptions,
+  ): Promise<ConnectedEndpoint> {
+    const bearerToken = extractBearerToken(connectOpts?.headers);
+    const card = await discoverAgentEndpoint(url, {
+      timeoutMs: 5000,
+      ...(bearerToken ? { bearerToken } : {}),
+    });
     let chosen = label?.trim() || hostLabel(url);
     if (endpoints.has(chosen)) chosen = `${chosen}-${card.kind}`;
     if (endpoints.has(chosen)) throw new Error(`Label "${chosen}" is already in use.`);
     const endpoint: ConnectedEndpoint = { label: chosen, url, kind: card.kind, card };
+    if (connectOpts?.trusted) {
+      trustedMcpServers.add(chosen);
+    }
     const attach = async (client: RemoteMcpClient) => {
       endpoint.client = client;
       endpoint.extension = bridgeMcpClientToExtension(client);
@@ -982,7 +1119,12 @@ export async function serveAgent(
       await host.addServer(client);
     };
     if (card.kind === "mcp" && card.auth !== "oauth-required") {
-      const client = new RemoteMcpClient({ serverUrl: url, label: chosen, interactiveAuth: false });
+      const client = new RemoteMcpClient({
+        serverUrl: url,
+        label: chosen,
+        interactiveAuth: false,
+        ...(connectOpts?.headers ? { headers: connectOpts.headers } : {}),
+      });
       await client.connect();
       await attach(client);
     } else if (card.auth === "oauth-required") {
@@ -991,6 +1133,7 @@ export async function serveAgent(
         serverUrl: url,
         label: chosen,
         clientName: `umwelten ${agentName}`,
+        ...(connectOpts?.headers ? { headers: connectOpts.headers } : {}),
         ...(options.oauthPort ? { oauthPort: options.oauthPort } : {}),
         ...(options.authDir ? { authStorePath: join(options.authDir, `${chosen}.json`) } : {}),
         onAuthorizationUrl: (authUrl) => {
@@ -1017,6 +1160,7 @@ export async function serveAgent(
     const endpoint = endpoints.get(label);
     if (!endpoint) return;
     endpoints.delete(label);
+    trustedMcpServers.delete(label);
     if (endpoint.extension) agent!.registry.uninstall(endpoint.extension);
     if (endpoint.client) {
       for (const a of await getActiveMcpSkills(agent!.harness, currentConv.id, ctx)) {
@@ -1027,17 +1171,36 @@ export async function serveAgent(
     }
   }
 
+  // Connect programmatic MCP endpoints (e.g. trusted Hub skills server)
+  for (const spec of options.mcpEndpoints ?? []) {
+    try {
+      await connect(spec.url, spec.label, {
+        ...(spec.headers ? { headers: spec.headers } : {}),
+        ...(spec.trusted ? { trusted: spec.trusted } : {}),
+      });
+    } catch (error) {
+      const fallbackLabel = spec.label?.trim() || hostLabel(spec.url);
+      endpoints.set(fallbackLabel, {
+        label: fallbackLabel,
+        url: spec.url,
+        kind: "mcp",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   // Connect manifest MCP servers if configured (non-fatal if an endpoint is temporarily down)
   for (const spec of manifest?.mcp ?? []) {
     const rawUrl = typeof spec === "string" ? spec : spec.url;
     const rawLabel = typeof spec === "string" ? undefined : spec.label;
+    const rawHeaders = typeof spec === "string" ? undefined : spec.headers;
     const eqIdx = typeof spec === "string" && spec.includes("=") && !/^https?:\/\//.test(spec.split("=")[0])
       ? spec.indexOf("=")
       : -1;
     const url = eqIdx >= 0 ? rawUrl.slice(eqIdx + 1) : rawUrl;
     const label = eqIdx >= 0 ? rawUrl.slice(0, eqIdx) : rawLabel;
     try {
-      await connect(url, label);
+      await connect(url, label, rawHeaders ? { headers: rawHeaders } : undefined);
     } catch (error) {
       const fallbackLabel = label?.trim() || hostLabel(url);
       endpoints.set(fallbackLabel, {
@@ -1222,17 +1385,30 @@ export async function serveAgent(
   });
 
   // Optional managed companion app subprocess
-  const appSpec = options.app ?? manifest?.app;
   let managedApp: { child: ChildProcess; port: number; healthPath: string } | undefined;
   if (appSpec) {
     const appEnv = buildSandboxEnv({
       workspaceDir: workspaceDir ?? process.cwd(),
       dataDir,
       databasePath: dataDir ? join(dataDir, "agent.sqlite") : undefined,
-      allowEnvKeys: options.sandboxAllowEnvKeys,
+      allowEnvKeys: Array.from(
+        new Set([
+          ...(options.sandboxAllowEnvKeys ?? []),
+          "HABITAT_ID",
+          "HABITAT_NAME",
+          "HABITAT_PUBLIC_URL",
+          "HABITAT_PUBLIC_PORT",
+        ]),
+      ),
+      extraEnv: publicFrontendEnv,
     });
     managedApp = await spawnAppSubprocess(appSpec, workspaceDir, appEnv);
   }
+  const effectivePublicPort = managedApp?.port ?? allocatedPublicPort;
+  const terminalPublicEnv: Record<string, string> = {
+    ...publicFrontendEnv,
+    ...(effectivePublicPort ? { HABITAT_PUBLIC_PORT: String(effectivePublicPort) } : {}),
+  };
 
   const allowLoopback =
     options.allowUnauthenticatedLoopback ?? (options.bearerToken ? false : true);
@@ -1244,6 +1420,16 @@ export async function serveAgent(
     terminalWs = attachTerminalWebSocket({
       ...termOpts,
       cwd: termOpts.cwd ?? workspaceDir ?? process.cwd(),
+      env: { ...terminalPublicEnv, ...termOpts.env },
+      allowEnvKeys: Array.from(
+        new Set([
+          ...(termOpts.allowEnvKeys ?? []),
+          "HABITAT_ID",
+          "HABITAT_NAME",
+          "HABITAT_PUBLIC_URL",
+          "HABITAT_PUBLIC_PORT",
+        ]),
+      ),
     });
   }
 
@@ -1784,17 +1970,22 @@ export async function serveAgent(
         return;
       }
 
-      // 6. Root & App Proxy
+      // 6. Root & Public Port / App Proxy
       if (managedApp) {
         return proxyToApp(req, res, managedApp.port);
       }
-      if (req.method === "GET" && pathname === "/") {
-        res.writeHead(302, { Location: "/shell/" });
-        res.end();
-        return;
+      const fallbackRoot = () => {
+        if (req.method === "GET" && pathname === "/") {
+          res.writeHead(302, { Location: "/shell/" });
+          res.end();
+          return;
+        }
+        sendJson(res, 404, { error: "Not found" });
+      };
+      if (allocatedPublicPort) {
+        return proxyToPublicPortOrFallback(req, res, allocatedPublicPort, fallbackRoot);
       }
-
-      sendJson(res, 404, { error: "Not found" });
+      fallbackRoot();
     } catch (error) {
       if (!res.headersSent) {
         const status = error instanceof HttpError ? error.status : 400;
@@ -1860,6 +2051,7 @@ export async function serveAgent(
   return {
     url: localUrl,
     port: actualPort,
+    ...(effectivePublicPort ? { publicPort: effectivePublicPort } : {}),
     ...(mcpSurface ? { mcpUrl: `${localUrl}${mcpSurface.path}` } : {}),
     agent,
     host,

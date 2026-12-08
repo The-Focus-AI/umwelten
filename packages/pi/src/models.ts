@@ -37,7 +37,26 @@ import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generati
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Schema as TSchema } from "@earendil-works/pi-schema";
-import { Agent, setGlobalDispatcher } from "undici";
+import { Agent, EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
+
+function hasEnvProxyEnabled(): boolean {
+  return (
+    process.env.NODE_USE_ENV_PROXY === "1" &&
+    Boolean(
+      process.env.HTTPS_PROXY ||
+        process.env.HTTP_PROXY ||
+        process.env.https_proxy ||
+        process.env.http_proxy,
+    )
+  );
+}
+
+// Importing undici@8 initializes globalThis[Symbol.for("undici.globalDispatcher.2")]
+// with a plain Agent and overwrites Node's built-in undici.globalDispatcher.1,
+// clobbering NODE_USE_ENV_PROXY=1's EnvHttpProxyAgent. Restore it when active.
+if (hasEnvProxyEnabled()) {
+  setGlobalDispatcher(new EnvHttpProxyAgent());
+}
 
 // ── .env loader ──────────────────────────────────────────────────────────────
 
@@ -173,10 +192,15 @@ function ensureLocalFetchDispatcher(): void {
   if (localDispatcherInstalled) return;
   localDispatcherInstalled = true;
   setGlobalDispatcher(
-    new Agent({
-      headersTimeout: 10 * 60 * 1000,
-      bodyTimeout: 30 * 60 * 1000,
-    }),
+    hasEnvProxyEnabled()
+      ? new EnvHttpProxyAgent({
+          headersTimeout: 10 * 60 * 1000,
+          bodyTimeout: 30 * 60 * 1000,
+        })
+      : new Agent({
+          headersTimeout: 10 * 60 * 1000,
+          bodyTimeout: 30 * 60 * 1000,
+        }),
   );
 }
 

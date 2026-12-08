@@ -90,6 +90,8 @@ export {
   SkillsExtension,
   SkillCatalog,
   memorySkillFiles,
+  type SkillFiles,
+  type SkillFileEntry,
 } from "@modelcontextprotocol/server/ext/skills";
 export {
   McpServer,
