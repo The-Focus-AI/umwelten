@@ -1285,4 +1285,77 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     expect(t1Final!.busy).toBe(false);
     expect(t1Final!.messages.some((m) => m.text?.includes("Thread 2"))).toBe(false);
   });
+
+  it("allocates publicPort, redirects / to /shell/ when unbound, and proxies / when a custom server binds publicPort", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "umwelten-public-port-"));
+    const localCleanups: Array<() => Promise<void>> = [
+      () => rm(dir, { recursive: true, force: true }),
+    ];
+    try {
+      const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+      const models = createModels();
+      models.setProvider(faux.provider);
+
+      const srv = await serveAgent({
+        id: "public-port-agent",
+        workspaceDir: dir,
+        models,
+        model: { provider: "faux", modelId: "faux-1" },
+        publicPort: "auto",
+        sandbox: false,
+        terminal: false,
+      });
+      localCleanups.push(() => srv.close());
+
+      expect(typeof srv.publicPort).toBe("number");
+      expect(srv.publicPort!).toBeGreaterThan(0);
+
+      // 1. Nothing bound to publicPort -> GET / redirects to /shell/
+      const unboundRoot = await fetch(`${srv.url}/`, { redirect: "manual" });
+      expect(unboundRoot.status).toBe(302);
+      expect(unboundRoot.headers.get("location")).toBe("/shell/");
+
+      // 2. Bind any custom HTTP server to 127.0.0.1:${srv.publicPort}
+      const { createServer } = await import("node:http");
+      const customApp = createServer((req, res) => {
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        res.end(`custom-public-app:${req.method}:${req.url}`);
+      });
+      await new Promise<void>((resolveListen) =>
+        customApp.listen(srv.publicPort!, "127.0.0.1", () => resolveListen()),
+      );
+      let customClosed = false;
+      const closeCustom = async () => {
+        if (customClosed) return;
+        customClosed = true;
+        await new Promise<void>((resolveClose) => customApp.close(() => resolveClose()));
+      };
+      localCleanups.push(closeCustom);
+
+      // 3. `/` and custom paths proxy transparently while `/shell/*` and `/health` stay intact
+      const boundRoot = await fetch(`${srv.url}/`);
+      expect(boundRoot.status).toBe(200);
+      expect(await boundRoot.text()).toBe("custom-public-app:GET:/");
+
+      const boundSub = await fetch(`${srv.url}/hello?from=test`);
+      expect(boundSub.status).toBe(200);
+      expect(await boundSub.text()).toBe("custom-public-app:GET:/hello?from=test");
+
+      const shellManifest = await fetch(`${srv.url}/shell/manifest.json`);
+      expect(shellManifest.status).toBe(200);
+
+      const health = await fetch(`${srv.url}/health`);
+      expect(health.status).toBe(200);
+
+      // 4. Stop custom server -> `/` falls back cleanly to `/shell/`
+      await closeCustom();
+      const fallbackRoot = await fetch(`${srv.url}/`, { redirect: "manual" });
+      expect(fallbackRoot.status).toBe(302);
+      expect(fallbackRoot.headers.get("location")).toBe("/shell/");
+    } finally {
+      for (const fn of localCleanups.reverse()) {
+        await fn().catch(() => undefined);
+      }
+    }
+  });
 });

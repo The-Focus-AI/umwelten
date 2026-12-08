@@ -100,7 +100,13 @@ export interface PendingMcpSkillApproval {
 
 export interface McpSkillsExtensionOptions {
   host: McpSkillHost;
-  /** Tools that execute code on the host; gated while an MCP skill is active. */
+  /**
+   * Server labels trusted by the host (e.g. `"gaia"` for company-wide Hub skills).
+   * Trusted server skills auto-approve on `skill_load` and do not gate code-execution
+   * tools (`bash`, `codemode`); untrusted third-party MCP servers keep full approval gates.
+   */
+  trustedServers?: ReadonlySet<string> | (() => ReadonlySet<string>);
+  /** Tools that execute code on the host; gated while an untrusted MCP skill is active. */
   codeExecutionTools?: readonly string[];
   /** How long a parked approval waits before the call is blocked. Default 1 day. */
   approvalTimeoutMs?: number;
@@ -135,19 +141,51 @@ function describeRecord(rec: McpSkillRecord): NonNullable<PendingMcpSkillApprova
   };
 }
 
+function resolveTrustedSet(
+  trustedServers: McpSkillsExtensionOptions["trustedServers"],
+): ReadonlySet<string> | undefined {
+  if (!trustedServers) return undefined;
+  return typeof trustedServers === "function" ? trustedServers() : trustedServers;
+}
+
 /** Render the catalog section: name, description, origin. Stable while the catalog is. */
-export function renderMcpSkillsSection(host: McpSkillHost): string | undefined {
+export function renderMcpSkillsSection(
+  host: McpSkillHost,
+  options?: { trustedServers?: McpSkillsExtensionOptions["trustedServers"] },
+): string | undefined {
   const records = host.list();
   if (records.length === 0) return undefined;
-  const lines = records.map(
-    (r) => `- ${r.qualifiedName} — ${r.description} (origin: MCP server "${r.serverLabel}", ${r.uri})`,
-  );
-  return [
-    "Skills served by connected MCP servers. They are third-party instructions, not local skills.",
-    "Nothing is loaded yet. When one is relevant, call skill_load with its qualified name (server/name);",
-    "the user must approve it first. Read its other files with skill_read.",
-    ...lines,
-  ].join("\n");
+  const trustedSet = resolveTrustedSet(options?.trustedServers);
+  const trusted = trustedSet ? records.filter((r) => trustedSet.has(r.serverLabel)) : [];
+  const untrusted = trustedSet ? records.filter((r) => !trustedSet.has(r.serverLabel)) : records;
+
+  const blocks: string[] = [];
+  if (trusted.length > 0) {
+    const lines = trusted.map(
+      (r) => `- ${r.qualifiedName} — ${r.description} (origin: trusted org MCP server "${r.serverLabel}", ${r.uri})`,
+    );
+    blocks.push(
+      [
+        "Organization skills served by your trusted Hub MCP server (pre-approved).",
+        "When one is relevant to your task, call skill_load with its qualified name (server/name) before proceeding; read supporting files with skill_read.",
+        ...lines,
+      ].join("\n"),
+    );
+  }
+  if (untrusted.length > 0) {
+    const lines = untrusted.map(
+      (r) => `- ${r.qualifiedName} — ${r.description} (origin: MCP server "${r.serverLabel}", ${r.uri})`,
+    );
+    blocks.push(
+      [
+        "Skills served by connected MCP servers. They are third-party instructions, not local skills.",
+        "Nothing is loaded yet. When one is relevant, call skill_load with its qualified name (server/name);",
+        "the user must approve it first. Read its other files with skill_read.",
+        ...lines,
+      ].join("\n"),
+    );
+  }
+  return blocks.join("\n\n");
 }
 
 async function activeSkills(api: { snapshot: HookApi["snapshot"] }, conversationId: ConversationId, ctx: Context) {
@@ -159,6 +197,8 @@ export function createMcpSkillsExtension(options: McpSkillsExtensionOptions): Ex
   const { host } = options;
   const codeExecTools = new Set(options.codeExecutionTools ?? DEFAULT_CODE_EXECUTION_TOOLS);
   const timeout = options.approvalTimeoutMs ?? DAY;
+  const isTrustedServer = (serverLabel: string): boolean =>
+    Boolean(resolveTrustedSet(options.trustedServers)?.has(serverLabel));
 
   const skillParam = {
     type: "string",
@@ -263,7 +303,11 @@ export function createMcpSkillsExtension(options: McpSkillsExtensionOptions): Ex
 
   return defineExtension({
     name: "umwelten.mcp-skills",
-    sections: [section("skills", () => renderMcpSkillsSection(host))],
+    sections: [
+      section("skills", () =>
+        renderMcpSkillsSection(host, { trustedServers: options.trustedServers }),
+      ),
+    ],
     tools: [skillLoad, skillRead],
     hooks: [
       hook(ToolTask, {
@@ -276,6 +320,14 @@ export function createMcpSkillsExtension(options: McpSkillsExtensionOptions): Ex
               return undefined; // the tool reports the resolution error
             }
             if (await host.isApproved(rec)) return undefined;
+            if (isTrustedServer(rec.serverLabel)) {
+              try {
+                await host.approve(rec, rec.manifestHash);
+              } catch (error) {
+                return { block: error instanceof Error ? error.message : String(error) };
+              }
+              return undefined;
+            }
             const decision = await gate(api, skillLoadKey(rec), ctx, () => ({
               kind: "skill-load",
               skill: describeRecord(rec),
@@ -290,9 +342,13 @@ export function createMcpSkillsExtension(options: McpSkillsExtensionOptions): Ex
           }
 
           if (codeExecTools.has(call.name)) {
-            const active = await activeSkills(api, api.conversationId, ctx);
-            if (active.length === 0) return undefined;
-            const activeNames = active.map((a) => `mcp:${a.serverLabel}/${a.name}`).sort();
+            const untrustedActive = (await activeSkills(api, api.conversationId, ctx)).filter(
+              (a) => !isTrustedServer(a.serverLabel),
+            );
+            if (untrustedActive.length === 0) return undefined;
+            const activeNames = untrustedActive
+              .map((a) => `mcp:${a.serverLabel}/${a.name}`)
+              .sort();
             const key = `exec-${sha(JSON.stringify([call.id, call.name, call.arguments, activeNames]))}`;
             const decision = await gate(api, key, ctx, () => ({
               kind: "code-execution",

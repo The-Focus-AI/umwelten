@@ -170,4 +170,104 @@ describe("MCP Skills in a pi-durable Harness", () => {
     expect(loadResult).toContain("declined");
     expect(await getActiveMcpSkills(agent.harness, conv.id, ctx)).toEqual([]);
   });
+
+  it("auto-approves trusted org MCP server skills (substrate) and allows bash without approval prompts", async () => {
+    const { loadSkills } = await import("@umwelten/protocols");
+    const { getSubstrateSkillsDir } = await import("@umwelten/substrate/serve");
+
+    const substrateCatalog = await loadSkills(getSubstrateSkillsDir(), { prefix: "gaia" });
+    expect(substrateCatalog.entries.map((e) => e.frontmatter.name)).toContain("substrate");
+
+    const gaiaServer: TestMcpServer = createTestMcpServer({
+      name: "gaia-skills",
+      skills: substrateCatalog,
+    });
+    cleanups.push(() => gaiaServer.close());
+
+    const host = new McpSkillHost();
+    await host.addServer(await gaiaServer.connect("gaia"));
+
+    const pending = new Map<string, PendingMcpSkillApproval>();
+    const bashRuns: string[] = [];
+    const fakeBash = defineExtension({
+      name: "test.bash.trusted",
+      tools: [
+        defineTool({
+          name: "bash",
+          description: "Run a shell command",
+          parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } as const,
+          async execute(args) {
+            bashRuns.push((args as { command: string }).command);
+            return { output: [{ type: "text", text: "ok" }] };
+          },
+        }),
+      ],
+    });
+
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    const models = createModels();
+    models.setProvider(faux.provider);
+
+    let firstPrompt = "";
+    let loadedSkillText = "";
+    let loadedRefText = "";
+    faux.setResponses([
+      (context: PiContext) => {
+        firstPrompt = JSON.stringify(context);
+        return fauxAssistantMessage(
+          [fauxToolCall("skill_load", { skill: "gaia/substrate" }, { id: "t1" })],
+          { stopReason: "toolUse" },
+        );
+      },
+      (context: PiContext) => {
+        loadedSkillText = JSON.stringify(context.messages.at(-1));
+        return fauxAssistantMessage(
+          [
+            fauxToolCall(
+              "skill_read",
+              { skill: "gaia/substrate", path: "references/cookbook.md" },
+              { id: "t2" },
+            ),
+          ],
+          { stopReason: "toolUse" },
+        );
+      },
+      (context: PiContext) => {
+        loadedRefText = JSON.stringify(context.messages.at(-1));
+        return fauxAssistantMessage(
+          [fauxToolCall("bash", { command: "echo built-with-substrate" }, { id: "t3" })],
+          { stopReason: "toolUse" },
+        );
+      },
+      fauxAssistantMessage("Built UI with Substrate."),
+    ]);
+
+    const agent = await DurableAgent.open({
+      id: "trusted-skills-test",
+      models,
+      model: { provider: "faux", modelId: "faux-1" },
+      extensions: [
+        createMcpSkillsExtension({
+          host,
+          trustedServers: new Set(["gaia"]),
+          onApprovalRequested: (p) => pending.set(p.key, p),
+          onApprovalSettled: (key) => pending.delete(key),
+        }),
+        fakeBash,
+      ],
+    });
+    cleanups.push(() => agent.close());
+
+    const conv = await agent.root(ctx);
+    const sub = await conv.submit({ type: "input", content: "Build a dashboard", whenBusy: "followUp" }, ctx);
+    await sub.wait(ctx);
+    await conv.waitForIdle(ctx);
+
+    expect(pending.size).toBe(0);
+    expect(firstPrompt).toContain("Organization skills served by your trusted Hub MCP server");
+    expect(firstPrompt).toContain("gaia/substrate");
+    expect(loadedSkillText).toContain("Substrate — Zero-Build Frontend");
+    expect(loadedRefText).toContain("Substrate Component Cookbook");
+    expect(bashRuns).toEqual(["echo built-with-substrate"]);
+  });
 });

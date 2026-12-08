@@ -180,6 +180,15 @@ function ownPackageRoot(): string {
   return resolve(here, "..");
 }
 
+/**
+ * Absolute path to the bundled `@umwelten/substrate` skills directory
+ * (`skills/substrate/SKILL.md` + `references/`), ready to pass to `loadSkills()`
+ * or `nodeSkillFiles()` on an MCP skills server.
+ */
+export function getSubstrateSkillsDir(substrateRoot?: string): string {
+  return join(substrateRoot ?? ownPackageRoot(), "skills");
+}
+
 function normalizeBuiltInRef(ref: BuiltInComponentRef): {
   id: string;
   config?: unknown;
