@@ -52,7 +52,7 @@ const STYLE_CSS = `
   border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--ink);
-  max-width: 240px;
+  max-width: 320px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -381,6 +381,11 @@ export default {
 
     const controls = document.createElement("div");
     controls.className = "umw-chat-controls";
+    const threadLink = document.createElement("a");
+    threadLink.className = "tag mono";
+    threadLink.target = "_blank";
+    threadLink.rel = "noopener noreferrer";
+    threadLink.hidden = true;
     const threadSelect = document.createElement("select");
     threadSelect.className = "umw-chat-select";
     threadSelect.setAttribute("aria-label", "Select conversation thread");
@@ -388,7 +393,7 @@ export default {
     newBtn.type = "button";
     newBtn.className = "btn secondary sm";
     newBtn.textContent = "New thread";
-    controls.append(threadSelect, newBtn);
+    controls.append(threadLink, threadSelect, newBtn);
 
     head.append(titleWrap, controls);
 
@@ -761,6 +766,24 @@ export default {
         }),
       );
       threadSelect.hidden = conversations.length === 0;
+      const activeConvObj = conversations.find((c) => c.id === st.conversationId);
+      if (
+        activeConvObj?.externalUrl &&
+        /^https?:\/\//i.test(String(activeConvObj.externalUrl))
+      ) {
+        threadLink.href = String(activeConvObj.externalUrl);
+        const srcLabel =
+          activeConvObj.source === "github"
+            ? "GitHub"
+            : activeConvObj.source
+              ? String(activeConvObj.source)
+              : "Source";
+        threadLink.textContent = `${srcLabel} ↗`;
+        threadLink.hidden = false;
+      } else {
+        threadLink.hidden = true;
+        threadLink.removeAttribute("href");
+      }
 
       const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
       const argsMap = new Map();

@@ -1388,4 +1388,149 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
       }
     }
   });
+
+  it("creates, resumes, and rehydrates dedicated external threads via threadKey and /api/feedback", async () => {
+    const dir = join(rootDir, "threaded-feedback-agent");
+    const storeDir = join(dir, "store");
+    const wsDir = join(dir, "workspace");
+    await mkdir(storeDir, { recursive: true });
+    await mkdir(wsDir, { recursive: true });
+
+    const faux = fauxProvider({ models: [{ id: "faux-1" }] });
+    faux.setResponses([
+      fauxAssistantMessage("Investigated issue #42 and prepared branch."),
+      fauxAssistantMessage("Addressed PR review comment on issue #42."),
+      fauxAssistantMessage("Logged user widget feedback."),
+      fauxAssistantMessage("Resumed issue #42 after restart."),
+    ]);
+    const models = modelsWithFaux(faux);
+
+    const srv1 = await serveAgent({
+      id: "threaded-agent",
+      workDir: storeDir,
+      workspaceDir: wsDir,
+      models,
+      model: { provider: "faux", modelId: "faux-1" },
+      sandbox: false,
+      terminal: false,
+    });
+
+    const firstAsk = await fetch(`${srv1.url}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        prompt: "Fix login redirect loop on mobile",
+        threadKey: "github:The-Focus-AI/widget#42",
+        threadTitle: "GH #42 · Fix login redirect",
+        source: "github",
+        externalUrl: "https://github.com/The-Focus-AI/widget/issues/42",
+        author: "wschenk",
+      }),
+    });
+    expect(firstAsk.status).toBe(200);
+    const firstJson = (await firstAsk.json()) as {
+      text: string;
+      conversationId: number;
+      createdThread: boolean;
+      threadKey: string;
+      title: string;
+    };
+    expect(firstJson.createdThread).toBe(true);
+    expect(firstJson.conversationId).toBeGreaterThan(1);
+    expect(firstJson.threadKey).toBe("github:The-Focus-AI/widget#42");
+    expect(firstJson.title).toBe("GH #42 · Fix login redirect");
+
+    const followUpAsk = await fetch(`${srv1.url}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        prompt: "Also cover Safari cookie handling",
+        threadKey: "github:The-Focus-AI/widget#42",
+        source: "github",
+      }),
+    });
+    expect(followUpAsk.status).toBe(200);
+    const followUpJson = (await followUpAsk.json()) as {
+      conversationId: number;
+      createdThread: boolean;
+    };
+    expect(followUpJson.createdThread).toBe(false);
+    expect(followUpJson.conversationId).toBe(firstJson.conversationId);
+
+    const fbPost = await fetch(`${srv1.url}/api/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: "Button contrast is too low in dark mode",
+        threadKey: "feedback:ui-contrast-1",
+        title: "Feedback · Dark mode contrast",
+        source: "feedback",
+        author: "sam@thefocus.ai",
+        async: false,
+      }),
+    });
+    expect(fbPost.status).toBe(200);
+    const fbJson = (await fbPost.json()) as {
+      conversationId: number;
+      createdThread: boolean;
+      threadKey: string;
+    };
+    expect(fbJson.createdThread).toBe(true);
+    expect(fbJson.conversationId).not.toBe(firstJson.conversationId);
+
+    const fbList = (await (await fetch(`${srv1.url}/api/feedback`)).json()) as {
+      threads: Array<{ threadKey?: string; conversationId: number }>;
+    };
+    expect(fbList.threads.map((t) => t.threadKey)).toContain("github:The-Focus-AI/widget#42");
+    expect(fbList.threads.map((t) => t.threadKey)).toContain("feedback:ui-contrast-1");
+
+    // Restart server against the same durable storeDir and confirm threads & metadata survive
+    await srv1.close();
+
+    const srv2 = await serveAgent({
+      id: "threaded-agent",
+      workDir: storeDir,
+      workspaceDir: wsDir,
+      models,
+      model: { provider: "faux", modelId: "faux-1" },
+      sandbox: false,
+      terminal: false,
+    });
+    serversToClose.push(srv2);
+
+    const stateAfterRestart = (await (
+      await fetch(`${srv2.url}/api/state?conversationId=${firstJson.conversationId}`)
+    ).json()) as {
+      conversations: Array<{
+        id: number;
+        title: string;
+        threadKey?: string;
+        source?: string;
+        externalUrl?: string;
+      }>;
+      messages: Array<{ role: string; text: string }>;
+    };
+    const rehydrated = stateAfterRestart.conversations.find((c) => c.id === firstJson.conversationId);
+    expect(rehydrated).toBeDefined();
+    expect(rehydrated?.title).toBe("GH #42 · Fix login redirect");
+    expect(rehydrated?.source).toBe("github");
+    expect(rehydrated?.externalUrl).toBe("https://github.com/The-Focus-AI/widget/issues/42");
+    expect(stateAfterRestart.messages.filter((m) => m.role === "user")).toHaveLength(2);
+
+    const postRestartAsk = await fetch(`${srv2.url}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        prompt: "Final check after restart",
+        threadKey: "github:The-Focus-AI/widget#42",
+      }),
+    });
+    expect(postRestartAsk.status).toBe(200);
+    const postRestartJson = (await postRestartAsk.json()) as {
+      conversationId: number;
+      createdThread: boolean;
+    };
+    expect(postRestartJson.createdThread).toBe(false);
+    expect(postRestartJson.conversationId).toBe(firstJson.conversationId);
+  });
 });
