@@ -73,6 +73,11 @@ export default {
     diffBtn.type = "button";
     diffBtn.className = "btn secondary sm";
     diffBtn.textContent = "Diff";
+    const pullBtn = document.createElement("button");
+    pullBtn.type = "button";
+    pullBtn.className = "btn ghost sm";
+    pullBtn.textContent = "Pull";
+    pullBtn.hidden = true;
     const pushBtn = document.createElement("button");
     pushBtn.type = "button";
     pushBtn.className = "btn secondary sm";
@@ -81,10 +86,10 @@ export default {
     refreshBtn.type = "button";
     refreshBtn.className = "btn ghost sm";
     refreshBtn.textContent = "Refresh";
-    actions.append(diffBtn, pushBtn, refreshBtn);
+    actions.append(diffBtn, pullBtn, pushBtn, refreshBtn);
     head.append(heading, badges, actions);
 
-    // Git commit bar
+    // Git commit & branch-PR promote bar
     const gitForm = document.createElement("form");
     gitForm.className = "umw-ws-gitbar";
     const commitInput = document.createElement("input");
@@ -95,7 +100,22 @@ export default {
     commitBtn.type = "submit";
     commitBtn.className = "btn primary sm";
     commitBtn.textContent = "Commit";
-    gitForm.append(commitInput, commitBtn);
+    const branchInput = document.createElement("input");
+    branchInput.className = "input mono";
+    branchInput.type = "text";
+    branchInput.placeholder = "feat/branch-name";
+    branchInput.style.maxWidth = "175px";
+    const promoteBtn = document.createElement("button");
+    promoteBtn.type = "button";
+    promoteBtn.className = "btn secondary sm";
+    promoteBtn.textContent = "Promote PR ↗";
+    promoteBtn.title = "Commit eligible files onto a non-main feature branch, push to origin, and open/link a GitHub PR";
+    const prLinkBadge = document.createElement("a");
+    prLinkBadge.className = "tag live";
+    prLinkBadge.target = "_blank";
+    prLinkBadge.rel = "noopener noreferrer";
+    prLinkBadge.hidden = true;
+    gitForm.append(commitInput, commitBtn, branchInput, promoteBtn, prLinkBadge);
 
     const statusLine = document.createElement("div");
     statusLine.className = "umw-ws-status";
@@ -319,6 +339,10 @@ export default {
       readOnly = Boolean(data.readOnly);
       commitBtn.disabled = readOnly || !data.configured;
       commitInput.disabled = readOnly || !data.configured;
+      branchInput.disabled = readOnly || !data.configured;
+      promoteBtn.disabled = readOnly || !data.configured;
+      pullBtn.disabled = readOnly || !data.configured;
+      pullBtn.hidden = !data.remoteUrl;
       pushBtn.disabled = readOnly || !data.configured;
       diffBtn.disabled = !data.configured;
       editorWrap.hidden = !data.configured;
@@ -333,11 +357,30 @@ export default {
         return;
       }
 
+      if (data.repoFullName && data.repoWebUrl) {
+        const repoLink = document.createElement("a");
+        repoLink.className = "tag mono";
+        repoLink.href = data.repoWebUrl;
+        repoLink.target = "_blank";
+        repoLink.rel = "noopener noreferrer";
+        repoLink.textContent = `${data.repoFullName} ↗`;
+        badges.append(repoLink);
+      }
+
       if (data.branch) {
         const bTag = document.createElement("span");
         bTag.className = "tag";
         bTag.textContent = data.branch;
         badges.append(bTag);
+        if (!branchInput.value && data.branch !== "main" && data.branch !== "master" && data.branch !== "HEAD") {
+          branchInput.value = data.branch;
+        }
+      }
+
+      if (data.compareUrl && !prLinkBadge.dataset.pinned) {
+        prLinkBadge.href = data.compareUrl;
+        prLinkBadge.textContent = "Compare PR ↗";
+        prLinkBadge.hidden = false;
       }
 
       const modified = Array.isArray(data.modified) ? data.modified : [];
@@ -497,6 +540,69 @@ export default {
         setStatus(err.message, "err");
       } finally {
         commitBtn.disabled = readOnly;
+      }
+    };
+
+    pullBtn.onclick = async () => {
+      pullBtn.disabled = true;
+      setStatus("Pulling --ff-only…");
+      try {
+        const res = await fetch(apiUrl("/api/workspace/git/pull"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        setStatus(`Pulled ${data.hash || ""}`.trim(), "ok");
+        lastSig = "";
+        lastFilesSig = "";
+        void poll();
+      } catch (err) {
+        setStatus(err.message, "err");
+      } finally {
+        pullBtn.disabled = readOnly;
+      }
+    };
+
+    promoteBtn.onclick = async () => {
+      const targetBranch =
+        branchInput.value.trim() ||
+        `feat/promote-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
+      branchInput.value = targetBranch;
+      promoteBtn.disabled = true;
+      setStatus(`Promoting ${targetBranch}…`);
+      try {
+        const res = await fetch(apiUrl("/api/workspace/git/promote"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            branch: targetBranch,
+            message: commitInput.value.trim() || undefined,
+            createPr: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        commitInput.value = "";
+        const link = data.prUrl || data.compareUrl;
+        if (link) {
+          prLinkBadge.href = link;
+          prLinkBadge.textContent = data.prNumber ? `PR #${data.prNumber} ↗` : "Open PR ↗";
+          prLinkBadge.dataset.pinned = "1";
+          prLinkBadge.hidden = false;
+        }
+        setStatus(
+          `Promoted ${data.branch} (${data.shortHash || ""})${data.prNumber ? ` · PR #${data.prNumber}` : ""}`,
+          "ok",
+        );
+        lastSig = "";
+        lastFilesSig = "";
+        void poll();
+      } catch (err) {
+        setStatus(err.message, "err");
+      } finally {
+        promoteBtn.disabled = readOnly;
       }
     };
 
