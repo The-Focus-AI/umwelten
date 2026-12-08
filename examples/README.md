@@ -69,6 +69,8 @@ Two-way `ui://` MCP Apps, Beat Lens sidebars, zero-build `@umwelten/substrate` c
 | [An agent operates its own `ui://` app](./18-agent-operable-ui/) | For state that lives only inside a `ui://` app, pulling registered app tools finishes a form task in fewer calls than clicking. | Proposed |
 | [Whole-session `spec-distill` introspection & UI artifacts](./33-session-introspection-and-ui-artifacts/) | Dual-scope Session & Beats introspection, inline tool args, readable `ui://` iframes with Expand modal, `/api/ui-resources/view`, and `/api/ui-resources/promote`. | Folded back |
 | [Terminal workbench & generic `/api/terminal`](./34-terminal-workbench/) | `serveAgent()` boots a generic workbench with `terminal` (without `traces`), streams `/api/terminal` WebSocket shell I/O, strips host secrets, and exits cleanly. | Learned |
+| [Typeahead intent router & substrate inventory](./38-typeahead-intent-router/) | Dual-model workbench with live substrate intent classification, visual metric/weather/timer cards, and a full testable substrate inventory panel. | Learned |
+| [Classifier-powered beats viewer](./39-classifier-beats/) | Workbench-attached Beats Inspector powered by `models.classify()` & local Ollama submodels with surface/error handling and thread recovery. | Learned |
 
 ### 04 · Conversational Voice (`voice`)
 
@@ -79,6 +81,7 @@ Full-duplex cascaded WebSocket voice, OpenAI SSE BYO-LLM edge bridges for Eleven
 | [Cascaded streaming voice on `DurableAgent`](./29-voice-cascaded-stream/) | `AudioWorklet` PCM capture and streaming STT feed `DurableAgent`; `LiveDoc` deltas stream through `SpeakabilityChunker` to Multi-Context TTS; runtime voice selector + `set_voice` tool; tool-safe barge-in aborts generation while preserving running tools. | Folded back |
 | [Managed voice edge BYO-LLM bridge](./30-voice-byo-llm-bridge/) | OpenAI-compatible streaming `POST /api/v1/chat/completions` fronts `DurableAgent` for ElevenLabs Agents, Deepgram Voice Agent API, or Vapi; durable tools execute normally; disconnect preserves running tools or aborts text generation. | Folded back |
 | [Dual-brain Gemini Live + `DurableAgent`](./31-voice-live-dual-brain/) | Fast S2S Talker (`gemini-3.8-live`) answers chitchat directly (mirrored to `agent.sqlite` + `VoiceMetaEntry`), delegates heavy tasks to `DurableAgent` via `NON_BLOCKING` tools with bidirectional SQLite memory sync, self-updatable voice selector, and GoAway session resumption. | Folded back |
+| [Multi-thread voice workbench](./36-threads-voice-workbench/) | Custom workbench pane pairing SQLite-backed multi-thread persistence (`thread_create`, `thread_switch`, `thread_list`) with live voice transport. | Learned |
 
 ### 05 · Evals, Specs & Verification (`evals-specs`)
 
@@ -89,6 +92,7 @@ Held-out coding graders with tamper checks, automated spec distillation from tra
 | [The coding grader tells a fix from a partial fix and from cheating](./19-coding-grader/) | Grading a pi-durable coding agent's checkout with held-out tests gives full marks only to a complete fix, fails partial fixes, and scores 0 when a protected test is edited and committed. | Learned |
 | [Our coding agent distils specs from a session](./24-agent-distils-specs/) | Umwelten's own coding agent turns a prototype session and its diff into spec packs that pass `check-specs` and contain the behaviors it established. | Learned |
 | [spec-verify catches planted bugs](./25-spec-verify-catches-planted-bugs/) | Run by our coding agent against a service with planted violations, `spec-verify` fails exactly those rules and passes the rest. | Learned |
+| [Fast session submodels (`is_over`, `topic_shift`, `auto_title`)](./37-session-submodels/) | Evaluates fast classifiers (`clef-flash`) and local title generators (`inkling-2-mini`) against 10 session transcripts with Brier & latency scoring. | Learned |
 
 ## Support folders
 

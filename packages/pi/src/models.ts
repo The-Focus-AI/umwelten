@@ -18,26 +18,52 @@ import {
   createProvider,
   envApiKeyAuth,
   getSupportedThinkingLevels,
+  InMemoryCredentialStore,
   type AnthropicEffort,
   type Api as PiApi,
   type AssistantMessage as PiAssistantMessage,
+  type AuthOperationOptions,
+  type ClassifierApi,
+  type ClassifierAnswer,
+  type ClassifierContext,
+  type ClassifierModel,
+  type ClassifierOptions,
+  type ClassifierQuestion,
+  type ClassifierResult,
   type Context as PiContext,
+  type Credential,
+  type CredentialInfo,
+  type CredentialStore,
   type GoogleApiThinkingLevel,
   type Message as PiMessage,
   type Model as PiModel,
+  type ModelsClassifierOptions,
   type ModelThinkingLevel,
   type MutableModels,
   type OpenAICompletionsCompat,
   type Provider as PiProvider,
+  type ProviderClassifier,
   type StreamOptions as PiStreamOptions,
   type Tool as PiAiTool,
 } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
+import { llamaCppClassifyApi } from "@earendil-works/pi-ai/api/llama-cpp-classify.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Schema as TSchema } from "@earendil-works/pi-schema";
 import { Agent, EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
+
+export type {
+  ClassifierApi,
+  ClassifierAnswer,
+  ClassifierContext,
+  ClassifierModel,
+  ClassifierOptions,
+  ClassifierQuestion,
+  ClassifierResult,
+};
 
 function hasEnvProxyEnabled(): boolean {
   return (
@@ -395,6 +421,91 @@ export function getCatalogModelInfo(spec: ModelSpec): CatalogModelInfo {
   };
 }
 
+function defaultClassifiersForProvider(
+  providerId: string,
+): Partial<Record<ClassifierApi, ProviderClassifier>> | undefined {
+  if (providerId === "ollama") {
+    return { "typesafe-system-one": typesafeSystemOneApi() };
+  }
+  if (
+    providerId === "local" ||
+    providerId === "local-lab" ||
+    providerId === "llamacpp" ||
+    providerId === "llamaswap"
+  ) {
+    return { "llama-cpp-classify": llamaCppClassifyApi() };
+  }
+  return undefined;
+}
+
+export function createPiAuthCredentialStore(
+  authJsonPath?: string,
+): CredentialStore {
+  const inner = new InMemoryCredentialStore();
+  let loaded = false;
+  let loadPromise: Promise<void> | undefined;
+
+  async function ensureLoaded(): Promise<void> {
+    if (loaded) return;
+    if (!loadPromise) {
+      loadPromise = (async () => {
+        const agentDir =
+          process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
+        const candidate = authJsonPath ?? join(agentDir, "auth.json");
+        if (!existsSync(candidate)) {
+          loaded = true;
+          return;
+        }
+        try {
+          const parsed = JSON.parse(readFileSync(candidate, "utf8")) as Record<
+            string,
+            unknown
+          >;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            for (const [providerId, entry] of Object.entries(parsed)) {
+              if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+                continue;
+              }
+              const cred = entry as { type?: unknown };
+              if (cred.type === "api_key" || cred.type === "oauth") {
+                await inner.modify(providerId, async () => cred as Credential);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed auth.json
+        } finally {
+          loaded = true;
+        }
+      })();
+    }
+    await loadPromise;
+  }
+
+  return {
+    async read(providerId: string, options?: AuthOperationOptions) {
+      await ensureLoaded();
+      return inner.read(providerId, options);
+    },
+    async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
+      await ensureLoaded();
+      return inner.list(options);
+    },
+    async modify(
+      providerId: string,
+      fn: (current: Credential | undefined) => Promise<Credential | undefined>,
+      options?: AuthOperationOptions,
+    ) {
+      await ensureLoaded();
+      return inner.modify(providerId, fn, options);
+    },
+    async delete(providerId: string, options?: AuthOperationOptions) {
+      await ensureLoaded();
+      return inner.delete(providerId, options);
+    },
+  };
+}
+
 export function loadPiModelsJsonInto(
   models: MutableModels,
   modelsJsonPath?: string,
@@ -417,6 +528,8 @@ export function loadPiModelsJsonInto(
           compat?: OpenAICompletionsCompat;
           models?: Array<{
             id: string;
+            type?: "chat" | "classifier";
+            api?: string;
             name?: string;
             contextWindow?: number;
             maxTokens?: number;
@@ -456,20 +569,35 @@ export function loadPiModelsJsonInto(
               },
             };
 
-      const declaredModels = (cfg.models ?? []).map((m) => ({
-        id: m.id,
-        name: m.name ?? m.id,
-        api: apiName,
-        provider: id,
-        baseUrl,
-        input: m.input ?? (["text", "image"] as ("text" | "image")[]),
-        cost: m.cost ?? DEFAULT_COST,
-        reasoning: m.reasoning ?? true,
-        contextWindow: m.contextWindow ?? 131072,
-        maxTokens: m.maxTokens ?? 32768,
-        ...(cfg.compat ? { compat: cfg.compat } : {}),
-        ...(cfg.headers ? { headers: cfg.headers } : {}),
-      }));
+      const declaredModels = (cfg.models ?? []).map((m) =>
+        m.type === "classifier"
+          ? {
+              type: "classifier" as const,
+              id: m.id,
+              name: m.name ?? m.id,
+              api: (m.api ?? "typesafe-system-one") as ClassifierApi,
+              provider: id,
+              baseUrl,
+              input: m.input ?? (["text"] as ("text" | "image")[]),
+              cost: m.cost ?? DEFAULT_COST,
+              contextWindow: m.contextWindow ?? 131072,
+              ...(cfg.headers ? { headers: cfg.headers } : {}),
+            }
+          : {
+              id: m.id,
+              name: m.name ?? m.id,
+              api: apiName,
+              provider: id,
+              baseUrl,
+              input: m.input ?? (["text", "image"] as ("text" | "image")[]),
+              cost: m.cost ?? DEFAULT_COST,
+              reasoning: m.reasoning ?? true,
+              contextWindow: m.contextWindow ?? 131072,
+              maxTokens: m.maxTokens ?? 32768,
+              ...(cfg.compat ? { compat: cfg.compat } : {}),
+              ...(cfg.headers ? { headers: cfg.headers } : {}),
+            },
+      );
 
       const apiImpl =
         apiName === "anthropic-messages"
@@ -477,6 +605,7 @@ export function loadPiModelsJsonInto(
           : apiName === "google-generative-ai"
             ? googleGenerativeAIApi()
             : openAICompletionsApi();
+      const classifiers = defaultClassifiersForProvider(id);
 
       models.setProvider(
         createProvider({
@@ -485,8 +614,9 @@ export function loadPiModelsJsonInto(
           baseUrl,
           headers: cfg.headers,
           auth,
-          models: declaredModels as PiModel<PiApi>[],
+          models: declaredModels as Array<PiModel<PiApi> | ClassifierModel<ClassifierApi>>,
           api: apiImpl,
+          ...(classifiers ? { classifiers } : {}),
         }),
       );
     }
@@ -502,6 +632,7 @@ export function getPiModels(): MutableModels {
   loadEnv();
   if (!sharedModels) {
     sharedModels = builtinModels({
+      credentials: createPiAuthCredentialStore(),
       identity: { userAgent: { custom: "umwelten/0.7.1" }, attribution: null },
     });
     loadPiModelsJsonInto(sharedModels);
@@ -861,6 +992,10 @@ export function registerOpenAiCompatibleProviderOn(
   const baseUrl = normalizeOpenAiBaseUrl(input.baseUrl);
   const existingProvider = models.getProvider(input.providerId);
   const existingModels = models.getModels(input.providerId);
+  const existingClassifiers = models.getModelsOfType(
+    "classifier",
+    input.providerId,
+  );
   const byId = new Map<string, PiModel<PiApi>>();
   for (const m of existingModels) {
     byId.set(m.id, m);
@@ -891,6 +1026,7 @@ export function registerOpenAiCompatibleProviderOn(
   }
 
   const effectiveHeaders = input.headers ?? existingProvider?.headers;
+  const classifiers = defaultClassifiersForProvider(input.providerId);
   models.setProvider(
     createProvider({
       id: input.providerId,
@@ -910,8 +1046,9 @@ export function registerOpenAiCompatibleProviderOn(
           }),
         },
       },
-      models: Array.from(byId.values()),
+      models: [...Array.from(byId.values()), ...existingClassifiers],
       api: openAICompletionsApi(),
+      ...(classifiers ? { classifiers } : {}),
     }),
   );
 }
@@ -1670,6 +1807,15 @@ export async function runPiStructuredObject<T>(input: {
   let capturedArgs: unknown = undefined;
 
   const target = await resolvePiModel(input.model);
+  const thinking = resolveThinkingStreamOptions(
+    target.piModel,
+    input.model.provider,
+    input.model.reasoningEffort,
+  );
+  const extraPayload = mergePayloadObjects(
+    target.extraBody ?? {},
+    thinking.extraPayloadPatch,
+  );
   const submitTool: PiAiTool = {
     name: "__structured_output",
     description:
@@ -1698,6 +1844,18 @@ export async function runPiStructuredObject<T>(input: {
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
       ...(target.headers ? { headers: target.headers } : {}),
+      ...thinking.streamOptionsPatch,
+      ...(Object.keys(extraPayload).length > 0
+        ? {
+            onPayload: (payload: unknown) =>
+              payload && typeof payload === "object" && !Array.isArray(payload)
+                ? mergePayloadObjects(
+                    payload as Record<string, unknown>,
+                    extraPayload,
+                  )
+                : undefined,
+          }
+        : {}),
     },
   );
   const assistantMsg = await eventStream.result();
@@ -1745,4 +1903,190 @@ export async function runPiStructuredObject<T>(input: {
       stopReason: assistantMsg.stopReason,
     },
   };
+}
+
+// ── Native Pi Classifier Discovery & Execution ───────────────────────────────
+
+export const DEFAULT_CLASSIFIER_MODEL_PREFERENCE: ReadonlyArray<
+  readonly [provider: string, modelId: string]
+> = [
+  ["openrouter", "cloudflare/clef-flash"],
+  ["openrouter", "typesafe/jev-1.14"],
+  ["openrouter", "perplexity/pplx-decider-flash-v1.3:free"],
+  ["github-copilot", "gpt-6-luna-decisions"],
+  ["openai", "gpt-6-luna"],
+  ["typesafe", "jev-latest"],
+  ["cloudflare-workers-ai", "@cf/cloudflare/clef-flash"],
+  ["vercel-ai-gateway", "typesafe-ai/jev-1.14.0"],
+];
+
+const LLAMA_CPP_CLASSIFY_PROVIDERS = new Set([
+  "local",
+  "local-lab",
+  "llamacpp",
+  "llamaswap",
+]);
+
+export async function resolveDefaultClassifierModel(
+  models: MutableModels = getPiModels(),
+): Promise<
+  | {
+      provider: string;
+      modelId: string;
+      model: ClassifierModel<ClassifierApi>;
+    }
+  | undefined
+> {
+  loadEnv();
+  const available = await models.getAvailableOfType("classifier");
+  if (available.length === 0) return undefined;
+
+  for (const [provider, modelId] of DEFAULT_CLASSIFIER_MODEL_PREFERENCE) {
+    const match = available.find(
+      (m) => m.provider === provider && m.id === modelId,
+    );
+    if (match) {
+      return { provider: match.provider, modelId: match.id, model: match };
+    }
+  }
+  const first = available[0]!;
+  return { provider: first.provider, modelId: first.id, model: first };
+}
+
+function registerLocalClassifierModelOn(
+  models: MutableModels,
+  input: {
+    providerId: string;
+    modelId: string;
+    api: ClassifierApi;
+    baseUrl: string;
+    modelInput: ("text" | "image")[];
+    classifiers: Partial<Record<ClassifierApi, ProviderClassifier>>;
+  },
+): ClassifierModel<ClassifierApi> {
+  ensureLocalFetchDispatcher();
+  const baseUrl = normalizeOpenAiBaseUrl(input.baseUrl);
+  const existingProvider = models.getProvider(input.providerId);
+  const existingChatModels = models.getModels(input.providerId);
+  const existingClassifiers = models.getModelsOfType(
+    "classifier",
+    input.providerId,
+  );
+  const classifierModel: ClassifierModel<ClassifierApi> = {
+    type: "classifier",
+    id: input.modelId,
+    name: input.modelId,
+    api: input.api,
+    provider: input.providerId,
+    baseUrl,
+    input: input.modelInput,
+    cost: DEFAULT_COST,
+    contextWindow: 131072,
+  };
+  const dedupedClassifiers = [
+    ...existingClassifiers.filter((m) => m.id !== input.modelId),
+    classifierModel,
+  ];
+
+  models.setProvider(
+    createProvider({
+      id: input.providerId,
+      name: existingProvider?.name ?? input.providerId,
+      baseUrl,
+      ...(existingProvider?.headers ? { headers: existingProvider.headers } : {}),
+      auth: existingProvider?.auth ?? {
+        apiKey: {
+          name: `${input.providerId} API key`,
+          resolve: async () => ({
+            source: "explicit",
+            auth: { apiKey: "local-keyless", baseUrl },
+          }),
+        },
+      },
+      models: [...existingChatModels, ...dedupedClassifiers],
+      api: openAICompletionsApi(),
+      classifiers: input.classifiers,
+    }),
+  );
+  return classifierModel;
+}
+
+export async function resolvePiClassifierModel(
+  spec: ModelSpec,
+  models: MutableModels = getPiModels(),
+): Promise<{
+  models: MutableModels;
+  classifierModel: ClassifierModel<ClassifierApi>;
+}> {
+  loadEnv();
+  const providerId = spec.provider === "togetherai" ? "together" : spec.provider;
+
+  const existing = models.getModelOfType("classifier", providerId, spec.name);
+  if (existing) {
+    const authCheck = await models.checkAuth(providerId);
+    if (!authCheck) {
+      throw new Error(`No credentials configured for provider "${providerId}"`);
+    }
+    if (LOCAL_PROVIDERS.has(providerId)) ensureLocalFetchDispatcher();
+    return {
+      models,
+      classifierModel: spec.baseUrl
+        ? { ...existing, baseUrl: normalizeOpenAiBaseUrl(spec.baseUrl) }
+        : existing,
+    };
+  }
+
+  if (providerId === "ollama") {
+    const baseUrl =
+      spec.baseUrl ?? process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434";
+    const classifierModel = registerLocalClassifierModelOn(models, {
+      providerId: "ollama",
+      modelId: spec.name,
+      api: "typesafe-system-one",
+      baseUrl,
+      modelInput: ["text", "image"],
+      classifiers: { "typesafe-system-one": typesafeSystemOneApi() },
+    });
+    return { models, classifierModel };
+  }
+
+  if (LLAMA_CPP_CLASSIFY_PROVIDERS.has(providerId)) {
+    const endpoint = LOCAL_AND_EXCHANGE_ENDPOINTS[providerId];
+    const baseUrl =
+      spec.baseUrl ?? endpoint?.baseUrl() ?? "http://127.0.0.1:8000/v1";
+    const classifierModel = registerLocalClassifierModelOn(models, {
+      providerId,
+      modelId: spec.name,
+      api: "llama-cpp-classify",
+      baseUrl,
+      modelInput: ["text"],
+      classifiers: { "llama-cpp-classify": llamaCppClassifyApi() },
+    });
+    return { models, classifierModel };
+  }
+
+  throw new Error(
+    `No Pi classifier model registered for "${spec.provider}:${spec.name}"`,
+  );
+}
+
+export async function runPiClassify(input: {
+  model: ModelSpec;
+  context: ClassifierContext;
+  temperature?: number;
+  sessionId?: string;
+  signal?: AbortSignal;
+  fetch?: ModelsClassifierOptions["fetch"];
+  models?: MutableModels;
+}): Promise<ClassifierResult> {
+  const { models, classifierModel } = await resolvePiClassifierModel(
+    input.model,
+    input.models,
+  );
+  return models.classify(classifierModel, input.context, {
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+    ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
 }

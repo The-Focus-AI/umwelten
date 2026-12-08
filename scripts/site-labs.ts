@@ -70,6 +70,7 @@ const TRACK_LAB_ORDER: Record<LabTrack, string[]> = {
     "17-a2a-to-mcp-bridge",
     "15-mcp-oauth-refresh",
     "16-mcp-tool-search",
+    "35-local-mcp-server",
   ],
   surfaces: [
     "32-substrate-layout-stress-test",
@@ -77,16 +78,22 @@ const TRACK_LAB_ORDER: Record<LabTrack, string[]> = {
     "14-two-way-mcp-app",
     "28-beat-lens-in-chat",
     "18-agent-operable-ui",
+    "33-session-introspection-and-ui-artifacts",
+    "34-terminal-workbench",
+    "38-typeahead-intent-router",
+    "39-classifier-beats",
   ],
   voice: [
     "29-voice-cascaded-stream",
     "30-voice-byo-llm-bridge",
     "31-voice-live-dual-brain",
+    "36-threads-voice-workbench",
   ],
   "evals-specs": [
     "19-coding-grader",
     "24-agent-distils-specs",
     "25-spec-verify-catches-planted-bugs",
+    "37-session-submodels",
   ],
 };
 

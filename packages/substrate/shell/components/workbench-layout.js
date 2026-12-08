@@ -274,6 +274,9 @@ export default {
 
     const storageKey = resolveStorageKey(base, config);
     const state = readStoredState(storageKey, config);
+    const hideDefaultNav = config?.hideDefaultNav === true;
+    const hideCenterTabs = config?.hideCenterTabs === true;
+    let lastWorkbenchStateSig = "";
 
     document.body.classList.add("umw-wb-active");
 
@@ -645,7 +648,7 @@ export default {
         desired.push(btn);
       }
       reconcileOrder(centerTabList, desired);
-      centerTabs.hidden = centerList.length <= 1;
+      centerTabs.hidden = hideCenterTabs || centerList.length <= 1;
     }
 
     function reconcileRightTabs(rightList, activeRightId, secondaryRightId) {
@@ -711,6 +714,13 @@ export default {
     }
 
     function reconcileNav(centerList, rightList, activeCenterId, activeRightId, secondaryRightId) {
+      if (hideDefaultNav) {
+        navSection.hidden = true;
+        navCenterGroup.hidden = true;
+        navRightGroup.hidden = true;
+        return;
+      }
+      navSection.hidden = false;
       const cIds = new Set(centerList.map((p) => p.id));
       for (const id of [...navCenterEls.keys()]) {
         if (!cIds.has(id)) navCenterEls.delete(id);
@@ -1007,6 +1017,20 @@ export default {
       }
 
       if (launcherOpen) renderLauncherMenu();
+
+      if (typeof CustomEvent === "function") {
+        const detail = {
+          activeCenterId,
+          activeRightId,
+          leftCollapsed: state.leftCollapsed,
+          rightCollapsed: state.rightCollapsed,
+        };
+        const sig = JSON.stringify(detail);
+        if (sig !== lastWorkbenchStateSig) {
+          lastWorkbenchStateSig = sig;
+          window.dispatchEvent(new CustomEvent("shell:workbench-state", { detail }));
+        }
+      }
     }
 
     function unregister(id) {

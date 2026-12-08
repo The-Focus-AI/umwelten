@@ -1,0 +1,6 @@
+# Findings — Lab 38: Live Type-Ahead Intent Router
+
+1. **System One Type-Ahead Morphing Latency:** Native Pi `models.classify()` (`openrouter:cloudflare/clef-flash`) classifies live keystrokes in ~280–455ms (`0.9841` on weather, `0.9847` on metrics charts), making real-time UI morphing practical without blocking typing (`AbortController` cancels stale in-flight requests cleanly).
+2. **Route-Specific Widgets Beat Generic Chips:** Swapping generic text questions for tailored interactive SVG/DOM widgets (`weather-card` + Open-Meteo curve, dark `svg-chart` switcher, 7-day `cron-grid`, `code-blueprint` diff, `worker-monitor`, `research-matrix`) lets users steer parameters visually before hitting `Run`.
+3. **Separate Sidebar Inventory Panel:** Moving the Route Inventory into its own `custom:route-inventory` right-pane component connected via `window` `CustomEvent`s (`lab38:classified`, `lab38:try-prompt`, `lab38:preview-route`) keeps the centered blank composer clean while making every route inspectable and testable in one click.
+4. **Clearing the Shell Header Placeholder:** Shells without built-in `chat` leave `#host-name` at `"assembling…"` from `shell/index.html`; custom entry components must set `#host-name` and `document.title` on mount.

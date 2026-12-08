@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import {
   createModels,
+  createProvider,
+  envApiKeyAuth,
   fauxAssistantMessage,
   fauxProvider,
   fauxThinking,
@@ -14,7 +16,9 @@ import {
   type AssistantMessage,
   type Model,
 } from "@earendil-works/pi-ai";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import {
+  createPiAuthCredentialStore,
   DEFAULT_LOCAL_LAB_MODEL,
   extractStepCostUsd,
   formatModelSpecString,
@@ -24,10 +28,14 @@ import {
   parseModelSpecString,
   probeLocalLabModels,
   probeOllamaModels,
+  registerOpenAiCompatibleProviderOn,
   registerPiProvider,
+  resolveDefaultClassifierModel,
   resolveDefaultRuntimeModel,
+  resolvePiClassifierModel,
   resolvePiModel,
   resolveThinkingStreamOptions,
+  runPiClassify,
   runPiStructuredObject,
   runPiTurn,
   tool,
@@ -616,5 +624,134 @@ describe("@umwelten/pi direct Pi-AI helpers", () => {
       await new Promise<void>((r) => labSrv.close(() => r()));
       await new Promise<void>((r) => ollamaSrv.close(() => r()));
     }
+  });
+
+  it("loads auth.json credentials and runs native Pi classify() across custom and local providers", async () => {
+    // 1. createPiAuthCredentialStore makes built-in classifiers available via auth.json
+    const dir = mkdtempSync(join(tmpdir(), "pi-auth-cfg-"));
+    try {
+      const authPath = join(dir, "auth.json");
+      writeFileSync(
+        authPath,
+        JSON.stringify({
+          openrouter: { type: "api_key", key: "sk-or-test-key" },
+        }),
+      );
+      const authModels = builtinModels({
+        credentials: createPiAuthCredentialStore(authPath),
+      });
+      const prevOr = process.env.OPENROUTER_API_KEY;
+      delete process.env.OPENROUTER_API_KEY;
+      try {
+        const picked = await resolveDefaultClassifierModel(authModels);
+        expect(picked).toMatchObject({
+          provider: "openrouter",
+          modelId: "cloudflare/clef-flash",
+        });
+      } finally {
+        if (prevOr !== undefined) process.env.OPENROUTER_API_KEY = prevOr;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // 2. runPiClassify dispatches through native Provider.classifiers
+    const customModels = createModels();
+    customModels.setProvider(
+      createProvider({
+        id: "faux-clf-provider",
+        auth: {
+          apiKey: {
+            name: "keyless",
+            resolve: async () => ({ source: "explicit", auth: { apiKey: "none" } }),
+          },
+        },
+        models: [
+          {
+            type: "classifier",
+            id: "clf-1",
+            name: "clf-1",
+            api: "faux-classify",
+            provider: "faux-clf-provider",
+            baseUrl: "http://127.0.0.1:1/v1",
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 8192,
+          },
+        ],
+        classifiers: {
+          "faux-classify": {
+            async classify(model, context) {
+              return {
+                api: model.api,
+                provider: model.provider,
+                model: model.id,
+                answers: Object.fromEntries(
+                  Object.keys(context.questions).map((k) => [
+                    k,
+                    { type: "bool", probability: 0.91 },
+                  ]),
+                ),
+                stopReason: "stop",
+                timestamp: Date.now(),
+              };
+            },
+          },
+        },
+      }),
+    );
+
+    const clfResult = await runPiClassify({
+      model: { provider: "faux-clf-provider", name: "clf-1" },
+      models: customModels,
+      context: {
+        state: { transcript: "done" },
+        questions: {
+          done: {
+            type: "bool",
+            instructions: "Done?",
+            criteria: { true: "Yes", false: "No" },
+          },
+        },
+      },
+    });
+    expect(clfResult.stopReason).toBe("stop");
+    expect(clfResult.answers.done).toEqual({ type: "bool", probability: 0.91 });
+
+    // 3. resolvePiClassifierModel registers ollama (typesafe-system-one) & local (llama-cpp-classify)
+    // while preserving existing Ollama chat models
+    const localModels = createModels();
+    registerOpenAiCompatibleProviderOn(localModels, {
+      providerId: "ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      modelIds: ["inkling-2-mini:latest"],
+    });
+    const ollamaResolved = await resolvePiClassifierModel(
+      { provider: "ollama", name: "clef-flash:latest" },
+      localModels,
+    );
+    expect(ollamaResolved.classifierModel.api).toBe("typesafe-system-one");
+    expect(localModels.getModel("ollama", "inkling-2-mini:latest")).toBeDefined();
+    expect(
+      localModels.getModelOfType("classifier", "ollama", "clef-flash:latest"),
+    ).toBeDefined();
+
+    // Re-registering chat models preserves the classifier model too
+    registerOpenAiCompatibleProviderOn(localModels, {
+      providerId: "ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      modelIds: ["gemma4:26b"],
+    });
+    expect(
+      localModels.getModelOfType("classifier", "ollama", "clef-flash:latest"),
+    ).toBeDefined();
+
+    const llamaResolved = await resolvePiClassifierModel(
+      { provider: "local", name: "qwen4-35b-a3b-llamacpp" },
+      localModels,
+    );
+    expect(llamaResolved.classifierModel.api).toBe("llama-cpp-classify");
+    // Ensure envApiKeyAuth still usable when needed
+    expect(typeof envApiKeyAuth).toBe("function");
   });
 });

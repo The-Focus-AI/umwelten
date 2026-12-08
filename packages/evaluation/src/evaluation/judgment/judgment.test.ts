@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import {
+  createModels,
+  createProvider,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
 import { registerPiProvider } from "@umwelten/pi";
 import { createJevBackend } from "./jev.js";
 import { createLlmJudgmentBackend } from "./llm.js";
+import { createPiClassifyBackend } from "./pi-classify.js";
 import { parseAnswers, validateRequest } from "./schema.js";
 import type { JudgmentRequest } from "./types.js";
 
@@ -361,5 +368,131 @@ describe("generated baseline", () => {
     const result = await backend.judge(request);
     expect(result.metadata.probabilitySource).toBe("generated");
     await expect(backend.judge(request)).rejects.toThrow();
+  });
+});
+
+describe("Native Pi classify backend", () => {
+  it("evaluates bool, choice (normalizing 4-decimal Clef rounding drift), and score over native Pi Provider.classifiers", async () => {
+    const models = createModels();
+    models.setProvider(
+      createProvider({
+        id: "faux-native-clf",
+        auth: {
+          apiKey: {
+            name: "keyless",
+            resolve: async () => ({ source: "explicit", auth: { apiKey: "none" } }),
+          },
+        },
+        models: [
+          {
+            type: "classifier",
+            id: "clef-test",
+            name: "clef-test",
+            api: "faux-sysone",
+            provider: "faux-native-clf",
+            baseUrl: "http://127.0.0.1:1/v1",
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 8192,
+          },
+        ],
+        classifiers: {
+          "faux-sysone": {
+            async classify(model) {
+              return {
+                api: model.api,
+                provider: model.provider,
+                model: model.id,
+                responseId: "resp-123",
+                answers: {
+                  refund: { type: "bool", probability: 0.92 },
+                  route: {
+                    type: "choice",
+                    choice: "billing",
+                    // 4-decimal drift summing to 0.9997
+                    probabilities: { billing: 0.65, technical: 0.2498, other: 0.0999 },
+                    confidence: 0.475,
+                  },
+                  impact: { type: "score", score: 1.4, confidence: 0.6 },
+                },
+                usage: {
+                  input: 120,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  totalTokens: 120,
+                  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                },
+                stopReason: "stop",
+                timestamp: Date.now(),
+              };
+            },
+          },
+        },
+      }),
+    );
+
+    const backend = createPiClassifyBackend(
+      { provider: "faux-native-clf", name: "clef-test" },
+      { models },
+    );
+    const result = await backend.judge(request);
+
+    expect(result.metadata.provider).toBe("faux-native-clf");
+    expect(result.metadata.probabilitySource).toBe("native");
+    expect(result.metadata.requestId).toBe("resp-123");
+    expect(result.answers.refund.probabilityTrue).toBeCloseTo(0.92);
+    expect(result.answers.route.selected).toBe("billing");
+    expect(
+      Object.values(result.answers.route.probabilities).reduce((s, p) => s + p, 0),
+    ).toBeCloseTo(1, 5);
+    expect(result.answers.impact.expectedIndex).toBeCloseTo(1.4, 5);
+    expect(
+      result.answers.impact.probabilities.reduce((s, p) => s + p, 0),
+    ).toBeCloseTo(1, 5);
+  });
+
+  it("routes ollama classifier models through Pi's native typesafe-system-one adapter", async () => {
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        model: "clef-flash:latest",
+        answers: {
+          refund: { type: "noul", noul: 0.9 },
+          route: {
+            type: "choice",
+            choice: "billing",
+            probabilities: { billing: 0.7, technical: 0.2, other: 0.1 },
+            confidence: 0.55,
+          },
+          impact: { type: "score", score: 1, confidence: 0.8 },
+        },
+        usage: { input_tokens: 95, output_tokens: 0 },
+      }),
+    );
+
+    const models = createModels();
+    const backend = createPiClassifyBackend(
+      { provider: "ollama", name: "clef-flash:latest", baseUrl: "http://127.0.0.1:11434/v1" },
+      { fetch: transport, models },
+    );
+    const result = await backend.judge(request);
+
+    expect(String(transport.mock.calls[0][0])).toBe("http://127.0.0.1:11434/v1/systemone");
+    expect(result.metadata.provider).toBe("ollama");
+    expect(result.metadata.probabilitySource).toBe("native");
+    expect(result.answers.route.selected).toBe("billing");
+
+    const errorTransport = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ error: "missing embedding weight" }), { status: 400 }),
+    );
+    await expect(
+      createPiClassifyBackend(
+        { provider: "ollama", name: "clef-flash:latest" },
+        { fetch: errorTransport, models: createModels() },
+      ).judge(request),
+    ).rejects.toMatchObject({
+      kind: "http",
+      details: { status: 400 },
+    });
   });
 });
