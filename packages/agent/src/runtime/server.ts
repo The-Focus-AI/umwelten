@@ -1411,6 +1411,55 @@ export async function serveAgent(
   const beatLens = createBeatLens(agent, { workspaceDir });
   const knownConversations = new Map<ConversationId, Conversation>([[rootConv.id, rootConv]]);
   let currentConv: Conversation = rootConv;
+
+  interface ThreadMetadataRecord {
+    conversationId: number;
+    threadKey?: string;
+    title?: string;
+    source?: string;
+    externalUrl?: string;
+    author?: string;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  const threadMetaById = new Map<ConversationId, ThreadMetadataRecord>();
+  const convIdByThreadKey = new Map<string, ConversationId>();
+  const threadsStoreDir = effectiveWorkDir ?? dataDir;
+  const threadsFilePath = threadsStoreDir ? join(threadsStoreDir, "threads.json") : undefined;
+
+  async function persistThreadMetadata(): Promise<void> {
+    if (!threadsFilePath) return;
+    try {
+      await mkdir(dirname(threadsFilePath), { recursive: true });
+      const items = [...threadMetaById.values()].sort((a, b) => a.conversationId - b.conversationId);
+      await writeFile(threadsFilePath, JSON.stringify({ threads: items }, null, 2), "utf8");
+    } catch {
+      // Non-fatal metadata persistence fallback
+    }
+  }
+
+  if (threadsFilePath && existsSync(threadsFilePath)) {
+    try {
+      const parsed = JSON.parse(await readFile(threadsFilePath, "utf8")) as {
+        threads?: ThreadMetadataRecord[];
+      };
+      for (const item of parsed.threads ?? []) {
+        if (!Number.isInteger(item?.conversationId) || item.conversationId < 0) continue;
+        const cid = item.conversationId as ConversationId;
+        const found = await agent.harness.conversation(cid, ctx);
+        if (!found) continue;
+        knownConversations.set(found.id, found);
+        threadMetaById.set(found.id, item);
+        if (typeof item.threadKey === "string" && item.threadKey.trim()) {
+          convIdByThreadKey.set(item.threadKey.trim(), found.id);
+        }
+      }
+    } catch {
+      // Ignore corrupt or legacy threads.json
+    }
+  }
+
   interface ConversationRunState {
     inFlight: number;
     turn?: RunningTurn;
@@ -1443,22 +1492,122 @@ export async function serveAgent(
     return found;
   }
 
+  async function recordThreadMetadata(
+    convId: ConversationId,
+    patch: {
+      threadKey?: string;
+      title?: string;
+      source?: string;
+      externalUrl?: string;
+      author?: string;
+    },
+  ): Promise<ThreadMetadataRecord> {
+    const now = new Date().toISOString();
+    const prev = threadMetaById.get(convId);
+    const cleanedKey = patch.threadKey?.trim() || prev?.threadKey;
+    const cleanedTitle = patch.title?.trim() || prev?.title;
+    const cleanedSource = patch.source?.trim() || prev?.source;
+    const cleanedUrl = patch.externalUrl?.trim() || prev?.externalUrl;
+    const cleanedAuthor = patch.author?.trim() || prev?.author;
+    const next: ThreadMetadataRecord = {
+      conversationId: convId,
+      ...(cleanedKey ? { threadKey: cleanedKey } : {}),
+      ...(cleanedTitle ? { title: cleanedTitle } : {}),
+      ...(cleanedSource ? { source: cleanedSource } : {}),
+      ...(cleanedUrl ? { externalUrl: cleanedUrl } : {}),
+      ...(cleanedAuthor ? { author: cleanedAuthor } : {}),
+      createdAt: prev?.createdAt ?? now,
+      updatedAt: now,
+    };
+    threadMetaById.set(convId, next);
+    if (cleanedKey) {
+      convIdByThreadKey.set(cleanedKey, convId);
+    }
+    await persistThreadMetadata();
+    return next;
+  }
+
+  async function resolveOrCreateThread(params: {
+    conversationId?: unknown;
+    threadKey?: string;
+    title?: string;
+    source?: string;
+    externalUrl?: string;
+    author?: string;
+  }): Promise<{ conv: Conversation; createdNew: boolean; meta?: ThreadMetadataRecord }> {
+    const rawKey = typeof params.threadKey === "string" ? params.threadKey.trim() : "";
+    if (rawKey) {
+      const existingId = convIdByThreadKey.get(rawKey);
+      if (existingId !== undefined) {
+        const existingConv = await resolveConversation(existingId);
+        const meta = await recordThreadMetadata(existingConv.id, {
+          threadKey: rawKey,
+          title: params.title,
+          source: params.source,
+          externalUrl: params.externalUrl,
+          author: params.author,
+        });
+        return { conv: existingConv, createdNew: false, meta };
+      }
+      const created = await agent!.harness.createConversation(
+        {
+          ownership: { kind: "ownerless" },
+          agent: {
+            ...(modelRef ? { model: modelRef } : {}),
+            ...(defaultInstructions ? { instructions: defaultInstructions } : {}),
+          },
+        },
+        ctx,
+      );
+      knownConversations.set(created.id, created);
+      const meta = await recordThreadMetadata(created.id, {
+        threadKey: rawKey,
+        title: params.title,
+        source: params.source,
+        externalUrl: params.externalUrl,
+        author: params.author,
+      });
+      return { conv: created, createdNew: true, meta };
+    }
+
+    const conv = await resolveConversation(params.conversationId);
+    let meta = threadMetaById.get(conv.id);
+    if (params.title || params.source || params.externalUrl || params.author) {
+      meta = await recordThreadMetadata(conv.id, {
+        title: params.title,
+        source: params.source,
+        externalUrl: params.externalUrl,
+        author: params.author,
+      });
+    }
+    return { conv, createdNew: false, meta };
+  }
+
   async function conversationSummary(conv: Conversation, activeId: number) {
-    const page = await conv.entries({ order: "ascending" }, 20, undefined, ctx);
-    let title = conv.id === rootConv.id ? "Main thread" : `Thread #${conv.id}`;
-    for (const entry of page.items) {
-      const msg = entry.model?.[0] as Message | undefined;
-      if (UserEntry.is(entry) && msg?.role === "user") {
-        const raw = textOf(msg.content).trim().replace(/\s+/g, " ");
-        if (raw) {
-          title = raw.length > 48 ? `${raw.slice(0, 45)}…` : raw;
-          break;
+    const meta = threadMetaById.get(conv.id);
+    let title = meta?.title?.trim() || "";
+    if (!title) {
+      const page = await conv.entries({ order: "ascending" }, 20, undefined, ctx);
+      title = conv.id === rootConv.id ? "Main thread" : `Thread #${conv.id}`;
+      for (const entry of page.items) {
+        const msg = entry.model?.[0] as Message | undefined;
+        if (UserEntry.is(entry) && msg?.role === "user") {
+          const raw = textOf(msg.content).trim().replace(/\s+/g, " ");
+          if (raw) {
+            title = raw.length > 48 ? `${raw.slice(0, 45)}…` : raw;
+            break;
+          }
         }
       }
     }
     return {
       id: conv.id,
       title,
+      ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
+      ...(meta?.source ? { source: meta.source } : {}),
+      ...(meta?.externalUrl ? { externalUrl: meta.externalUrl } : {}),
+      ...(meta?.author ? { author: meta.author } : {}),
+      ...(meta?.updatedAt ? { updatedAt: meta.updatedAt } : {}),
       active: conv.id === activeId,
       busy: isConvBusy(conv.id),
     };
@@ -1878,16 +2027,84 @@ export async function serveAgent(
         if (!prompt.trim()) {
           return sendJson(res, 400, { error: "prompt is required" });
         }
-        const conv = await resolveConversation(body.conversationId);
-        const result = await agent!.ask(prompt, {
-          conversation: conv,
-          ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
+        const rawTitle =
+          typeof body.threadTitle === "string"
+            ? body.threadTitle
+            : typeof body.title === "string"
+              ? body.title
+              : undefined;
+        const { conv, createdNew, meta } = await resolveOrCreateThread({
+          conversationId: body.conversationId,
+          threadKey: typeof body.threadKey === "string" ? body.threadKey : undefined,
+          title: rawTitle,
+          source: typeof body.source === "string" ? body.source : undefined,
+          externalUrl: typeof body.externalUrl === "string" ? body.externalUrl : undefined,
+          author: typeof body.author === "string" ? body.author : undefined,
         });
-        return sendJson(res, 200, {
-          text: result.text,
-          answerEntryId: result.answerEntryId,
-          conversationId: conv.id,
-        });
+        if (body.select === true) {
+          currentConv = conv;
+        }
+        const runState = getRunState(conv.id);
+        if (runState.inFlight === 0) {
+          runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt };
+        }
+        runState.inFlight += 1;
+        runState.lastError = undefined;
+
+        if (body.async === true) {
+          const sub = await conv.submit(
+            {
+              type: "input",
+              content: prompt,
+              whenBusy: "followUp",
+              ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
+            },
+            ctx,
+          );
+          void sub
+            .wait(ctx)
+            .then(() => conv.waitForIdle(ctx))
+            .catch((error: unknown) => {
+              runState.lastError = error instanceof Error ? error.message : String(error);
+            })
+            .finally(() => {
+              runState.inFlight = Math.max(0, runState.inFlight - 1);
+              if (runState.inFlight === 0) {
+                runState.turn = undefined;
+              }
+            });
+          return sendJson(res, 202, {
+            ok: true,
+            queued: true,
+            createdThread: createdNew,
+            conversationId: conv.id,
+            ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
+            ...(meta?.title ? { title: meta.title } : {}),
+          });
+        }
+
+        try {
+          const result = await agent!.ask(prompt, {
+            conversation: conv,
+            ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
+          });
+          return sendJson(res, 200, {
+            text: result.text,
+            answerEntryId: result.answerEntryId,
+            createdThread: createdNew,
+            conversationId: conv.id,
+            ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
+            ...(meta?.title ? { title: meta.title } : {}),
+          });
+        } catch (error) {
+          runState.lastError = error instanceof Error ? error.message : String(error);
+          throw error;
+        } finally {
+          runState.inFlight = Math.max(0, runState.inFlight - 1);
+          if (runState.inFlight === 0) {
+            runState.turn = undefined;
+          }
+        }
       }
 
       // 3. Umwelten Shell (/shell/*)
@@ -1948,8 +2165,21 @@ export async function serveAgent(
                   ? body.message
                   : "";
           if (!text.trim()) return sendJson(res, 400, { error: "text is required" });
-          const conv = await resolveConversation(body.conversationId);
-          currentConv = conv;
+          const rawTitle =
+            typeof body.threadTitle === "string"
+              ? body.threadTitle
+              : typeof body.title === "string"
+                ? body.title
+                : undefined;
+          const { conv, createdNew, meta } = await resolveOrCreateThread({
+            conversationId: body.conversationId,
+            threadKey: typeof body.threadKey === "string" ? body.threadKey : undefined,
+            title: rawTitle,
+            source: typeof body.source === "string" ? body.source : undefined,
+            externalUrl: typeof body.externalUrl === "string" ? body.externalUrl : undefined,
+            author: typeof body.author === "string" ? body.author : undefined,
+          });
+          if (body.select !== false) currentConv = conv;
           const runState = getRunState(conv.id);
           if (runState.inFlight === 0) {
             runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: text };
@@ -1972,10 +2202,17 @@ export async function serveAgent(
                 runState.turn = undefined;
               }
             });
-          return sendJson(res, 202, { ok: true, conversationId: conv.id });
+          return sendJson(res, 202, {
+            ok: true,
+            createdThread: createdNew,
+            conversationId: conv.id,
+            ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
+            ...(meta?.title ? { title: meta.title } : {}),
+          });
         }
 
         if (req.method === "POST" && pathname === "/api/chat/new") {
+          const body = await readJsonBody(req);
           const created = await agent!.harness.createConversation(
             {
               ownership: { kind: "ownerless" },
@@ -1987,14 +2224,114 @@ export async function serveAgent(
             ctx,
           );
           knownConversations.set(created.id, created);
-          currentConv = created;
+          if (body.select !== false) currentConv = created;
+          await recordThreadMetadata(created.id, {
+            threadKey: typeof body.threadKey === "string" ? body.threadKey : undefined,
+            title: typeof body.title === "string" ? body.title : undefined,
+            source: typeof body.source === "string" ? body.source : undefined,
+            externalUrl: typeof body.externalUrl === "string" ? body.externalUrl : undefined,
+            author: typeof body.author === "string" ? body.author : undefined,
+          });
           return sendJson(res, 200, { conversationId: created.id });
+        }
+
+        if (req.method === "GET" && pathname === "/api/feedback") {
+          const threads = [...threadMetaById.values()]
+            .filter((t) => Boolean(t.threadKey || t.source))
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            .map((t) => ({
+              ...t,
+              busy: isConvBusy(t.conversationId as ConversationId),
+            }));
+          return sendJson(res, 200, { threads });
+        }
+
+        if (req.method === "POST" && pathname === "/api/feedback") {
+          const body = await readJsonBody(req);
+          const text =
+            typeof body.text === "string"
+              ? body.text
+              : typeof body.prompt === "string"
+                ? body.prompt
+                : typeof body.message === "string"
+                  ? body.message
+                  : "";
+          if (!text.trim()) return sendJson(res, 400, { error: "text is required" });
+          const source = typeof body.source === "string" && body.source.trim() ? body.source.trim() : "feedback";
+          const threadKey =
+            typeof body.threadKey === "string" && body.threadKey.trim()
+              ? body.threadKey.trim()
+              : `${source}:${Date.now().toString(36)}`;
+          const rawTitle =
+            typeof body.threadTitle === "string"
+              ? body.threadTitle
+              : typeof body.title === "string"
+                ? body.title
+                : undefined;
+          const { conv, createdNew, meta } = await resolveOrCreateThread({
+            threadKey,
+            title: rawTitle,
+            source,
+            externalUrl: typeof body.externalUrl === "string" ? body.externalUrl : undefined,
+            author: typeof body.author === "string" ? body.author : undefined,
+          });
+          if (body.select === true) {
+            currentConv = conv;
+          }
+          const runState = getRunState(conv.id);
+          if (runState.inFlight === 0) {
+            runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: text };
+          }
+          runState.inFlight += 1;
+          runState.lastError = undefined;
+          if (body.async === false) {
+            try {
+              const result = await agent!.ask(text, { conversation: conv });
+              return sendJson(res, 200, {
+                ok: true,
+                text: result.text,
+                createdThread: createdNew,
+                conversationId: conv.id,
+                threadKey,
+                ...(meta?.title ? { title: meta.title } : {}),
+              });
+            } catch (error) {
+              runState.lastError = error instanceof Error ? error.message : String(error);
+              throw error;
+            } finally {
+              runState.inFlight = Math.max(0, runState.inFlight - 1);
+              if (runState.inFlight === 0) {
+                runState.turn = undefined;
+              }
+            }
+          }
+          const sub = await conv.submit({ type: "input", content: text, whenBusy: "followUp" }, ctx);
+          void sub
+            .wait(ctx)
+            .then(() => conv.waitForIdle(ctx))
+            .catch((error: unknown) => {
+              runState.lastError = error instanceof Error ? error.message : String(error);
+            })
+            .finally(() => {
+              runState.inFlight = Math.max(0, runState.inFlight - 1);
+              if (runState.inFlight === 0) {
+                runState.turn = undefined;
+              }
+            });
+          return sendJson(res, 202, {
+            ok: true,
+            queued: true,
+            createdThread: createdNew,
+            conversationId: conv.id,
+            threadKey,
+            ...(meta?.title ? { title: meta.title } : {}),
+          });
         }
 
         if (req.method === "POST" && pathname === "/api/chat/select") {
           const body = await readJsonBody(req);
           const conv = await resolveConversation(body.conversationId);
-          currentConv = conv;
+          if (body.select !== false) currentConv = conv;
           return sendJson(res, 200, { conversationId: conv.id });
         }
 
