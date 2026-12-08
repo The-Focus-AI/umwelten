@@ -26,6 +26,7 @@
     "demo:focus-skills": "tsx examples/_chat/focus-skills-e2e.ts",
     "demo:mcp-skills:conformance": "bash examples/_chat/conformance.sh",
     "site:build": "tsx scripts/build-site.ts",
+    "substrate:gallery": "tsx scripts/substrate-gallery.ts",
     "typecheck": "for d in packages/*/tsconfig.json examples/tsconfig.json apps/focus-skills/tsconfig.json; do tsc --noEmit -p \"$d\" || exit 1; done",
     "vendor:xterm": "node scripts/vendor-xterm.mjs"
   },

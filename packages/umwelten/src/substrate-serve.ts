@@ -17,3 +17,10 @@ export {
   buildShellLlmsTxt,
   type ShellComponentValidationResult,
 } from "@umwelten/substrate/serve";
+export {
+  GALLERY_CATALOG,
+  createGalleryHandler,
+  startSubstrateGallery,
+  type GalleryItemMeta,
+  type GalleryOptions,
+} from "@umwelten/substrate/serve/gallery";

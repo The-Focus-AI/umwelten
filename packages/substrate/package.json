@@ -13,6 +13,10 @@
       "types": "./serve/serve-shell.ts",
       "import": "./serve/serve-shell.ts"
     },
+    "./serve/gallery": {
+      "types": "./serve/gallery.ts",
+      "import": "./serve/gallery.ts"
+    },
     "./*.js": {
       "types": "./src/*.ts",
       "import": "./src/*.ts"

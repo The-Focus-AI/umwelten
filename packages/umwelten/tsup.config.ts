@@ -58,6 +58,9 @@ export default defineConfig({
       recursive: true,
       filter: (src) => !src.endsWith(".test.ts"),
     });
+    await cp(join(substrateDir, "skills"), join(targetRoot, "skills"), {
+      recursive: true,
+    });
     // Copy @umwelten/voice Substrate panel components into dist/voice/components/
     const voiceTargetRoot = join(here, "dist", "voice", "components");
     await mkdir(voiceTargetRoot, { recursive: true });

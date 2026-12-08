@@ -47,7 +47,7 @@ Always style with tokens so `design.md` and host presets apply seamlessly:
 - **Semantic status**: `--live` / `--live-bg` / `--live-border`, `--warn` / `--warn-bg` / `--warn-border`, `--info` / `--info-bg` / `--info-border`, `--danger` / `--danger-bg` / `--danger-border`
 - **Typography & shape**: `--font-sans`, `--font-mono`, `--font-display`, `--r-sm`, `--r-md`, `--r-lg`, `--r-xl`, `--border-w`, `--card-pad`, `--gutter`
 
-**Built-in utility classes**: `.shell-card`, `.umw-panel-head`, `.umw-panel-actions`, `.btn` (`.primary`, `.secondary`, `.ghost`, `.danger`, `.sm`), `.input`, `.tag` (`.live`, `.warn`, `.info`, `.danger`, `.dark`, `.live-dot`), `.note`, `.mono`, `.umw-kv-grid`, `.umw-kv-json`.
+**Built-in utility classes**: `.shell-card`, `.umw-panel-head`, `.umw-panel-actions`, `.btn` (`.primary`, `.secondary`, `.ghost`, `.danger`, `.sm`), `.input`, `.tag` (`.live`, `.warn`, `.info`, `.danger`, `.dark`, `.live-dot`), `.note`, `.mono`, `.umw-kv-grid`, `.umw-kv-json`, `.umw-empty-state`, `.umw-error-banner`, `.umw-progress`, `.umw-pill-row`, `.umw-toast`.
 
 ## 4. Workspace `design.md` Theming
 

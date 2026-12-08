@@ -74,3 +74,9 @@ export {
   type OpenAiCompletionsHandler,
   type OpenAiCompletionsHandlerOptions,
 } from "./openai-compat.js";
+
+export {
+  startSubstrateGallery,
+  GALLERY_CATALOG,
+  type GalleryItemMeta,
+} from "./gallery.js";

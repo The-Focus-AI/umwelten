@@ -172,12 +172,43 @@ export default {
 };
 ```
 
-## 4. Safe Markdown Rendering
+## 4. Safe DOM, SVG, Markdown & Notifications (`../substrate/ui.js`)
 
 ```js
 import { renderMarkdown } from "../substrate/markdown.js";
+import {
+  SHELL_EVENTS,
+  createEmptyState,
+  createErrorBanner,
+  createPanelHead,
+  el,
+  emitShellEvent,
+  svgEl,
+} from "../substrate/ui.js";
 
-// Renders sanitized DOM nodes without raw innerHTML injection:
-const container = document.createElement("div");
-container.append(renderMarkdown("## Summary\n\n- Built with **Substrate**"));
+// Build panel header, error banner, empty state, SVG, and Markdown safely:
+const head = createPanelHead({
+  title: "Runs",
+  badge: { text: "live", tone: "live" },
+});
+const dot = svgEl("svg", { viewBox: "0 0 24 24", width: 24, height: 24 }, [
+  svgEl("circle", { cx: 12, cy: 12, r: 5, fill: "var(--accent)" }),
+]);
+const mdBox = el("div", { className: "umw-md-body" });
+mdBox.append(renderMarkdown("## Summary\n\n- Built with **Substrate**"));
+
+// Trigger floating toast notifications (rendered by `command-palette`):
+emitShellEvent(SHELL_EVENTS.NOTIFY, {
+  title: "Saved",
+  message: "Updated configuration",
+  tone: "live",
+});
+
+// Render consistent empty or failed states:
+const empty = createEmptyState({ title: "No items", description: "Waiting for data." });
+const err = createErrorBanner({
+  message: "Upstream timeout",
+  actionLabel: "Retry",
+  onAction: () => {},
+});
 ```

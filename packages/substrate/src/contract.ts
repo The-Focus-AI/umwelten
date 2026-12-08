@@ -96,9 +96,10 @@ When \`const wb = ctx.get(serviceKey("shell:workbench"))\` is present:
 
 ### Safe Helpers, Cross-Panel Events & Built-In CSS Classes
 
-- **Safe Markdown rendering**: \`import { renderMarkdown } from "../substrate/markdown.js";\` (never assign untrusted LLM/tool text to \`innerHTML\`).
-- **Cross-panel events**: Dispatch or listen on \`window\` for \`shell:select\` (\`detail: { source, title, item }\`, consumed by \`detail-inspector\`) and \`shell:form-submit\` (\`detail: { source, values }\`, consumed by \`activity-log\`).
-- **Built-in utility classes** (\`theme.css\`): \`.shell-card\`, \`.btn\` (\`.primary\`, \`.secondary\`, \`.ghost\`, \`.danger\`, \`.sm\`), \`.input\`, \`.tag\` (\`.live\`, \`.warn\`, \`.info\`, \`.danger\`, \`.dark\`), \`.note\`, \`.mono\`, \`.umw-panel-head\`, \`.umw-panel-actions\`, \`.umw-kv-grid\`, \`.umw-kv-json\`.
+- **UI, SVG & Event helpers**: \`import { el, svgEl, createPanelHead, createEmptyState, createErrorBanner, SHELL_EVENTS, emitShellEvent, onShellEvent } from "../substrate/ui.js";\` (never assign untrusted LLM/tool text to \`innerHTML\`).
+- **Safe Markdown rendering**: \`import { renderMarkdown } from "../substrate/markdown.js";\`
+- **Cross-panel events**: Dispatch or listen on \`window\` (via \`emitShellEvent\` / \`onShellEvent\`) for \`shell:select\` (\`{ source, title, item }\`), \`shell:form-submit\` (\`{ source, values }\`), \`shell:thread-refresh\`, \`shell:session-select\`, \`shell:beat-select\`, \`shell:approval-decision\`, \`shell:subtask-done\`, \`shell:notify\` (\`{ title, message?, tone? }\`), and \`shell:command\`.
+- **Built-in utility classes** (\`theme.css\`): \`.shell-card\`, \`.btn\` (\`.primary\`, \`.secondary\`, \`.ghost\`, \`.danger\`, \`.sm\`), \`.input\`, \`.tag\` (\`.live\`, \`.warn\`, \`.info\`, \`.danger\`, \`.dark\`), \`.note\`, \`.mono\`, \`.umw-panel-head\`, \`.umw-panel-actions\`, \`.umw-kv-grid\`, \`.umw-kv-json\`, \`.umw-empty-state\`, \`.umw-error-banner\`, \`.umw-progress\`, \`.umw-pill-row\`.
 
 ### Zero-Reparenting Slot Invariant
 
@@ -176,6 +177,22 @@ function stripCommentsPreservingOffsets(code: string): {
     | { kind: "template-expr"; depth: number };
 
   const stack: Frame[] = [];
+  const REGEX_PREV_KEYWORDS = new Set([
+    "return",
+    "case",
+    "throw",
+    "in",
+    "of",
+    "typeof",
+    "void",
+    "delete",
+    "await",
+    "yield",
+    "else",
+  ]);
+  const REGEX_PREV_CHARS = "([,{;:?=!&|^~+-*%<>";
+  let lastNonWsChar = "";
+  let lastIdent = "";
 
   const pushBoth = (c1: string, c2: string) => {
     noCommentsChars.push(c1);
@@ -203,6 +220,8 @@ function stripCommentsPreservingOffsets(code: string): {
       if (ch === top.quote) {
         stack.pop();
         pushBoth(ch, ch);
+        lastNonWsChar = ch;
+        lastIdent = "";
         i += 1;
         continue;
       }
@@ -226,6 +245,8 @@ function stripCommentsPreservingOffsets(code: string): {
       if (ch === "`") {
         stack.pop();
         pushBoth(ch, ch);
+        lastNonWsChar = "`";
+        lastIdent = "";
         i += 1;
         continue;
       }
@@ -233,6 +254,8 @@ function stripCommentsPreservingOffsets(code: string): {
         stack.push({ kind: "template-expr", depth: 1 });
         pushBoth("$", "$");
         pushBoth("{", "{");
+        lastNonWsChar = "{";
+        lastIdent = "";
         i += 2;
         continue;
       }
@@ -271,9 +294,59 @@ function stripCommentsPreservingOffsets(code: string): {
       continue;
     }
 
+    if (
+      ch === "/" &&
+      (lastNonWsChar === "" ||
+        REGEX_PREV_CHARS.includes(lastNonWsChar) ||
+        REGEX_PREV_KEYWORDS.has(lastIdent))
+    ) {
+      pushBoth("/", "/");
+      i += 1;
+      let inCharClass = false;
+      while (i < code.length) {
+        const rc = code[i];
+        if (rc === "\n") break;
+        if (rc === "\\") {
+          const esc = code[i + 1] ?? "";
+          pushBoth(rc, " ");
+          if (code[i + 1] !== undefined && esc !== "\n") {
+            pushBoth(esc, " ");
+            i += 2;
+            continue;
+          }
+          i += 1;
+          continue;
+        }
+        if (rc === "[" && !inCharClass) {
+          inCharClass = true;
+          pushBoth(rc, " ");
+          i += 1;
+          continue;
+        }
+        if (rc === "]" && inCharClass) {
+          inCharClass = false;
+          pushBoth(rc, " ");
+          i += 1;
+          continue;
+        }
+        if (rc === "/" && !inCharClass) {
+          pushBoth("/", "/");
+          i += 1;
+          break;
+        }
+        pushBoth(rc, " ");
+        i += 1;
+      }
+      lastNonWsChar = "/";
+      lastIdent = "";
+      continue;
+    }
+
     if (ch === "'" || ch === '"') {
       stack.push({ kind: "string", quote: ch });
       pushBoth(ch, ch);
+      lastNonWsChar = ch;
+      lastIdent = "";
       i += 1;
       continue;
     }
@@ -281,6 +354,8 @@ function stripCommentsPreservingOffsets(code: string): {
     if (ch === "`") {
       stack.push({ kind: "template" });
       pushBoth(ch, ch);
+      lastNonWsChar = "`";
+      lastIdent = "";
       i += 1;
       continue;
     }
@@ -291,6 +366,22 @@ function stripCommentsPreservingOffsets(code: string): {
         top.depth -= 1;
         if (top.depth === 0) stack.pop();
       }
+    }
+
+    if (/[A-Za-z0-9_$]/.test(ch)) {
+      const start = i;
+      while (i < code.length && /[A-Za-z0-9_$]/.test(code[i])) {
+        pushBoth(code[i], code[i]);
+        i += 1;
+      }
+      lastIdent = code.slice(start, i);
+      lastNonWsChar = lastIdent[lastIdent.length - 1] ?? "";
+      continue;
+    }
+
+    if (!/\s/.test(ch)) {
+      lastNonWsChar = ch;
+      lastIdent = "";
     }
 
     pushBoth(ch, ch);

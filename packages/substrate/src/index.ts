@@ -46,3 +46,16 @@ export {
   buildShellLlmsTxt,
   type ShellComponentValidationResult,
 } from "./contract.js";
+export {
+  SHELL_EVENTS,
+  emitShellEvent,
+  onShellEvent,
+  svgEl,
+  el,
+  createPanelHead,
+  createEmptyState,
+  createErrorBanner,
+  type ShellEventName,
+  type ShellChild,
+  type ElProps,
+} from "./ui.js";
