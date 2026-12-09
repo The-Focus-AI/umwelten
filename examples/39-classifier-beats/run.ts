@@ -46,8 +46,10 @@ import {
   resolvePiClassifierModel,
   runPiClassify,
   runPiTurn,
+  tool,
   type ClassifierQuestion,
 } from "@umwelten/pi";
+import { z } from "zod";
 import {
   getAdapterRegistry,
   messagesToBeats,
@@ -682,6 +684,9 @@ export async function startClassifierBeatsWorkbench(opts: {
         if (cleaned) {
           title = cleaned;
           titleCache.set(key, cleaned);
+          if (source === "live" && srv) {
+            await srv.setThreadTitle(sessionId, cleaned, { source: "auto" }).catch(() => {});
+          }
         }
       } catch {
         // Title generation is best-effort
@@ -1043,6 +1048,23 @@ export async function startClassifierBeatsWorkbench(opts: {
     port: opts.port,
     sandbox: false,
     instructions: "You are a helpful coding assistant. Answer concisely and verify changes.",
+    tools: {
+      set_thread_title: tool({
+        description:
+          "Set or update the title of the current (or specified) conversation thread to a concise 3–6 word summary of the user's intent.",
+        inputSchema: z.object({
+          title: z.string().min(1).max(120).describe("Concise 3–6 word intent title."),
+          conversationId: z
+            .union([z.string(), z.number()])
+            .optional()
+            .describe("Optional conversation ID to rename (defaults to the active thread)."),
+        }),
+        async execute({ title, conversationId }) {
+          const updated = await srv.setThreadTitle(conversationId, title, { source: "agent" });
+          return { ok: true, ...updated };
+        },
+      }),
+    },
     extraApiHandler,
     shell: {
       components: [
@@ -1206,8 +1228,52 @@ async function runSmoke(): Promise<void> {
       await new Promise((r) => setTimeout(r, 150));
     }
     assert.ok(liveClfBeat?.classification, "live chat beat must auto-classify");
+    assert.ok(liveClfBeat?.title, "live beat #1 must generate auto-title");
     console.log(
-      `PASS live /api/clf-beats/live auto-classified finished beat (${liveClfBeat.classification.turnStatus}, ${liveClfBeat.classification.quality})`,
+      `PASS live /api/clf-beats/live auto-classified finished beat (${liveClfBeat.classification.turnStatus}, ${liveClfBeat.classification.quality}, title="${liveClfBeat.title}")`,
+    );
+
+    // 7b. Live beat auto-title writes back to thread metadata, `set_thread_title` is registered, and user PATCH locks against auto overwrite
+    const toolNames = app.srv.agent.registry
+      .snapshot()
+      .tools()
+      .map((entry) => entry.tool.name);
+    assert.ok(toolNames.includes("set_thread_title"), "set_thread_title tool must be registered");
+
+    const stateAfterAuto = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+      conversationId: number;
+      conversations: Array<{ id: number; title: string; titleSource?: string }>;
+    };
+    const activeConv = stateAfterAuto.conversations.find(
+      (c) => c.id === stateAfterAuto.conversationId,
+    );
+    assert.equal(activeConv?.title, liveClfBeat.title, "live thread title must reflect auto-title");
+    assert.equal(activeConv?.titleSource, "auto");
+
+    const patchRes = await fetch(`${baseUrl}/api/threads/${stateAfterAuto.conversationId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "OAuth verification run" }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = (await patchRes.json()) as {
+      title: string;
+      titleSource: string;
+      updated: boolean;
+    };
+    assert.equal(patched.title, "OAuth verification run");
+    assert.equal(patched.titleSource, "user");
+    assert.equal(patched.updated, true);
+
+    const autoBlocked = await app.srv.setThreadTitle(
+      stateAfterAuto.conversationId,
+      "Auto overwrite attempt",
+      { source: "auto" },
+    );
+    assert.equal(autoBlocked.updated, false, "auto title must not overwrite pinned user title");
+    assert.equal(autoBlocked.title, "OAuth verification run");
+    console.log(
+      `PASS thread title auto-writeback + set_thread_title tool + PATCH /api/threads/:id lock`,
     );
 
     // 8. Errored beat surfaces beat.error + lastError and still auto-classifies cleanly

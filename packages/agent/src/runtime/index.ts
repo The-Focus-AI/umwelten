@@ -59,6 +59,9 @@ export {
   type ConnectedEndpoint,
   type ServeAgentOptions,
   type RunningAgentServer,
+  type ThreadMetadataRecord,
+  type ThreadTitleSource,
+  type SetThreadTitleResult,
 } from "./server.js";
 
 export {

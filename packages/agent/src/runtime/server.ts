@@ -246,6 +246,27 @@ export interface ConnectEndpointOptions {
   trusted?: boolean;
 }
 
+export type ThreadTitleSource = "auto" | "user" | "agent";
+
+export interface ThreadMetadataRecord {
+  conversationId: number;
+  threadKey?: string;
+  title?: string;
+  titleSource?: ThreadTitleSource;
+  source?: string;
+  externalUrl?: string;
+  author?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SetThreadTitleResult {
+  conversationId: number;
+  title: string;
+  titleSource: ThreadTitleSource;
+  updated: boolean;
+}
+
 export interface RunningAgentServer {
   url: string;
   port: number;
@@ -259,6 +280,11 @@ export interface RunningAgentServer {
   model?: ModelRef;
   httpServer: Server;
   server: Server;
+  setThreadTitle(
+    conversationId: number | string | undefined,
+    title: string,
+    opts?: { source?: ThreadTitleSource },
+  ): Promise<SetThreadTitleResult>;
   connect(url: string, label?: string, opts?: ConnectEndpointOptions): Promise<ConnectedEndpoint>;
   disconnect(label: string): Promise<void>;
   close(): Promise<void>;
@@ -1412,17 +1438,6 @@ export async function serveAgent(
   const knownConversations = new Map<ConversationId, Conversation>([[rootConv.id, rootConv]]);
   let currentConv: Conversation = rootConv;
 
-  interface ThreadMetadataRecord {
-    conversationId: number;
-    threadKey?: string;
-    title?: string;
-    source?: string;
-    externalUrl?: string;
-    author?: string;
-    createdAt: string;
-    updatedAt: string;
-  }
-
   const threadMetaById = new Map<ConversationId, ThreadMetadataRecord>();
   const convIdByThreadKey = new Map<string, ConversationId>();
   const threadsStoreDir = effectiveWorkDir ?? dataDir;
@@ -1497,6 +1512,7 @@ export async function serveAgent(
     patch: {
       threadKey?: string;
       title?: string;
+      titleSource?: ThreadTitleSource;
       source?: string;
       externalUrl?: string;
       author?: string;
@@ -1505,7 +1521,21 @@ export async function serveAgent(
     const now = new Date().toISOString();
     const prev = threadMetaById.get(convId);
     const cleanedKey = patch.threadKey?.trim() || prev?.threadKey;
-    const cleanedTitle = patch.title?.trim() || prev?.title;
+    const rawIncomingTitle = patch.title?.trim().replace(/\s+/g, " ") || "";
+    const incomingTitleSource: ThreadTitleSource | undefined = rawIncomingTitle
+      ? (patch.titleSource ?? "user")
+      : undefined;
+    const lockedByNonAuto = Boolean(prev?.title && prev.titleSource !== "auto");
+    let cleanedTitle = prev?.title;
+    let cleanedTitleSource = prev?.titleSource;
+    if (rawIncomingTitle) {
+      if (incomingTitleSource === "auto" && lockedByNonAuto) {
+        // Keep user/agent-assigned titles locked against automatic overwrites.
+      } else {
+        cleanedTitle = rawIncomingTitle.slice(0, 120);
+        cleanedTitleSource = incomingTitleSource;
+      }
+    }
     const cleanedSource = patch.source?.trim() || prev?.source;
     const cleanedUrl = patch.externalUrl?.trim() || prev?.externalUrl;
     const cleanedAuthor = patch.author?.trim() || prev?.author;
@@ -1513,6 +1543,7 @@ export async function serveAgent(
       conversationId: convId,
       ...(cleanedKey ? { threadKey: cleanedKey } : {}),
       ...(cleanedTitle ? { title: cleanedTitle } : {}),
+      ...(cleanedTitleSource ? { titleSource: cleanedTitleSource } : {}),
       ...(cleanedSource ? { source: cleanedSource } : {}),
       ...(cleanedUrl ? { externalUrl: cleanedUrl } : {}),
       ...(cleanedAuthor ? { author: cleanedAuthor } : {}),
@@ -1525,6 +1556,38 @@ export async function serveAgent(
     }
     await persistThreadMetadata();
     return next;
+  }
+
+  async function setThreadTitle(
+    conversationId: number | string | undefined,
+    title: string,
+    opts?: { source?: ThreadTitleSource },
+  ): Promise<SetThreadTitleResult> {
+    const normalized = String(title ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!normalized) {
+      throw new Error("title is required");
+    }
+    const conv = await resolveConversation(conversationId);
+    const source: ThreadTitleSource = opts?.source ?? "user";
+    const prev = threadMetaById.get(conv.id);
+    if (source === "auto" && prev?.title && prev.titleSource !== "auto") {
+      return {
+        conversationId: conv.id,
+        title: prev.title,
+        titleSource: prev.titleSource ?? "user",
+        updated: false,
+      };
+    }
+    const next = await recordThreadMetadata(conv.id, {
+      title: normalized,
+      titleSource: source,
+    });
+    return {
+      conversationId: conv.id,
+      title: next.title ?? normalized,
+      titleSource: next.titleSource ?? source,
+      updated: prev?.title !== next.title || prev?.titleSource !== next.titleSource,
+    };
   }
 
   async function resolveOrCreateThread(params: {
@@ -1603,6 +1666,7 @@ export async function serveAgent(
     return {
       id: conv.id,
       title,
+      ...(meta?.titleSource ? { titleSource: meta.titleSource } : {}),
       ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
       ...(meta?.source ? { source: meta.source } : {}),
       ...(meta?.externalUrl ? { externalUrl: meta.externalUrl } : {}),
@@ -2335,6 +2399,28 @@ export async function serveAgent(
           return sendJson(res, 200, { conversationId: conv.id });
         }
 
+        const threadPatchMatch = req.method === "PATCH" ? pathname.match(/^\/api\/threads\/([^/]+)$/) : null;
+        if (threadPatchMatch) {
+          const body = await readJsonBody(req);
+          const rawTitle = typeof body.title === "string" ? body.title : "";
+          const rawSource = body.source;
+          const titleSource: ThreadTitleSource =
+            rawSource === "auto" || rawSource === "agent" || rawSource === "user"
+              ? rawSource
+              : "user";
+          try {
+            const updated = await setThreadTitle(
+              decodeURIComponent(threadPatchMatch[1]!),
+              rawTitle,
+              { source: titleSource },
+            );
+            return sendJson(res, 200, updated);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            return sendJson(res, msg.includes("not found") ? 404 : 400, { error: msg });
+          }
+        }
+
         if (req.method === "GET" && pathname === "/api/beats") {
           const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
           const activeTurn = convRuns.get(conv.id)?.turn;
@@ -2801,6 +2887,7 @@ export async function serveAgent(
     ...(modelRef ? { model: modelRef } : {}),
     httpServer,
     server: httpServer,
+    setThreadTitle,
     connect,
     disconnect,
     async close() {
