@@ -44,6 +44,30 @@ const STYLE_CSS = `
   flex-wrap: wrap;
   gap: 4px;
 }
+.umw-sp-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.umw-sp-scope-btn {
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.umw-sp-scope-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-action);
+  border-color: var(--ink);
+}
 .umw-sp-pill {
   padding: 3px 8px;
   border-radius: 999px;
@@ -108,14 +132,24 @@ const STYLE_CSS = `
 }
 `;
 
-function relativeAge(iso) {
-  const ms = Date.now() - Date.parse(iso || "");
-  if (!Number.isFinite(ms) || ms < 0) return "";
+function formatTimestamp(iso) {
+  const ts = Date.parse(iso || "");
+  if (!Number.isFinite(ts)) return "";
+  const ms = Date.now() - ts;
+  if (ms < 0 || ms < 60_000) return "just now";
   const mins = Math.floor(ms / 60_000);
-  if (mins < 60) return `${Math.max(1, mins)}m`;
+  if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
-  return `${Math.floor(hrs / 24)}d`;
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  const dt = new Date(ts);
+  const sameYear = dt.getFullYear() === new Date().getFullYear();
+  return dt.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
 }
 
 export default {
@@ -153,10 +187,16 @@ export default {
     liveCountTag.textContent = "0";
     liveBtn.append(liveLeft, liveCountTag);
 
+    const scopeRow = document.createElement("div");
+    scopeRow.className = "umw-sp-scope";
+    let activeScope = "all";
+    let workspaceLabel = "This workspace";
+
     const filterRow = document.createElement("div");
     filterRow.className = "umw-sp-filters";
-    const sources = ["all", "pi", "claude-code", "cursor", "pi-durable"];
     let activeSource = "all";
+    let countsBySource = {};
+    let totalAvailable = 0;
 
     const searchInput = document.createElement("input");
     searchInput.type = "search";
@@ -168,18 +208,40 @@ export default {
     sectionTitle.className = "umw-sp-meta";
     const sectionLabel = document.createElement("span");
     sectionLabel.textContent = "HISTORICAL SESSIONS";
+    const sectionActions = document.createElement("span");
+    sectionActions.style.cssText = "display:flex;align-items:center;gap:4px;";
+    const sortSelect = document.createElement("select");
+    sortSelect.setAttribute("aria-label", "Sort sessions");
+    sortSelect.style.cssText =
+      "font:inherit;font-size:10.5px;color:var(--ink-2);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);padding:1px 4px;cursor:pointer;";
+    for (const [val, label] of [
+      ["recent", "Newest"],
+      ["messages", "Most active"],
+      ["oldest", "Oldest"],
+    ]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      sortSelect.append(opt);
+    }
+    let activeSort = "recent";
+    sortSelect.onchange = () => {
+      activeSort = sortSelect.value;
+      void loadSessions();
+    };
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "btn ghost sm";
     refreshBtn.style.cssText = "padding:1px 6px;font-size:11px;";
     refreshBtn.textContent = "Refresh";
-    sectionTitle.append(sectionLabel, refreshBtn);
+    sectionActions.append(sortSelect, refreshBtn);
+    sectionTitle.append(sectionLabel, sectionActions);
 
     const listEl = document.createElement("div");
     listEl.className = "umw-sp-list";
     listEl.textContent = "Discovering sessions…";
 
-    root.append(liveBtn, searchInput, filterRow, sectionTitle, listEl);
+    root.append(liveBtn, scopeRow, searchInput, filterRow, sectionTitle, listEl);
     region.append(root);
 
     let disposed = false;
@@ -189,13 +251,46 @@ export default {
     let selectedMode = "live";
     let selectedHistoryKey = "";
 
+    function renderScopeToggle() {
+      const options = [
+        { id: "all", label: "All workspaces" },
+        { id: "workspace", label: workspaceLabel },
+      ];
+      scopeRow.replaceChildren(
+        ...options.map((opt) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "umw-sp-scope-btn";
+          btn.textContent = opt.label;
+          btn.title = opt.id === "workspace" ? `Scope to ${workspaceLabel}` : "Discover sessions across all local workspaces";
+          btn.setAttribute("aria-pressed", String(activeScope === opt.id));
+          btn.onclick = () => {
+            if (activeScope === opt.id) return;
+            activeScope = opt.id;
+            renderScopeToggle();
+            void loadSessions();
+          };
+          return btn;
+        }),
+      );
+    }
+
     function renderFilterPills() {
+      const dynamicSources = Object.keys(countsBySource).sort(
+        (a, b) => (countsBySource[b] ?? 0) - (countsBySource[a] ?? 0) || a.localeCompare(b),
+      );
+      const pillKeys = ["all", ...dynamicSources];
+      if (activeSource !== "all" && !pillKeys.includes(activeSource)) {
+        pillKeys.push(activeSource);
+      }
+
       filterRow.replaceChildren(
-        ...sources.map((src) => {
+        ...pillKeys.map((src) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "umw-sp-pill";
-          btn.textContent = src === "all" ? "All" : src;
+          const count = src === "all" ? totalAvailable : (countsBySource[src] ?? 0);
+          btn.textContent = src === "all" ? `All (${count})` : `${src} (${count})`;
           btn.setAttribute("aria-pressed", String(activeSource === src));
           btn.onclick = () => {
             activeSource = src;
@@ -212,7 +307,10 @@ export default {
       if (!sessions.length) {
         const empty = document.createElement("div");
         empty.className = "note";
-        empty.textContent = "No matching sessions found for this workspace.";
+        empty.textContent =
+          activeScope === "workspace"
+            ? "No matching sessions found in this workspace — try switching to All workspaces."
+            : "No matching sessions found.";
         listEl.replaceChildren(empty);
         return;
       }
@@ -234,13 +332,30 @@ export default {
 
           const meta = document.createElement("div");
           meta.className = "umw-sp-meta";
+          const leftMeta = document.createElement("span");
+          leftMeta.style.cssText = "display:flex;align-items:center;gap:4px;min-width:0;";
           const srcTag = document.createElement("span");
           srcTag.className = "tag";
-          srcTag.style.cssText = "padding:1px 5px;font-size:10px;";
+          srcTag.style.cssText = "padding:1px 5px;font-size:10px;flex-shrink:0;";
           srcTag.textContent = s.source;
+          leftMeta.append(srcTag);
+
+          if (activeScope === "all" && s.projectName) {
+            const projSpan = document.createElement("span");
+            projSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.85;";
+            projSpan.textContent = s.projectName;
+            projSpan.title = s.projectPath || s.projectName;
+            leftMeta.append(projSpan);
+          }
+
           const right = document.createElement("span");
-          right.textContent = `${s.messageCount}m · ${relativeAge(s.modified)}`;
-          meta.append(srcTag, right);
+          right.style.cssText = "flex-shrink:0;";
+          right.textContent = `${s.messageCount}m · ${formatTimestamp(s.modified)}`;
+          if (s.modified) {
+            const parsed = Date.parse(s.modified);
+            if (Number.isFinite(parsed)) right.title = new Date(parsed).toLocaleString();
+          }
+          meta.append(leftMeta, right);
 
           btn.append(titleEl, meta);
           btn.onclick = () => {
@@ -265,11 +380,14 @@ export default {
       );
     }
 
-    async function loadSessions() {
+    async function loadSessions(forceRefresh = false) {
       fetchAbort?.abort();
       fetchAbort = new AbortController();
       try {
         const params = new URLSearchParams();
+        params.set("scope", activeScope);
+        params.set("sort", activeSort);
+        if (forceRefresh) params.set("refresh", "1");
         if (activeSource !== "all") params.set("source", activeSource);
         const q = searchInput.value.trim();
         if (q) params.set("q", q);
@@ -280,7 +398,17 @@ export default {
         const data = await res.json();
         if (disposed) return;
         sessions = Array.isArray(data.sessions) ? data.sessions : [];
-        sectionLabel.textContent = `HISTORICAL (${sessions.length})`;
+        countsBySource = data.countsBySource && typeof data.countsBySource === "object" ? data.countsBySource : {};
+        totalAvailable = typeof data.totalAvailable === "number" ? data.totalAvailable : sessions.length;
+        if (typeof data.workspaceName === "string" && data.workspaceName) {
+          workspaceLabel = data.workspaceName;
+        }
+        sectionLabel.textContent =
+          totalAvailable > sessions.length
+            ? `HISTORICAL (${sessions.length} of ${totalAvailable})`
+            : `HISTORICAL (${sessions.length})`;
+        renderScopeToggle();
+        renderFilterPills();
         renderList();
       } catch (err) {
         if (err?.name === "AbortError" || disposed) return;
@@ -299,10 +427,10 @@ export default {
       );
     };
 
-    refreshBtn.onclick = () => void loadSessions();
+    refreshBtn.onclick = () => void loadSessions(true);
     searchInput.addEventListener("input", () => {
       clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void loadSessions(), 180);
+      debounceTimer = setTimeout(() => void loadSessions(), 80);
     });
 
     const onBeatsUpdated = (ev) => {
@@ -313,6 +441,7 @@ export default {
     };
     window.addEventListener("lab39:beats-updated", onBeatsUpdated);
 
+    renderScopeToggle();
     renderFilterPills();
     void loadSessions();
 

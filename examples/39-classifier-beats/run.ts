@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -102,6 +102,8 @@ export interface SessionSummaryItem {
   modified: string;
   messageCount: number;
   projectPath?: string;
+  projectName?: string;
+  location?: "local" | "cloud";
   gitBranch?: string;
 }
 
@@ -501,6 +503,63 @@ export async function startClassifierBeatsWorkbench(opts: {
   const inflightLiveKeys = new Set<string>();
   let srv!: RunningAgentServer;
 
+  // Server-side historical session catalog cache (prevents re-scanning disk on every keystroke/filter)
+  const SESSION_CATALOG_TTL_MS = 30_000;
+  let catalogCache: { items: SessionSummaryItem[]; loadedAt: number } | null = null;
+  let catalogInflight: Promise<{ items: SessionSummaryItem[]; loadedAt: number }> | null = null;
+  const normalizedWorkspaceDir = resolve(opts.workspaceDir).replace(/\/$/, "");
+
+  function matchesWorkspace(projectPath: string | undefined): boolean {
+    if (!projectPath) return false;
+    const norm = resolve(projectPath).replace(/\/$/, "");
+    return norm === normalizedWorkspaceDir || norm.startsWith(`${normalizedWorkspaceDir}/`);
+  }
+
+  async function getSessionCatalog(
+    forceRefresh = false,
+  ): Promise<{ items: SessionSummaryItem[]; loadedAt: number }> {
+    if (!forceRefresh && catalogCache && Date.now() - catalogCache.loadedAt < SESSION_CATALOG_TTL_MS) {
+      return catalogCache;
+    }
+    if (!forceRefresh && catalogInflight) {
+      return catalogInflight;
+    }
+
+    const loadPromise = (async () => {
+      const registry = getAdapterRegistry();
+      const bySource = await registry.discoverAllSessions({ limit: 250 });
+      const items: SessionSummaryItem[] = [];
+      for (const [src, result] of bySource.entries()) {
+        for (const entry of result.sessions) {
+          items.push({
+            id: entry.id,
+            source: src,
+            title: truncateText(entry.firstPrompt || entry.sourceId, 90),
+            modified: entry.modified,
+            messageCount: entry.messageCount,
+            projectPath: entry.projectPath,
+            projectName: entry.projectPath ? basename(entry.projectPath) : undefined,
+            location: entry.location ?? "local",
+            gitBranch: entry.gitBranch,
+          });
+        }
+      }
+      items.sort((a, b) => (Date.parse(b.modified) || 0) - (Date.parse(a.modified) || 0));
+      const snap = { items, loadedAt: Date.now() };
+      catalogCache = snap;
+      return snap;
+    })();
+
+    catalogInflight = loadPromise;
+    try {
+      return await loadPromise;
+    } finally {
+      if (catalogInflight === loadPromise) {
+        catalogInflight = null;
+      }
+    }
+  }
+
   function cacheKey(source: string, sessionId: string, beatKey: string): string {
     return `${source}::${sessionId}::${beatKey}`;
   }
@@ -760,11 +819,15 @@ export async function startClassifierBeatsWorkbench(opts: {
     }
 
     if (req.method === "GET" && pathname === "/api/clf-beats/sessions") {
+      const t0 = performance.now();
       const sourceFilter = (url.searchParams.get("source") ?? "").trim();
       const queryFilter = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const limit = Math.min(80, Math.max(1, Number(url.searchParams.get("limit") ?? 30)));
+      const scope = url.searchParams.get("scope") === "workspace" ? "workspace" : "all";
+      const sort = (url.searchParams.get("sort") ?? "recent").trim();
+      const refresh = url.searchParams.get("refresh") === "1";
+      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 60)));
 
-      let items: SessionSummaryItem[] = [];
+      let items: SessionSummaryItem[];
       if (opts.smoke) {
         items = smokeFixtures.map((s) => ({
           id: s.id,
@@ -773,42 +836,64 @@ export async function startClassifierBeatsWorkbench(opts: {
           modified: s.modified,
           messageCount: s.messageCount,
           projectPath: s.projectPath,
+          projectName: s.projectPath ? basename(s.projectPath) : undefined,
+          location: "local" as const,
           gitBranch: s.gitBranch,
         }));
       } else {
-        const registry = getAdapterRegistry();
-        const bySource = await registry.discoverAllSessions({
-          projectPath: opts.workspaceDir,
-          limit,
-        });
-        for (const [src, result] of bySource.entries()) {
-          for (const entry of result.sessions) {
-            items.push({
-              id: entry.id,
-              source: src,
-              title: truncateText(entry.firstPrompt || entry.sourceId, 90),
-              modified: entry.modified,
-              messageCount: entry.messageCount,
-              projectPath: entry.projectPath,
-              gitBranch: entry.gitBranch,
-            });
-          }
-        }
+        const catalog = await getSessionCatalog(refresh);
+        items = catalog.items;
       }
 
-      if (sourceFilter && sourceFilter !== "all") {
-        items = items.filter((s) => s.source === sourceFilter);
+      if (scope === "workspace") {
+        items = items.filter((s) => matchesWorkspace(s.projectPath));
       }
+
       if (queryFilter) {
         items = items.filter(
           (s) =>
             s.title.toLowerCase().includes(queryFilter) ||
             s.id.toLowerCase().includes(queryFilter) ||
-            s.source.toLowerCase().includes(queryFilter),
+            s.source.toLowerCase().includes(queryFilter) ||
+            (s.projectPath?.toLowerCase().includes(queryFilter) ?? false) ||
+            (s.projectName?.toLowerCase().includes(queryFilter) ?? false) ||
+            (s.gitBranch?.toLowerCase().includes(queryFilter) ?? false),
         );
       }
-      items.sort((a, b) => b.modified.localeCompare(a.modified));
-      sendJson(res, 200, { sessions: items.slice(0, limit) });
+
+      const countsBySource: Record<string, number> = {};
+      for (const s of items) {
+        countsBySource[s.source] = (countsBySource[s.source] ?? 0) + 1;
+      }
+      const totalAvailable = items.length;
+      const availableSources = Object.keys(countsBySource).sort(
+        (a, b) => (countsBySource[b] ?? 0) - (countsBySource[a] ?? 0) || a.localeCompare(b),
+      );
+
+      if (sourceFilter && sourceFilter !== "all") {
+        items = items.filter((s) => s.source === sourceFilter);
+      }
+
+      const sorted = [...items].sort((a, b) => {
+        if (sort === "messages") {
+          return b.messageCount - a.messageCount || (Date.parse(b.modified) || 0) - (Date.parse(a.modified) || 0);
+        }
+        if (sort === "oldest") {
+          return (Date.parse(a.modified) || 0) - (Date.parse(b.modified) || 0);
+        }
+        return (Date.parse(b.modified) || 0) - (Date.parse(a.modified) || 0);
+      });
+
+      sendJson(res, 200, {
+        sessions: sorted.slice(0, limit),
+        scope,
+        sort,
+        workspaceName: basename(opts.workspaceDir),
+        totalAvailable,
+        countsBySource,
+        availableSources,
+        durationMs: Math.round(performance.now() - t0),
+      });
       return true;
     }
 
@@ -988,6 +1073,10 @@ export async function startClassifierBeatsWorkbench(opts: {
       customDir: componentsDir,
     },
   });
+
+  if (!opts.smoke) {
+    void getSessionCatalog(false).catch(() => {});
+  }
 
   return {
     srv,
