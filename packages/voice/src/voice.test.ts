@@ -598,5 +598,105 @@ describe("@umwelten/voice", () => {
 
       expect(proxyHits).toEqual([]);
     });
+
+    it("supports non-interrupting SILENT scheduling, injectContext, and silent announce mode", async () => {
+      const faux = fauxProvider({
+        provider: "faux-db-silent",
+        models: [{ id: "m1" }],
+      });
+      faux.setResponses([fauxAssistantMessage("ok")]);
+
+      const delegateCalls: Array<{ task: string; background?: boolean }> = [];
+      let agent!: DurableAgent;
+      const bridge = createDualBrainLiveBridge({
+        getAgent: () => agent,
+        live: false,
+        onDelegateTask: async (task, _callId, opts) => {
+          delegateCalls.push({ task, background: opts?.background });
+          return { text: "Quiet background finding.", scheduling: "SILENT" };
+        },
+      });
+
+      agent = await DurableAgent.open({
+        id: "dual-brain-silent-test",
+        storage: new MemoryStorage(),
+        models: modelsWithFaux(faux),
+        model: { provider: "faux-db-silent", modelId: "m1" },
+        tools: bridge.tools,
+        extensions: [bridge.extension],
+      });
+      agentsToClose.push(agent);
+      bridgesToClose.push(bridge);
+      await bridge.initialize();
+
+      const srv = createServer(async (req, res) => {
+        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        if (await bridge.extraApiHandler(req, res, pathname)) return;
+        res.writeHead(404).end();
+      });
+      srv.on("upgrade", (req, socket, head) => {
+        if (!bridge.onUpgrade(req, socket, head)) socket.destroy();
+      });
+      serversToClose.push(srv);
+
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const addr = srv.address() as AddressInfo;
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/api/voice-live`);
+      const events: Array<{ type: string; text?: string; title?: string; summary?: string }> = [];
+
+      const waitFor = (
+        pred: (ev: { type: string; text?: string; title?: string; summary?: string }) => boolean,
+        fromIdx = 0,
+      ) =>
+        new Promise<void>((resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("WS event timeout")), 4000);
+          const check = () => {
+            for (let i = fromIdx; i < events.length; i++) {
+              if (pred(events[i]!)) {
+                clearTimeout(t);
+                ws.removeEventListener("message", onMsg);
+                resolve();
+                return true;
+              }
+            }
+            return false;
+          };
+          const onMsg = () => {
+            check();
+          };
+          ws.addEventListener("message", onMsg);
+          check();
+        });
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          events.push(JSON.parse(ev.data) as { type: string; text?: string; title?: string; summary?: string });
+        }
+      };
+
+      await waitFor((e) => e.type === "ready");
+      bridge.injectContext("[Mind Cue] Keep listening warmly.");
+      bridge.announce({
+        title: "Quiet note",
+        summary: "Stored without interrupting",
+        mode: "silent",
+      });
+      await waitFor((e) => e.type === "subtask_alert" && e.title === "Quiet note");
+
+      const beforeDelegate = events.length;
+      ws.send(JSON.stringify({ type: "utterance", text: "Please run a silent lookup." }));
+      await waitFor((e) => e.type === "thinker_done", beforeDelegate);
+      await new Promise((r) => setTimeout(r, 40));
+
+      expect(delegateCalls).toHaveLength(1);
+      expect(delegateCalls[0]?.background).toBe(false);
+      // Because scheduling === "SILENT", the mock talker does NOT speak "Durable agent finished:"
+      const postSpoken = events
+        .slice(beforeDelegate)
+        .filter((e) => e.type === "talker_output" && !e.text?.includes("On it"));
+      expect(postSpoken.some((e) => e.text?.includes("Durable agent finished:"))).toBe(false);
+
+      ws.close();
+    });
   });
 });

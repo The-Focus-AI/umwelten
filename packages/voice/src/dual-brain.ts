@@ -30,6 +30,8 @@ export interface LiveFunctionCall {
   args: Record<string, unknown>;
 }
 
+export type LiveToolScheduling = "SILENT" | "WHEN_IDLE" | "INTERRUPT";
+
 export type LiveAuthCredential = {
   kind: "apiKey" | "ephemeralToken";
   token: string;
@@ -43,7 +45,12 @@ export interface LiveTalkerSession {
   sendAudio(pcm16: Buffer): void;
   sendText(text: string, opts?: { greeting?: boolean }): void;
   sendClientContent(turns: LiveContextTurn[], turnComplete?: boolean): void;
-  sendToolResponse(callId: string, name: string, result: unknown): void;
+  sendToolResponse(
+    callId: string,
+    name: string,
+    result: unknown,
+    scheduling?: LiveToolScheduling,
+  ): void;
   interrupt(): void;
   simulateGoAway?(): void;
   close(): void;
@@ -67,7 +74,7 @@ function liveToolDeclarations() {
     {
       name: "delegate_to_durable_agent",
       description:
-        "Delegate a multi-step engineering task, repository check, or tool workflow to the background DurableAgent.",
+        "Delegate a multi-step engineering task, background research lookup, or tool workflow to the background DurableAgent.",
       behavior: "NON_BLOCKING",
       parameters: {
         type: "OBJECT",
@@ -75,6 +82,11 @@ function liveToolDeclarations() {
           task: {
             type: "STRING",
             description: "Clear task description for the DurableAgent",
+          },
+          background: {
+            type: "BOOLEAN",
+            description:
+              "Set true for quiet background research/lookup that should NOT interrupt speech; set false only when the user is explicitly waiting for an immediate spoken answer.",
           },
         },
         required: ["task"],
@@ -278,10 +290,17 @@ export function createGeminiLiveTalker(
       if (turns.length === 0) return;
       sendJson({ clientContent: { turns, turnComplete } });
     },
-    sendToolResponse(callId, name, result) {
+    sendToolResponse(callId, name, result, scheduling) {
       sendJson({
         toolResponse: {
-          functionResponses: [{ id: callId, name, response: { result } }],
+          functionResponses: [
+            {
+              id: callId,
+              name,
+              response: { result },
+              ...(scheduling ? { scheduling } : {}),
+            },
+          ],
         },
       });
     },
@@ -392,10 +411,14 @@ export function createMockLiveTalker(
         cb.onTurnComplete();
       }
     },
-    sendToolResponse(_callId, _name, result) {
+    sendToolResponse(_callId, _name, result, scheduling) {
       if (closed || activeCancelled) return;
       const summary =
         typeof result === "string" ? result : JSON.stringify(result);
+      if (scheduling === "SILENT") {
+        contextTurns.push({ role: "user", parts: [{ text: summary }] });
+        return;
+      }
       cb.onOutputTranscript(`Durable agent finished: ${summary}`);
       cb.onAudio(makePcmTone(659.25, 200, 24000));
       cb.onTurnComplete();
@@ -429,7 +452,13 @@ export interface DualBrainLiveBridgeOptions {
   onDelegateTask?: (
     task: string,
     callId: string,
-  ) => Promise<{ text: string; answerEntryId?: unknown; conversationId?: number }>;
+    opts?: { background?: boolean },
+  ) => Promise<{
+    text: string;
+    answerEntryId?: unknown;
+    conversationId?: number;
+    scheduling?: LiveToolScheduling;
+  }>;
   /** Optional system instruction string or async resolver applied when opening/resuming the Talker. */
   systemInstruction?: string | (() => string | Promise<string>);
   /** Optional greeting prompt sent once when a new WebSocket voice session first becomes ready. */
@@ -466,7 +495,10 @@ export interface DualBrainLiveBridge {
     summary: string;
     conversationId?: number;
     subtaskId?: string;
+    mode?: "silent" | "interrupt";
   }) => void;
+  /** Silently inject background context into active talker sessions without interrupting speech (`turnComplete: false`). */
+  injectContext: (text: string) => void;
   initialize: () => Promise<void>;
   close: () => void;
 }
@@ -890,6 +922,7 @@ export function createDualBrainLiveBridge(
                   task: taskText,
                 });
               }
+              const backgroundRequested = call.args.background === true;
               void updateVoiceDoc(
                 conv,
                 (d) => {
@@ -898,10 +931,17 @@ export function createDualBrainLiveBridge(
                 },
                 ctx,
               )
-                .then((): Promise<{ text: string; answerEntryId?: unknown }> =>
-                  options.onDelegateTask
-                    ? options.onDelegateTask(taskText, call.id)
-                    : agent.ask(taskText, { conversation: conv, ctx }),
+                .then(
+                  (): Promise<{
+                    text: string;
+                    answerEntryId?: unknown;
+                    scheduling?: LiveToolScheduling;
+                  }> =>
+                    options.onDelegateTask
+                      ? options.onDelegateTask(taskText, call.id, {
+                          background: backgroundRequested,
+                        })
+                      : agent.ask(taskText, { conversation: conv, ctx }),
                 )
                 .then(async (res) => {
                   thinkerBusy = false;
@@ -930,7 +970,14 @@ export function createDualBrainLiveBridge(
                     });
                     ws.sendJson({ type: "thinker_state", status: "idle" });
                   }
-                  talker?.sendToolResponse(call.id, call.name, { answer: res.text });
+                  const scheduling: LiveToolScheduling =
+                    res.scheduling ?? (backgroundRequested ? "SILENT" : "WHEN_IDLE");
+                  talker?.sendToolResponse(
+                    call.id,
+                    call.name,
+                    { answer: res.text },
+                    scheduling,
+                  );
                   queueMicrotask(() => {
                     if (!thinkerBusy) activeDelegation = false;
                   });
@@ -1143,10 +1190,36 @@ export function createDualBrainLiveBridge(
       }
       for (const session of activeTalkers) {
         if (session.mode === "live") {
-          session.sendText(
-            `[Background subtask finished] ${alert.title}: ${alert.summary}. Briefly mention this to the user in one short sentence without calling any tools.`,
-          );
+          if (alert.mode === "silent") {
+            session.sendClientContent(
+              [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: `[Background note — do not interrupt] ${alert.title}: ${alert.summary}`,
+                    },
+                  ],
+                },
+              ],
+              false,
+            );
+          } else {
+            session.sendText(
+              `[Background subtask finished] ${alert.title}: ${alert.summary}. Briefly mention this to the user in one short sentence without calling any tools.`,
+            );
+          }
         }
+      }
+    },
+    injectContext(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      for (const session of activeTalkers) {
+        session.sendClientContent(
+          [{ role: "user", parts: [{ text: trimmed }] }],
+          false,
+        );
       }
     },
     async initialize() {
