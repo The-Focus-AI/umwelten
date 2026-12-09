@@ -248,10 +248,31 @@ export class PiSessionAdapter implements SessionAdapter {
 	async discoverProjects(): Promise<string[]> {
 		try {
 			const entries = await readdir(PI_SESSION_BASE, { withFileTypes: true });
-			return entries
-				.filter((e) => e.isDirectory())
-				.map((e) => this.decodeProjectPath(e.name))
-				.filter((p) => p.startsWith("/")); // valid absolute paths only
+			const projects: string[] = [];
+			for (const e of entries) {
+				if (!e.isDirectory()) continue;
+				const dir = join(PI_SESSION_BASE, e.name);
+				let resolved = this.decodeProjectPath(e.name);
+				try {
+					const files = (await readdir(dir)).filter((f) => f.endsWith(".jsonl"));
+					if (files[0]) {
+						const raw = await readFile(join(dir, files[0]), "utf-8");
+						const firstLine = raw.split("\n")[0];
+						if (firstLine) {
+							const header = JSON.parse(firstLine) as Partial<PiSessionHeader>;
+							if (header.type === "session" && header.cwd) {
+								resolved = header.cwd;
+							}
+						}
+					}
+				} catch {
+					// Fallback to decoded path
+				}
+				if (resolved.startsWith("/") && !projects.includes(resolved)) {
+					projects.push(resolved);
+				}
+			}
+			return projects;
 		} catch {
 			return [];
 		}
@@ -262,21 +283,42 @@ export class PiSessionAdapter implements SessionAdapter {
 	): Promise<SessionDiscoveryResult> {
 		const projectPath = options?.projectPath;
 		if (!projectPath) {
-			// Return sessions across all projects
-			const projects = await this.discoverProjects();
+			// Scan subdirectories directly without mangling hyphenated folder names
 			const allSessions: NormalizedSessionEntry[] = [];
-			for (const proj of projects) {
-				const result = await this.discoverSessions({
-					...options,
-					projectPath: proj,
-				});
-				allSessions.push(...result.sessions);
+			try {
+				const dirEntries = await readdir(PI_SESSION_BASE, { withFileTypes: true });
+				for (const d of dirEntries) {
+					if (!d.isDirectory()) continue;
+					const dir = join(PI_SESSION_BASE, d.name);
+					const fallbackProj = this.decodeProjectPath(d.name);
+					try {
+						const files = (await readdir(dir))
+							.filter((f) => f.endsWith(".jsonl"))
+							.sort()
+							.reverse();
+						for (const file of files) {
+							const entry = await this.parseSessionEntry(
+								join(dir, file),
+								fallbackProj,
+								false,
+							);
+							if (entry) allSessions.push(entry);
+						}
+					} catch {
+						// skip unreadable dir
+					}
+				}
+			} catch {
+				// PI_SESSION_BASE doesn't exist
 			}
+			const filteredAll = this.filterSessions(allSessions, options);
+			const limitAll = options?.limit ?? filteredAll.length;
+			const limitedAll = filteredAll.slice(0, limitAll);
 			return {
-				sessions: allSessions,
+				sessions: limitedAll,
 				source: SOURCE,
-				totalCount: allSessions.length,
-				hasMore: false,
+				totalCount: filteredAll.length,
+				hasMore: limitedAll.length < filteredAll.length,
 			};
 		}
 
@@ -530,15 +572,18 @@ export class PiSessionAdapter implements SessionAdapter {
 				}
 			}
 
+			const resolvedProjectPath = isLocal ? projectPath : header.cwd || projectPath;
+
 			return {
 				id: sessionId,
 				source: SOURCE,
 				sourceId: header.id,
-				projectPath,
+				projectPath: resolvedProjectPath,
 				created: header.timestamp,
 				modified: this.extractModifiedTime(lines),
 				messageCount,
 				firstPrompt: this.extractFirstPrompt(lines),
+				location: "local",
 				metrics: {
 					userMessages,
 					assistantMessages,
@@ -610,6 +655,9 @@ export class PiSessionAdapter implements SessionAdapter {
 		const isLocal = filePath.startsWith(this.localSessionDir(projectPath));
 		const sessionId = this.buildSessionId(filePath, projectPath, isLocal);
 		const filename = filePath.split(sep).pop() ?? "";
+		const resolvedProjectPath = isLocal
+			? projectPath
+			: parsed.header.cwd || projectPath;
 
 		const messages = this.entriesToMessages(parsed);
 
@@ -617,13 +665,14 @@ export class PiSessionAdapter implements SessionAdapter {
 			id: sessionId,
 			source: SOURCE,
 			sourceId: parsed.header.id,
-			projectPath,
-			gitRepo: projectPath.split(sep).pop(),
+			projectPath: resolvedProjectPath,
+			gitRepo: resolvedProjectPath.split(sep).pop(),
 			created: parsed.header.timestamp,
 			modified: this.extractModifiedTimeFromParsed(parsed),
 			messages,
 			messageCount: messages.length,
 			firstPrompt: this.extractFirstPromptFromParsed(parsed),
+			location: "local",
 			sourceData: {
 				filename,
 				displayName: parsed.displayName,

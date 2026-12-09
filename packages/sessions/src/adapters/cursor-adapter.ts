@@ -10,7 +10,7 @@
 
 import { homedir, platform } from 'node:os';
 import { join, basename, resolve } from 'node:path';
-import { readdir, readFile, access } from 'node:fs/promises';
+import { readdir, readFile, access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import Database from 'better-sqlite3';
 
@@ -47,6 +47,12 @@ interface CursorComposerData {
   selectedComposerIds?: string[];
 }
 
+interface GlobalStorageReader {
+  mtimeMs: number;
+  getComposerPromptAndCount(composerId: string): { firstPrompt: string; messageCount: number } | null;
+  close(): void;
+}
+
 /**
  * Cursor session adapter implementation
  */
@@ -55,8 +61,16 @@ export class CursorAdapter implements SessionAdapter {
   readonly displayName = 'Cursor';
 
   private cursorStoragePath: string;
+  private workspaceCache = new Map<
+    string,
+    { dbMtimeMs: number; globalMtimeMs: number; entries: NormalizedSessionEntry[] }
+  >();
 
-  constructor() {
+  constructor(cursorStoragePath?: string) {
+    if (cursorStoragePath) {
+      this.cursorStoragePath = cursorStoragePath;
+      return;
+    }
     // Platform-specific storage paths
     const os = platform();
     if (os === 'darwin') {
@@ -109,47 +123,72 @@ export class CursorAdapter implements SessionAdapter {
     }
   }
 
-  /** Read first prompt and message count for a composer from globalStorage (cursorDiskKV). */
-  private async getComposerPromptAndCount(composerId: string): Promise<{ firstPrompt: string; messageCount: number } | null> {
-    const globalPath = this.getGlobalStorageDbPath();
+  private readComposerFromStmt(
+    stmt: Database.Statement,
+    composerId: string,
+  ): { firstPrompt: string; messageCount: number } | null {
     try {
-      await access(globalPath, constants.R_OK);
+      const row = stmt.get(`composerData:${composerId}`) as { value: Buffer | string } | undefined;
+      if (!row) return null;
+      const data = JSON.parse(row.value.toString()) as {
+        fullConversationHeadersOnly?: Array<{ bubbleId: string; type: number }>;
+      };
+      const headers = data.fullConversationHeadersOnly;
+      if (!Array.isArray(headers) || headers.length === 0) {
+        return { firstPrompt: '', messageCount: 0 };
+      }
+      const firstUser = headers.find((h) => h.type === 1);
+      let firstPrompt = '';
+      if (firstUser?.bubbleId) {
+        const bubbleRow = stmt.get(`bubbleId:${composerId}:${firstUser.bubbleId}`) as
+          | { value: Buffer | string }
+          | undefined;
+        if (bubbleRow) {
+          const bubble = JSON.parse(bubbleRow.value.toString()) as { richText?: string };
+          if (typeof bubble.richText === 'string') {
+            firstPrompt = this.extractTextFromRichText(bubble.richText);
+          }
+        }
+      }
+      return { firstPrompt, messageCount: headers.length };
     } catch {
       return null;
     }
+  }
+
+  /** Open globalStorage/state.vscdb once with a prepared statement for batch discovery. */
+  private async openGlobalStorageReader(): Promise<GlobalStorageReader | null> {
+    const globalPath = this.getGlobalStorageDbPath();
     try {
+      const st = await stat(globalPath);
       const db = new Database(globalPath, { readonly: true });
       try {
-        const row = db
-          .prepare('SELECT value FROM cursorDiskKV WHERE key = ?')
-          .get(`composerData:${composerId}`) as { value: Buffer | string } | undefined;
-        if (!row) return null;
-        const data = JSON.parse(row.value.toString()) as {
-          fullConversationHeadersOnly?: Array<{ bubbleId: string; type: number }>;
+        const stmt = db.prepare('SELECT value FROM cursorDiskKV WHERE key = ?');
+        return {
+          mtimeMs: st.mtimeMs,
+          getComposerPromptAndCount: (composerId: string) =>
+            this.readComposerFromStmt(stmt, composerId),
+          close: () => {
+            db.close();
+          },
         };
-        const headers = data.fullConversationHeadersOnly;
-        if (!Array.isArray(headers) || headers.length === 0) {
-          return { firstPrompt: '', messageCount: 0 };
-        }
-        const firstUser = headers.find((h) => h.type === 1);
-        let firstPrompt = '';
-        if (firstUser?.bubbleId) {
-          const bubbleRow = db
-            .prepare('SELECT value FROM cursorDiskKV WHERE key = ?')
-            .get(`bubbleId:${composerId}:${firstUser.bubbleId}`) as { value: Buffer | string } | undefined;
-          if (bubbleRow) {
-            const bubble = JSON.parse(bubbleRow.value.toString()) as { richText?: string };
-            if (typeof bubble.richText === 'string') {
-              firstPrompt = this.extractTextFromRichText(bubble.richText);
-            }
-          }
-        }
-        return { firstPrompt, messageCount: headers.length };
-      } finally {
+      } catch {
         db.close();
+        return null;
       }
     } catch {
       return null;
+    }
+  }
+
+  /** Read first prompt and message count for a composer from globalStorage (cursorDiskKV). */
+  private async getComposerPromptAndCount(composerId: string): Promise<{ firstPrompt: string; messageCount: number } | null> {
+    const reader = await this.openGlobalStorageReader();
+    if (!reader) return null;
+    try {
+      return reader.getComposerPromptAndCount(composerId);
+    } finally {
+      reader.close();
     }
   }
 
@@ -200,6 +239,7 @@ export class CursorAdapter implements SessionAdapter {
       ? this.normalizeProjectPath(options.projectPath)
       : undefined;
 
+    const globalReader = await this.openGlobalStorageReader();
     try {
       const workspaceDirs = await readdir(this.cursorStoragePath, { withFileTypes: true });
 
@@ -219,12 +259,14 @@ export class CursorAdapter implements SessionAdapter {
           }
         }
 
-        // Read sessions from this workspace
-        const sessions = await this.readWorkspaceSessions(workspacePath);
+        // Read sessions from this workspace using shared globalReader + mtime cache
+        const sessions = await this.readWorkspaceSessions(workspacePath, globalReader);
         allSessions.push(...sessions);
       }
     } catch {
       // Storage not available
+    } finally {
+      globalReader?.close();
     }
 
     // Apply filters
@@ -297,6 +339,8 @@ export class CursorAdapter implements SessionAdapter {
 
     try {
       await access(dbPath, constants.R_OK);
+      const dbStat = await stat(dbPath);
+      const dbMtimeIso = new Date(dbStat.mtimeMs).toISOString();
       const db = new Database(dbPath, { readonly: true });
 
       try {
@@ -322,13 +366,12 @@ export class CursorAdapter implements SessionAdapter {
         if (composerId) {
           const composer = composers.find((c) => c.composerId === composerId);
           if (!composer) {
-            db.close();
             return null;
           }
           const ts = composer.updatedAt ?? composer.createdAt;
           const created = composer.createdAt
             ? new Date(composer.createdAt).toISOString()
-            : new Date().toISOString();
+            : dbMtimeIso;
           const modified = ts ? new Date(ts).toISOString() : created;
 
           // Load message count and first prompt from globalStorage (same as list view)
@@ -351,6 +394,7 @@ export class CursorAdapter implements SessionAdapter {
             messages: [],
             messageCount,
             firstPrompt,
+            location: 'local',
             metrics: { userMessages: 0, assistantMessages: 0, toolCalls: 0 },
             sourceData: { workspaceHash, composerId },
           };
@@ -360,7 +404,7 @@ export class CursorAdapter implements SessionAdapter {
         const firstComposer = composers[0];
         const created = firstComposer?.createdAt
           ? new Date(firstComposer.createdAt).toISOString()
-          : new Date().toISOString();
+          : dbMtimeIso;
 
         const metrics: SessionMetrics = {
           userMessages: messages.filter((m) => m.role === 'user').length,
@@ -379,6 +423,7 @@ export class CursorAdapter implements SessionAdapter {
           messages,
           messageCount: messages.length,
           firstPrompt: prompts[0]?.text || '',
+          location: 'local',
           metrics,
           sourceData: { workspaceHash, composerCount: composers.length },
         };
@@ -466,12 +511,24 @@ export class CursorAdapter implements SessionAdapter {
     return undefined;
   }
 
-  private async readWorkspaceSessions(workspacePath: string): Promise<NormalizedSessionEntry[]> {
+  private async readWorkspaceSessions(
+    workspacePath: string,
+    globalReader?: GlobalStorageReader | null,
+  ): Promise<NormalizedSessionEntry[]> {
     const dbPath = join(workspacePath, 'state.vscdb');
     const sessions: NormalizedSessionEntry[] = [];
 
     try {
-      await access(dbPath, constants.R_OK);
+      const dbStat = await stat(dbPath);
+      const dbMtimeMs = dbStat.mtimeMs;
+      const dbMtimeIso = new Date(dbMtimeMs).toISOString();
+      const globalMtimeMs = globalReader?.mtimeMs ?? 0;
+
+      const cached = this.workspaceCache.get(workspacePath);
+      if (cached && cached.dbMtimeMs === dbMtimeMs && cached.globalMtimeMs === globalMtimeMs) {
+        return cached.entries;
+      }
+
       const db = new Database(dbPath, { readonly: true });
 
       try {
@@ -503,15 +560,22 @@ export class CursorAdapter implements SessionAdapter {
             const ts = composer.updatedAt ?? composer.createdAt;
             const created = composer.createdAt
               ? new Date(composer.createdAt).toISOString()
-              : new Date().toISOString();
+              : dbMtimeIso;
             const modified = ts ? new Date(ts).toISOString() : created;
 
             let messageCount = 0;
             let firstPrompt = '';
-            const enriched = await this.getComposerPromptAndCount(composer.composerId);
+            const enriched = globalReader
+              ? globalReader.getComposerPromptAndCount(composer.composerId)
+              : await this.getComposerPromptAndCount(composer.composerId);
             if (enriched) {
               messageCount = enriched.messageCount;
               firstPrompt = enriched.firstPrompt;
+            }
+
+            // Skip empty ghost composers (no prompt and no messages)
+            if (messageCount === 0 && firstPrompt.trim().length === 0) {
+              continue;
             }
 
             sessions.push({
@@ -523,24 +587,33 @@ export class CursorAdapter implements SessionAdapter {
               modified,
               messageCount,
               firstPrompt,
+              location: 'local',
               metrics: { userMessages: 0, assistantMessages: 0, toolCalls: 0 },
             });
           }
         } else if (prompts.length > 0) {
-          const created = new Date().toISOString();
           sessions.push({
             id: `cursor:${workspaceHash}`,
             source: this.source,
             sourceId: workspaceHash,
             projectPath,
-            created,
-            modified: created,
+            created: dbMtimeIso,
+            modified: dbMtimeIso,
             messageCount: prompts.length,
             firstPrompt: prompts[0]?.text?.slice(0, 200) || '',
+            location: 'local',
           });
         }
       } finally {
         db.close();
+      }
+
+      if (globalReader !== undefined) {
+        this.workspaceCache.set(workspacePath, {
+          dbMtimeMs,
+          globalMtimeMs,
+          entries: sessions,
+        });
       }
     } catch {
       // Database not available or not readable

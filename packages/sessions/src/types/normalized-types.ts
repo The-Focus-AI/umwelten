@@ -17,6 +17,9 @@ export type SessionSource =
 	| "windsurf"
 	| "aider"
 	| "antigravity"
+	| "codex"
+	| "gemini-cli"
+	| "opencode"
 	| "native"
 	| "pi"
 	| "pi-durable"
@@ -147,6 +150,12 @@ export interface NormalizedSession {
 	/** Whether this is a sidechain/branch conversation */
 	isSidechain?: boolean;
 
+	/** Source location scope: local machine or remote/cloud service */
+	location?: "local" | "cloud";
+
+	/** Optional human-readable host label (e.g. "local", "cursor-cloud", "gaia:prod") */
+	hostLabel?: string;
+
 	/** Preserve source-specific data */
 	sourceData?: Record<string, unknown>;
 }
@@ -166,6 +175,8 @@ export interface NormalizedSessionEntry {
 	firstPrompt: string;
 	metrics?: SessionMetrics;
 	isSidechain?: boolean;
+	location?: "local" | "cloud";
+	hostLabel?: string;
 	/** Preserve source-specific data (e.g. fullPath for Claude Code, workspaceHash for Cursor). */
 	sourceData?: Record<string, unknown>;
 }
