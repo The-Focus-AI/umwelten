@@ -996,7 +996,7 @@ export function createDualBrainLiveBridge(
       };
 
       if (live) {
-        let cred: LiveAuthCredential | null = null;
+        let cred: LiveAuthCredential | null;
         try {
           if (options.getLiveAuth) {
             cred = await options.getLiveAuth();
