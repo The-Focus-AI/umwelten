@@ -40,18 +40,19 @@ export function voicePanelDir(panel: VoicePanelId): string {
 
 /**
  * Serve the shared browser AudioWorklet helper (`components/lib/audio-worklets.js`)
- * at `/api/voice/audio-worklets.js`.
+ * at `/api/voice/audio-worklets.js` (or a custom `expectedPath`).
  */
 export async function serveVoiceAudioWorklets(
   req: IncomingMessage,
   res: ServerResponse,
   pathname?: string,
+  expectedPath = "/api/voice/audio-worklets.js",
 ): Promise<boolean> {
   const resolvedPath =
     pathname ?? new URL(req.url ?? "/", "http://127.0.0.1").pathname;
   if (
     (req.method !== "GET" && req.method !== "HEAD") ||
-    resolvedPath !== "/api/voice/audio-worklets.js"
+    resolvedPath !== expectedPath
   ) {
     return false;
   }

@@ -16,6 +16,7 @@ import { DurableAgent } from "@umwelten/agent";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
 import {
+  createDualBrainLiveBridge,
   createVoiceExtension,
   extractNewTranscriptTurn,
   handleVoiceBargeIn,
@@ -25,6 +26,7 @@ import {
   VoiceMetaEntry,
   voiceComponentsDir,
   voicePanelDir,
+  type DualBrainTurnEvent,
 } from "./index.js";
 
 function modelsWithFaux(faux: ReturnType<typeof fauxProvider>) {
@@ -36,13 +38,19 @@ function modelsWithFaux(faux: ReturnType<typeof fauxProvider>) {
 describe("@umwelten/voice", () => {
   const agentsToClose: DurableAgent[] = [];
   const serversToClose: Server[] = [];
+  const bridgesToClose: Array<{ close: () => void }> = [];
 
   afterEach(async () => {
+    while (bridgesToClose.length > 0) {
+      bridgesToClose.pop()!.close();
+    }
     while (agentsToClose.length > 0) {
       await agentsToClose.pop()!.close().catch(() => {});
     }
     while (serversToClose.length > 0) {
-      await new Promise<void>((resolve) => serversToClose.pop()!.close(() => resolve()));
+      const srv = serversToClose.pop()!;
+      srv.closeAllConnections?.();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
   });
 
@@ -342,6 +350,136 @@ describe("@umwelten/voice", () => {
 
       const missRes = await fetch(`${base}/api/voice/other.js`);
       expect(missRes.status).toBe(404);
+    });
+
+    it("supports custom audioWorkletsPath for Front-Door mounts", async () => {
+      const srv = createServer(async (req, res) => {
+        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        if (await serveVoiceAudioWorklets(req, res, pathname, "/voice/audio-worklets.js")) {
+          return;
+        }
+        res.writeHead(404);
+        res.end("not found");
+      });
+      serversToClose.push(srv);
+
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const addr = srv.address() as { port: number };
+      const base = `http://127.0.0.1:${addr.port}`;
+
+      expect((await fetch(`${base}/voice/audio-worklets.js`)).status).toBe(200);
+      expect((await fetch(`${base}/api/voice/audio-worklets.js`)).status).toBe(404);
+    });
+  });
+
+  describe("createDualBrainLiveBridge hooks", () => {
+    it("supports custom systemInstruction, one-shot greetingPrompt, onTurnFinished, and custom routes", async () => {
+      const faux = fauxProvider({
+        provider: "faux-db-hooks",
+        models: [{ id: "m1" }],
+      });
+      faux.setResponses([fauxAssistantMessage("ok")]);
+
+      const turns: DualBrainTurnEvent[] = [];
+      let systemCalls = 0;
+      let greetingCalls = 0;
+
+      let agent!: DurableAgent;
+      const bridge = createDualBrainLiveBridge({
+        getAgent: () => agent,
+        live: false,
+        wsPath: "/voice/live",
+        statusPath: "/voice/status",
+        audioWorkletsPath: "/voice/audio-worklets.js",
+        systemInstruction: () => {
+          systemCalls += 1;
+          return `Custom Familiar prompt #${systemCalls}`;
+        },
+        greetingPrompt: () => {
+          greetingCalls += 1;
+          return "Greet the user and start question 1.";
+        },
+        onTurnFinished: (turn) => {
+          turns.push(turn);
+        },
+      });
+
+      agent = await DurableAgent.open({
+        id: "dual-brain-hooks-test",
+        storage: new MemoryStorage(),
+        models: modelsWithFaux(faux),
+        model: { provider: "faux-db-hooks", modelId: "m1" },
+        tools: bridge.tools,
+        extensions: [bridge.extension],
+      });
+      agentsToClose.push(agent);
+      bridgesToClose.push(bridge);
+      await bridge.initialize();
+
+      const srv = createServer(async (req, res) => {
+        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        if (await bridge.extraApiHandler(req, res, pathname)) return;
+        res.writeHead(404);
+        res.end("not found");
+      });
+      srv.on("upgrade", (req, socket, head) => {
+        if (!bridge.onUpgrade(req, socket, head)) socket.destroy();
+      });
+      serversToClose.push(srv);
+
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const addr = srv.address() as { port: number };
+      const base = `http://127.0.0.1:${addr.port}`;
+
+      expect((await fetch(`${base}/voice/audio-worklets.js`)).status).toBe(200);
+      expect((await fetch(`${base}/voice/status`)).status).toBe(200);
+
+      const ws = new WebSocket(`${base.replace(/^http/, "ws")}/voice/live`);
+      const events: Array<{ type: string; [k: string]: unknown }> = [];
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          events.push(JSON.parse(ev.data) as { type: string; [k: string]: unknown });
+        }
+      };
+
+      const waitFor = async (pred: (e: { type: string; [k: string]: unknown }) => boolean, from = 0) => {
+        const deadline = Date.now() + 4000;
+        while (Date.now() < deadline) {
+          const idx = events.findIndex((e, i) => i >= from && pred(e));
+          if (idx >= 0) return { idx, event: events[idx]! };
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        throw new Error(`Timeout waiting for WS event from ${from}`);
+      };
+
+      await waitFor((e) => e.type === "ready");
+      // Initial greeting turn should fire once and not emit talker_input or invoke onTurnFinished
+      await waitFor((e) => e.type === "turn_done");
+      expect(greetingCalls).toBe(1);
+      expect(events.some((e) => e.type === "talker_input")).toBe(false);
+      expect(turns).toHaveLength(0);
+
+      // User utterance invokes onTurnFinished after turn_done
+      const afterGreeting = events.length;
+      ws.send(JSON.stringify({ type: "utterance", text: "I enjoy music and hiking." }));
+      await waitFor((e) => e.type === "turn_done", afterGreeting);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(turns).toHaveLength(1);
+      expect(turns[0]!.userText).toBe("I enjoy music and hiking.");
+      expect(turns[0]!.delegated).toBe(false);
+      expect(turns[0]!.interrupted).toBe(false);
+
+      // GoAway reconnect should re-resolve systemInstruction, NOT re-fire greetingPrompt
+      const beforeGoAway = events.length;
+      ws.send(JSON.stringify({ type: "simulate_goaway" }));
+      const ga = await waitFor((e) => e.type === "goaway", beforeGoAway);
+      await waitFor((e) => e.type === "ready", ga.idx);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(systemCalls).toBeGreaterThanOrEqual(2);
+      expect(greetingCalls).toBe(1);
+
+      ws.close();
+      bridge.close();
     });
   });
 });
