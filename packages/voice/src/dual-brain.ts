@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
+import WsClient from "ws";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { observeLiveGeneration, type DurableAgent } from "@umwelten/agent";
@@ -29,13 +30,27 @@ export interface LiveFunctionCall {
   args: Record<string, unknown>;
 }
 
+export type LiveToolScheduling = "SILENT" | "WHEN_IDLE" | "INTERRUPT";
+
+export type LiveAuthCredential = {
+  kind: "apiKey" | "ephemeralToken";
+  token: string;
+};
+
 export interface LiveTalkerSession {
   readonly mode: "mock" | "live";
+  readonly authKindUsed?: "apiKey" | "ephemeralToken";
   readonly resumptionHandleUsed: string;
+  readonly systemInstructionUsed?: string;
   sendAudio(pcm16: Buffer): void;
-  sendText(text: string): void;
+  sendText(text: string, opts?: { greeting?: boolean }): void;
   sendClientContent(turns: LiveContextTurn[], turnComplete?: boolean): void;
-  sendToolResponse(callId: string, name: string, result: unknown): void;
+  sendToolResponse(
+    callId: string,
+    name: string,
+    result: unknown,
+    scheduling?: LiveToolScheduling,
+  ): void;
   interrupt(): void;
   simulateGoAway?(): void;
   close(): void;
@@ -59,7 +74,7 @@ function liveToolDeclarations() {
     {
       name: "delegate_to_durable_agent",
       description:
-        "Delegate a multi-step engineering task, repository check, or tool workflow to the background DurableAgent.",
+        "Delegate a multi-step engineering task, background research lookup, or tool workflow to the background DurableAgent.",
       behavior: "NON_BLOCKING",
       parameters: {
         type: "OBJECT",
@@ -67,6 +82,11 @@ function liveToolDeclarations() {
           task: {
             type: "STRING",
             description: "Clear task description for the DurableAgent",
+          },
+          background: {
+            type: "BOOLEAN",
+            description:
+              "Set true for quiet background research/lookup that should NOT interrupt speech; set false only when the user is explicitly waiting for an immediate spoken answer.",
           },
         },
         required: ["task"],
@@ -97,25 +117,42 @@ function liveToolDeclarations() {
   ];
 }
 
+function defaultTalkerSystemInstruction(voiceName: string): string {
+  return (
+    "You are a fast, friendly voice front-end paired with a background DurableAgent. " +
+    `Your current speaking voice is ${voiceName}. ` +
+    "Answer quick chitchat directly, call delegate_to_durable_agent (NON_BLOCKING) for checks or multi-step work while speaking short status fillers, " +
+    "and only call set_voice (NON_BLOCKING) when the user asks to switch to a DIFFERENT voice — never call set_voice for your current voice."
+  );
+}
+
 /**
- * Connect a real Gemini 3.8 Live (`BidiGenerateContent`) WebSocket Fast Talker
- * paired with `NON_BLOCKING` declarations for delegating durable work.
+ * Connect a real Gemini 3.8 Live (`BidiGenerateContent` / `BidiGenerateContentConstrained`)
+ * WebSocket Fast Talker paired with `NON_BLOCKING` declarations for delegating durable work.
  */
 export function createGeminiLiveTalker(
-  apiKey: string,
+  auth: string | LiveAuthCredential,
   resumptionHandle: string,
   voiceName: string,
   cb: LiveTalkerCallbacks,
+  systemInstruction?: string,
 ): LiveTalkerSession {
-  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
-  const gws = new WebSocket(wsUrl);
+  const cred: LiveAuthCredential =
+    typeof auth === "string" ? { kind: "apiKey", token: auth } : auth;
+  const wsUrl =
+    cred.kind === "ephemeralToken"
+      ? `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(cred.token)}`
+      : `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(cred.token)}`;
+  const gws = new WsClient(wsUrl);
   let ready = false;
   let closing = false;
   const pending: string[] = [];
+  const effectiveSystemInstruction =
+    systemInstruction?.trim() || defaultTalkerSystemInstruction(voiceName);
 
   const sendJson = (obj: unknown) => {
     const raw = JSON.stringify(obj);
-    if (ready && gws.readyState === WebSocket.OPEN) gws.send(raw);
+    if (ready && gws.readyState === WsClient.OPEN) gws.send(raw);
     else if (pending.length < 40) pending.push(raw);
   };
 
@@ -134,11 +171,7 @@ export function createGeminiLiveTalker(
         systemInstruction: {
           parts: [
             {
-              text:
-                "You are a fast, friendly voice front-end paired with a background DurableAgent. " +
-                `Your current speaking voice is ${voiceName}. ` +
-                "Answer quick chitchat directly, call delegate_to_durable_agent (NON_BLOCKING) for checks or multi-step work while speaking short status fillers, " +
-                "and only call set_voice (NON_BLOCKING) when the user asks to switch to a DIFFERENT voice — never call set_voice for your current voice.",
+              text: effectiveSystemInstruction,
             },
           ],
         },
@@ -177,7 +210,7 @@ export function createGeminiLiveTalker(
       if (msg.setupComplete && !ready) {
         ready = true;
         for (const raw of pending.splice(0)) {
-          if (gws.readyState === WebSocket.OPEN) gws.send(raw);
+          if (gws.readyState === WsClient.OPEN) gws.send(raw);
         }
         cb.onReady();
       }
@@ -220,7 +253,13 @@ export function createGeminiLiveTalker(
     }
   };
 
-  gws.onerror = () => cb.onError("Gemini Live WebSocket error");
+  gws.onerror = (ev) => {
+    if (!closing) {
+      cb.onError(
+        `Gemini Live WebSocket error${ev.message ? `: ${ev.message}` : ""}`,
+      );
+    }
+  };
   gws.onclose = (ev) => {
     if (!closing && ev.code !== 1000) {
       cb.onError(
@@ -231,7 +270,9 @@ export function createGeminiLiveTalker(
 
   return {
     mode: "live",
+    authKindUsed: cred.kind,
     resumptionHandleUsed: resumptionHandle,
+    systemInstructionUsed: effectiveSystemInstruction,
     sendAudio(pcm16) {
       sendJson({
         realtimeInput: {
@@ -249,10 +290,17 @@ export function createGeminiLiveTalker(
       if (turns.length === 0) return;
       sendJson({ clientContent: { turns, turnComplete } });
     },
-    sendToolResponse(callId, name, result) {
+    sendToolResponse(callId, name, result, scheduling) {
       sendJson({
         toolResponse: {
-          functionResponses: [{ id: callId, name, response: { result } }],
+          functionResponses: [
+            {
+              id: callId,
+              name,
+              response: { result },
+              ...(scheduling ? { scheduling } : {}),
+            },
+          ],
         },
       });
     },
@@ -276,11 +324,14 @@ export function createMockLiveTalker(
   resumptionHandle: string,
   voiceName: string,
   cb: LiveTalkerCallbacks,
+  systemInstruction?: string,
 ): LiveTalkerSession {
   let seq = 0;
   let closed = false;
   let activeCancelled = false;
   const contextTurns: LiveContextTurn[] = [];
+  const effectiveSystemInstruction =
+    systemInstruction?.trim() || defaultTalkerSystemInstruction(voiceName);
 
   queueMicrotask(() => {
     if (closed) return;
@@ -292,18 +343,21 @@ export function createMockLiveTalker(
   return {
     mode: "mock",
     resumptionHandleUsed: resumptionHandle,
+    systemInstructionUsed: effectiveSystemInstruction,
     sendAudio() {
       // In mock mode, mic PCM audio frames keep stream alive; explicit text triggers turns.
     },
     sendClientContent(turns) {
       contextTurns.push(...turns);
     },
-    sendText(text) {
+    sendText(text, opts) {
       if (closed) return;
       activeCancelled = false;
-      cb.onInputTranscript(text);
+      if (!opts?.greeting) {
+        cb.onInputTranscript(text);
+      }
 
-      if (/switch.*voice|change.*voice/i.test(text)) {
+      if (!opts?.greeting && /switch.*voice|change.*voice/i.test(text)) {
         const target =
           GEMINI_VOICES.find((v) =>
             new RegExp(`\\b${v.name}\\b`, "i").test(text),
@@ -321,6 +375,7 @@ export function createMockLiveTalker(
       }
 
       const needsThinker =
+        !opts?.greeting &&
         /check|run|audit|delegate|project|status|build|fix|test|\[HOLD/i.test(
           text,
         );
@@ -356,10 +411,14 @@ export function createMockLiveTalker(
         cb.onTurnComplete();
       }
     },
-    sendToolResponse(_callId, _name, result) {
+    sendToolResponse(_callId, _name, result, scheduling) {
       if (closed || activeCancelled) return;
       const summary =
         typeof result === "string" ? result : JSON.stringify(result);
+      if (scheduling === "SILENT") {
+        contextTurns.push({ role: "user", parts: [{ text: summary }] });
+        return;
+      }
       cb.onOutputTranscript(`Durable agent finished: ${summary}`);
       cb.onAudio(makePcmTone(659.25, 200, 24000));
       cb.onTurnComplete();
@@ -378,6 +437,13 @@ export function createMockLiveTalker(
   };
 }
 
+export interface DualBrainTurnEvent {
+  userText: string;
+  assistantText: string;
+  delegated: boolean;
+  interrupted: boolean;
+}
+
 export interface DualBrainLiveBridgeOptions {
   getAgent: () => DurableAgent;
   /** Optional resolver for a dedicated voice conversation (defaults to `agent.root(ctx)`). */
@@ -386,7 +452,21 @@ export interface DualBrainLiveBridgeOptions {
   onDelegateTask?: (
     task: string,
     callId: string,
-  ) => Promise<{ text: string; answerEntryId?: unknown; conversationId?: number }>;
+    opts?: { background?: boolean },
+  ) => Promise<{
+    text: string;
+    answerEntryId?: unknown;
+    conversationId?: number;
+    scheduling?: LiveToolScheduling;
+  }>;
+  /** Optional system instruction string or async resolver applied when opening/resuming the Talker. */
+  systemInstruction?: string | (() => string | Promise<string>);
+  /** Optional greeting prompt sent once when a new WebSocket voice session first becomes ready. */
+  greetingPrompt?: string | (() => string | undefined | Promise<string | undefined>);
+  /** Optional callback invoked after a spoken turn is finalized and mirrored. */
+  onTurnFinished?: (turn: DualBrainTurnEvent) => void | Promise<void>;
+  /** Optional credential resolver for live voice (supports raw API keys or ephemeral tokens). */
+  getLiveAuth?: () => Promise<LiveAuthCredential | null> | LiveAuthCredential | null;
   live?: boolean;
   initialVoice?: string;
   persisted?: boolean;
@@ -394,6 +474,7 @@ export interface DualBrainLiveBridgeOptions {
   prototype?: string;
   wsPath?: string;
   statusPath?: string;
+  audioWorkletsPath?: string;
   ctx?: Context;
 }
 
@@ -414,7 +495,10 @@ export interface DualBrainLiveBridge {
     summary: string;
     conversationId?: number;
     subtaskId?: string;
+    mode?: "silent" | "interrupt";
   }) => void;
+  /** Silently inject background context into active talker sessions without interrupting speech (`turnComplete: false`). */
+  injectContext: (text: string) => void;
   initialize: () => Promise<void>;
   close: () => void;
 }
@@ -433,6 +517,8 @@ export function createDualBrainLiveBridge(
   const prototype = options.prototype ?? "voice-live-dual-brain";
   const wsPath = options.wsPath ?? "/api/voice-live";
   const statusPath = options.statusPath ?? "/api/voice-live/status";
+  const audioWorkletsPath =
+    options.audioWorkletsPath ?? "/api/voice/audio-worklets.js";
   const activeSockets = new Set<WsConnection>();
   const activeTalkers = new Set<LiveTalkerSession>();
   const voiceListeners = new Set<
@@ -480,6 +566,9 @@ export function createDualBrainLiveBridge(
     let pendingInputText = "";
     let pendingOutputText = "";
     let turnDelegated = false;
+    let delegatedInputText = "";
+    let greetingPending = Boolean(options.greetingPrompt);
+    let greetingTurnActive = false;
     const skipSyncQueue: string[] = [];
     let mirrorQueue: Promise<void> = Promise.resolve();
     const enqueueMirror = (fn: () => Promise<void>) => {
@@ -528,6 +617,7 @@ export function createDualBrainLiveBridge(
     const openTalker = async (openOpts?: {
       resetResumption?: boolean;
       announceVoice?: string;
+      isGoAwayReconnect?: boolean;
     }) => {
       if (talker) {
         activeTalkers.delete(talker);
@@ -540,6 +630,10 @@ export function createDualBrainLiveBridge(
       const hydratedTurns = savedHandle
         ? []
         : (await loadRecentLiveTurns(conv, 20, ctx)).turns;
+      const resolvedSystemInstruction =
+        typeof options.systemInstruction === "function"
+          ? await options.systemInstruction()
+          : options.systemInstruction;
 
       const callbacks: LiveTalkerCallbacks = {
         onReady() {
@@ -568,12 +662,34 @@ export function createDualBrainLiveBridge(
             talker.sendText(
               `Your speaking voice is already active as ${openOpts.announceVoice}. Do not call any tools. Speak one short friendly sentence saying hello in your new voice.`,
             );
+          } else if (
+            greetingPending &&
+            !openOpts?.resetResumption &&
+            !openOpts?.isGoAwayReconnect &&
+            options.greetingPrompt
+          ) {
+            greetingPending = false;
+            void Promise.resolve(
+              typeof options.greetingPrompt === "function"
+                ? options.greetingPrompt()
+                : options.greetingPrompt,
+            )
+              .then((greeting) => {
+                const trimmed = greeting?.trim();
+                if (!trimmed || !talker || !ws.isOpen()) return;
+                greetingTurnActive = true;
+                talker.sendText(trimmed, { greeting: true });
+              })
+              .catch(() => {
+                greetingTurnActive = false;
+              });
           }
         },
         onAudio(pcm24k) {
           if (ws.isOpen()) ws.sendBinary(pcm24k);
         },
         onInputTranscript(chunk) {
+          if (greetingTurnActive) return;
           pendingInputText += chunk;
           if (ws.isOpen()) {
             ws.sendJson({
@@ -621,16 +737,21 @@ export function createDualBrainLiveBridge(
         },
         onGoAway(reason) {
           if (ws.isOpen()) ws.sendJson({ type: "goaway", reason });
-          void openTalker();
+          void openTalker({ isGoAwayReconnect: true });
         },
         onInterrupted() {
           const wasDelegated = turnDelegated;
-          const inText = !wasDelegated ? pendingInputText.trim() : "";
+          const wasGreeting = greetingTurnActive;
+          const inText =
+            wasGreeting || wasDelegated ? "" : pendingInputText.trim();
           const outText = !wasDelegated ? pendingOutputText.trim() : "";
+          const rawDelegatedIn = delegatedInputText;
           const modelId = talker?.mode === "live" ? "gemini-3.8-live" : "mock-live";
           pendingInputText = "";
           pendingOutputText = "";
           turnDelegated = false;
+          delegatedInputText = "";
+          greetingTurnActive = false;
 
           void enqueueMirror(async () => {
             if (inText) {
@@ -668,17 +789,32 @@ export function createDualBrainLiveBridge(
               }
               ws.sendJson({ type: "interrupt", source: "talker" });
             }
+            if (!wasGreeting && options.onTurnFinished) {
+              void Promise.resolve(
+                options.onTurnFinished({
+                  userText: inText || rawDelegatedIn,
+                  assistantText: outText,
+                  delegated: wasDelegated,
+                  interrupted: true,
+                }),
+              ).catch(() => {});
+            }
           });
         },
         onTurnComplete() {
           const wasDelegated = turnDelegated;
-          const inText = !wasDelegated ? pendingInputText.trim() : "";
+          const wasGreeting = greetingTurnActive;
+          const inText =
+            wasGreeting || wasDelegated ? "" : pendingInputText.trim();
           const outText = pendingOutputText.trim();
           const mirrorOutText = !wasDelegated ? outText : "";
+          const rawDelegatedIn = delegatedInputText;
           const modelId = talker?.mode === "live" ? "gemini-3.8-live" : "mock-live";
           pendingInputText = "";
           pendingOutputText = "";
           turnDelegated = false;
+          delegatedInputText = "";
+          greetingTurnActive = false;
 
           void enqueueMirror(async () => {
             if (inText) {
@@ -714,6 +850,16 @@ export function createDualBrainLiveBridge(
                 });
               }
               ws.sendJson({ type: "turn_done" });
+            }
+            if (!wasGreeting && options.onTurnFinished) {
+              void Promise.resolve(
+                options.onTurnFinished({
+                  userText: inText || rawDelegatedIn,
+                  assistantText: outText,
+                  delegated: wasDelegated,
+                  interrupted: false,
+                }),
+              ).catch(() => {});
             }
           });
         },
@@ -763,6 +909,7 @@ export function createDualBrainLiveBridge(
                 ws.sendJson({ type: "talker_input", text: spokenInput, final: true });
               }
               turnDelegated = true;
+              delegatedInputText = spokenInput;
               pendingInputText = "";
               pendingOutputText = "";
               thinkerBusy = true;
@@ -775,6 +922,7 @@ export function createDualBrainLiveBridge(
                   task: taskText,
                 });
               }
+              const backgroundRequested = call.args.background === true;
               void updateVoiceDoc(
                 conv,
                 (d) => {
@@ -783,10 +931,17 @@ export function createDualBrainLiveBridge(
                 },
                 ctx,
               )
-                .then((): Promise<{ text: string; answerEntryId?: unknown }> =>
-                  options.onDelegateTask
-                    ? options.onDelegateTask(taskText, call.id)
-                    : agent.ask(taskText, { conversation: conv, ctx }),
+                .then(
+                  (): Promise<{
+                    text: string;
+                    answerEntryId?: unknown;
+                    scheduling?: LiveToolScheduling;
+                  }> =>
+                    options.onDelegateTask
+                      ? options.onDelegateTask(taskText, call.id, {
+                          background: backgroundRequested,
+                        })
+                      : agent.ask(taskText, { conversation: conv, ctx }),
                 )
                 .then(async (res) => {
                   thinkerBusy = false;
@@ -815,7 +970,14 @@ export function createDualBrainLiveBridge(
                     });
                     ws.sendJson({ type: "thinker_state", status: "idle" });
                   }
-                  talker?.sendToolResponse(call.id, call.name, { answer: res.text });
+                  const scheduling: LiveToolScheduling =
+                    res.scheduling ?? (backgroundRequested ? "SILENT" : "WHEN_IDLE");
+                  talker?.sendToolResponse(
+                    call.id,
+                    call.name,
+                    { answer: res.text },
+                    scheduling,
+                  );
                   queueMicrotask(() => {
                     if (!thinkerBusy) activeDelegation = false;
                   });
@@ -833,26 +995,51 @@ export function createDualBrainLiveBridge(
         },
       };
 
-      const apiKey =
-        process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-      if (live && apiKey) {
+      if (live) {
+        let cred: LiveAuthCredential | null;
+        try {
+          if (options.getLiveAuth) {
+            cred = await options.getLiveAuth();
+          } else {
+            const envKey =
+              process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+            cred = envKey ? { kind: "apiKey", token: envKey } : null;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (ws.isOpen()) {
+            ws.sendJson({
+              type: "error",
+              message: `Live voice auth failed: ${msg}`,
+            });
+            ws.close(1008, "Voice authentication failed");
+          }
+          return;
+        }
+        if (!cred || !cred.token) {
+          if (ws.isOpen()) {
+            ws.sendJson({
+              type: "error",
+              message:
+                "Live voice credentials missing (set GEMINI_API_KEY or configure Gaia Hub gemini key grant). Refusing mock fallback.",
+            });
+            ws.close(1008, "Live voice credentials missing");
+          }
+          return;
+        }
         talker = createGeminiLiveTalker(
-          apiKey,
+          cred,
           savedHandle,
           voiceController.getVoice(),
           callbacks,
+          resolvedSystemInstruction,
         );
       } else {
-        if (live && !apiKey && ws.isOpen()) {
-          ws.sendJson({
-            type: "error",
-            message: "GEMINI_API_KEY missing; using mock Gemini Live talker",
-          });
-        }
         talker = createMockLiveTalker(
           savedHandle,
           voiceController.getVoice(),
           callbacks,
+          resolvedSystemInstruction,
         );
       }
       activeTalkers.add(talker);
@@ -955,7 +1142,7 @@ export function createDualBrainLiveBridge(
     res: ServerResponse,
     pathname: string,
   ): Promise<boolean> => {
-    if (await serveVoiceAudioWorklets(req, res, pathname)) {
+    if (await serveVoiceAudioWorklets(req, res, pathname, audioWorkletsPath)) {
       return true;
     }
     if (req.method === "GET" && pathname === statusPath) {
@@ -1003,10 +1190,36 @@ export function createDualBrainLiveBridge(
       }
       for (const session of activeTalkers) {
         if (session.mode === "live") {
-          session.sendText(
-            `[Background subtask finished] ${alert.title}: ${alert.summary}. Briefly mention this to the user in one short sentence without calling any tools.`,
-          );
+          if (alert.mode === "silent") {
+            session.sendClientContent(
+              [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: `[Background note — do not interrupt] ${alert.title}: ${alert.summary}`,
+                    },
+                  ],
+                },
+              ],
+              false,
+            );
+          } else {
+            session.sendText(
+              `[Background subtask finished] ${alert.title}: ${alert.summary}. Briefly mention this to the user in one short sentence without calling any tools.`,
+            );
+          }
         }
+      }
+    },
+    injectContext(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      for (const session of activeTalkers) {
+        session.sendClientContent(
+          [{ role: "user", parts: [{ text: trimmed }] }],
+          false,
+        );
       }
     },
     async initialize() {
