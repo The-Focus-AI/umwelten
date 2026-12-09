@@ -257,7 +257,7 @@ export default {
     const onBeatsUpdated = (ev) => {
       const detail = ev?.detail;
       if (!detail) return;
-      if (detail.mode === "history") {
+      if (detail.mode !== "live" && detail.session) {
         currentSession = detail.session ?? null;
         beats = Array.isArray(detail.beats) ? detail.beats : [];
         selectedBeatIndex = detail.selectedBeatIndex ?? selectedBeatIndex;

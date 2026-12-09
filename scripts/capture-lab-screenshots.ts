@@ -205,7 +205,14 @@ class ChromeCdp {
     if (!this.proc.killed) {
       this.proc.kill("SIGKILL");
     }
-    rmSync(this.userDataDir, { recursive: true, force: true });
+    try {
+      rmSync(this.userDataDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 6,
+        retryDelay: 100,
+      });
+    } catch {}
   }
 }
 
@@ -1126,6 +1133,134 @@ async function captureLiveLab13(cdp: ChromeCdp): Promise<void> {
   }
 }
 
+async function captureLiveLab36(cdp: ChromeCdp): Promise<void> {
+  const port = await freePort();
+  const dir = join(ROOT, "examples", "36-threads-voice-workbench");
+  const tmpWs = mkdtempSync(join(tmpdir(), "umwelten-lab36-shot-"));
+  const { startWorkbench } = await import("../examples/36-threads-voice-workbench/run.js");
+  const app = await startWorkbench({ port, workspaceDir: tmpWs, smoke: true });
+  try {
+    await waitForHttp(`${app.srv.url}/shell/`);
+    const vtRes = await fetch(`${app.srv.url}/api/voice/turn`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: "Spin up an audit subtask on this repo",
+      }),
+    });
+    await vtRes.text();
+    const autoRes = await fetch(`${app.srv.url}/api/automations/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "repo-health" }),
+    });
+    await autoRes.text();
+    await new Promise((r) => setTimeout(r, 800));
+    await cdp.goto(`${app.srv.url}/shell/`, 900);
+    await cdp.waitFor('document.querySelector(".umw-workbench") && document.querySelector(".umw-sb") && document.querySelector(".umw-vc-turn")');
+    await cdp.eval(`(() => {
+      const wb = document.querySelector(".umw-workbench");
+      if (wb?.dataset.leftCollapsed === "true") {
+        document.querySelector('[data-wb-toggle="left"]')?.click();
+      }
+    })()`);
+    await new Promise((r) => setTimeout(r, 600));
+    await cdp.screenshot(join(dir, "preview.png"));
+    console.log("CAPTURED 36-threads-voice-workbench/preview.png");
+  } finally {
+    await app.close();
+    rmSync(tmpWs, { recursive: true, force: true });
+  }
+}
+
+async function captureLiveLab38(cdp: ChromeCdp): Promise<void> {
+  const port = await freePort();
+  const dir = join(ROOT, "examples", "38-typeahead-intent-router");
+  const { startTypeAheadRouter } = await import("../examples/38-typeahead-intent-router/run.js");
+  const app = await startTypeAheadRouter({ port, smoke: true });
+  try {
+    await waitForHttp(`${app.baseUrl}/shell/`);
+    await cdp.goto(`${app.baseUrl}/shell/`, 900);
+    await cdp.waitFor('document.querySelector(".umw-tr-textarea") && document.querySelector(".umw-inv-card")');
+    await cdp.eval(`(() => {
+      const wb = document.querySelector(".umw-workbench");
+      if (wb?.dataset.rightCollapsed === "true") {
+        document.querySelector('[data-wb-toggle="right"]')?.click();
+      }
+    })()`);
+
+    const shots: Array<{ file: string; prompt: string; waitSel: string }> = [
+      {
+        file: "preview.png",
+        prompt: "What's the weather in Tokyo today?",
+        waitSel: ".umw-w-weather svg",
+      },
+      {
+        file: "chart-studio.png",
+        prompt: "Chart our weekly API latency and token volume",
+        waitSel: ".umw-w-chart svg",
+      },
+      {
+        file: "cron-grid.png",
+        prompt: "Schedule a nightly backup every weekday at 9am",
+        waitSel: ".umw-w-cron",
+      },
+      {
+        file: "code-blueprint.png",
+        prompt: "Refactor the OAuth refresh token middleware and add tests",
+        waitSel: ".umw-w-code",
+      },
+    ];
+
+    for (const s of shots) {
+      await cdp.eval(
+        `window.dispatchEvent(new CustomEvent("lab38:try-prompt", { detail: { text: ${JSON.stringify(s.prompt)} } }))`,
+      );
+      await cdp.waitFor(`document.querySelector(${JSON.stringify(s.waitSel)})`);
+      await new Promise((r) => setTimeout(r, 500));
+      await cdp.screenshot(join(dir, s.file));
+    }
+    console.log("CAPTURED 38-typeahead-intent-router (preview.png, chart-studio.png, cron-grid.png, code-blueprint.png)");
+  } finally {
+    await app.close();
+  }
+}
+
+async function captureLiveLab39(cdp: ChromeCdp): Promise<void> {
+  const port = await freePort();
+  const dir = join(ROOT, "examples", "39-classifier-beats");
+  const tmpWs = mkdtempSync(join(tmpdir(), "umwelten-lab39-shot-"));
+  const { startClassifierBeatsWorkbench } = await import("../examples/39-classifier-beats/run.js");
+  const app = await startClassifierBeatsWorkbench({ port, workspaceDir: tmpWs, smoke: true });
+  try {
+    await waitForHttp(`${app.srv.url}/shell/`);
+    await cdp.goto(`${app.srv.url}/shell/`, 900);
+    await cdp.waitFor('document.querySelector(".umw-workbench") && document.querySelector(".umw-sp-item") && document.querySelector(".umw-st-wrap") && document.querySelector(".umw-cb-wrap")');
+    await cdp.eval(`(() => {
+      const wb = document.querySelector(".umw-workbench");
+      if (wb?.dataset.leftCollapsed === "true") {
+        document.querySelector('[data-wb-toggle="left"]')?.click();
+      }
+      if (wb?.dataset.rightCollapsed === "true") {
+        document.querySelector('[data-wb-toggle="right"]')?.click();
+      }
+      document.querySelector(".umw-sp-item")?.click();
+    })()`);
+    await cdp.waitFor('document.querySelector(".umw-st-beat") && document.querySelector(".umw-cb-beat-btn") && document.querySelector(".umw-cb-pulse svg")');
+    await cdp.eval(`(() => {
+      const btns = document.querySelectorAll(".umw-cb-beat-btn");
+      const target = btns[1] || btns[btns.length - 1];
+      target?.click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 500));
+    await cdp.screenshot(join(dir, "preview.png"));
+    console.log("CAPTURED 39-classifier-beats/preview.png");
+  } finally {
+    await app.close();
+    rmSync(tmpWs, { recursive: true, force: true });
+  }
+}
+
 async function captureInspectionCard(cdp: ChromeCdp, slug: string): Promise<void> {
   const meta = parseLabMeta(slug);
   const smokeOut = await runOfflineSmokeText(slug, meta.smoke);
@@ -1169,6 +1304,9 @@ async function main(): Promise<void> {
       else if (num === "31") await captureLiveLab31(cdp);
       else if (num === "28") await captureLiveLab28(cdp);
       else if (num === "13") await captureLiveLab13(cdp);
+      else if (num === "36") await captureLiveLab36(cdp);
+      else if (num === "38") await captureLiveLab38(cdp);
+      else if (num === "39") await captureLiveLab39(cdp);
       else await captureInspectionCard(cdp, slug);
     }
   } finally {

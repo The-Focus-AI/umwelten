@@ -10,7 +10,11 @@ smoke: pnpm exec tsx examples/38-typeahead-intent-router/run.ts --smoke
 
 # 38 · Live Type-Ahead Intent Router
 
-![Live Type-Ahead Intent Router and Visual Widget Surfaces](./preview.png)
+![Live Type-Ahead Intent Router — Weather Card & Route Inventory](./preview.png)
+
+| Metrics & Charts Studio | 7-Day Cron Schedule Grid | Code Blueprint & Diff Pipeline |
+|---|---|---|
+| ![SVG Chart Studio widget](./chart-studio.png) | ![Cron Schedule Grid widget](./cron-grid.png) | ![Code Blueprint widget](./code-blueprint.png) |
 
 Starts with a blank centered text box on `@umwelten/substrate` Shell. As you type, a fast native Pi `models.classify()` router (auto-discovered via `resolveDefaultClassifierModel`, e.g. `openrouter:cloudflare/clef-flash` from `~/.pi/agent/auth.json`, or `github-copilot:gpt-6-luna-decisions` / `ollama:clef-flash:latest`, with automatic local chat fallback) scores your intent live, displays the routed submodel and probabilities, surfaces a tailored clarifying question with clickable chips, and streams the final answer from the routed submodel.
 
