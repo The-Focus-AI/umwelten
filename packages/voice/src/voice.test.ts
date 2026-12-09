@@ -481,5 +481,66 @@ describe("@umwelten/voice", () => {
       ws.close();
       bridge.close();
     });
+
+    it("refuses mock fallback when live=true and credentials are missing", async () => {
+      const faux = fauxProvider({
+        provider: "faux-db-failfast",
+        models: [{ id: "m1" }],
+      });
+      faux.setResponses([fauxAssistantMessage("ok")]);
+
+      let agent!: DurableAgent;
+      const bridge = createDualBrainLiveBridge({
+        getAgent: () => agent,
+        live: true,
+        getLiveAuth: () => null,
+      });
+
+      agent = await DurableAgent.open({
+        id: "dual-brain-failfast-test",
+        storage: new MemoryStorage(),
+        models: modelsWithFaux(faux),
+        model: { provider: "faux-db-failfast", modelId: "m1" },
+        tools: bridge.tools,
+        extensions: [bridge.extension],
+      });
+      agentsToClose.push(agent);
+      bridgesToClose.push(bridge);
+      await bridge.initialize();
+
+      const srv = createServer(async (req, res) => {
+        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        if (await bridge.extraApiHandler(req, res, pathname)) return;
+        res.writeHead(404).end();
+      });
+      srv.on("upgrade", (req, socket, head) => {
+        if (!bridge.onUpgrade(req, socket, head)) socket.destroy();
+      });
+      serversToClose.push(srv);
+
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const addr = srv.address() as { port: number };
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/api/voice-live`);
+      const events: Array<{ type: string; message?: string }> = [];
+      let closeCode = 0;
+
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error("WS close timeout")), 4000);
+        ws.onmessage = (ev) => {
+          if (typeof ev.data === "string") {
+            events.push(JSON.parse(ev.data) as { type: string; message?: string });
+          }
+        };
+        ws.onclose = (ev) => {
+          closeCode = ev.code;
+          clearTimeout(t);
+          resolve();
+        };
+      });
+
+      expect(events.some((e) => e.type === "ready")).toBe(false);
+      expect(events.some((e) => e.type === "error" && e.message?.includes("Refusing mock fallback"))).toBe(true);
+      expect(closeCode).toBe(1008);
+    });
   });
 });

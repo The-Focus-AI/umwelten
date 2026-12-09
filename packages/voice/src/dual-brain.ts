@@ -29,8 +29,14 @@ export interface LiveFunctionCall {
   args: Record<string, unknown>;
 }
 
+export type LiveAuthCredential = {
+  kind: "apiKey" | "ephemeralToken";
+  token: string;
+};
+
 export interface LiveTalkerSession {
   readonly mode: "mock" | "live";
+  readonly authKindUsed?: "apiKey" | "ephemeralToken";
   readonly resumptionHandleUsed: string;
   readonly systemInstructionUsed?: string;
   sendAudio(pcm16: Buffer): void;
@@ -108,17 +114,22 @@ function defaultTalkerSystemInstruction(voiceName: string): string {
 }
 
 /**
- * Connect a real Gemini 3.8 Live (`BidiGenerateContent`) WebSocket Fast Talker
- * paired with `NON_BLOCKING` declarations for delegating durable work.
+ * Connect a real Gemini 3.8 Live (`BidiGenerateContent` / `BidiGenerateContentConstrained`)
+ * WebSocket Fast Talker paired with `NON_BLOCKING` declarations for delegating durable work.
  */
 export function createGeminiLiveTalker(
-  apiKey: string,
+  auth: string | LiveAuthCredential,
   resumptionHandle: string,
   voiceName: string,
   cb: LiveTalkerCallbacks,
   systemInstruction?: string,
 ): LiveTalkerSession {
-  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
+  const cred: LiveAuthCredential =
+    typeof auth === "string" ? { kind: "apiKey", token: auth } : auth;
+  const wsUrl =
+    cred.kind === "ephemeralToken"
+      ? `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(cred.token)}`
+      : `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(cred.token)}`;
   const gws = new WebSocket(wsUrl);
   let ready = false;
   let closing = false;
@@ -240,6 +251,7 @@ export function createGeminiLiveTalker(
 
   return {
     mode: "live",
+    authKindUsed: cred.kind,
     resumptionHandleUsed: resumptionHandle,
     systemInstructionUsed: effectiveSystemInstruction,
     sendAudio(pcm16) {
@@ -417,6 +429,8 @@ export interface DualBrainLiveBridgeOptions {
   greetingPrompt?: string | (() => string | undefined | Promise<string | undefined>);
   /** Optional callback invoked after a spoken turn is finalized and mirrored. */
   onTurnFinished?: (turn: DualBrainTurnEvent) => void | Promise<void>;
+  /** Optional credential resolver for live voice (supports raw API keys or ephemeral tokens). */
+  getLiveAuth?: () => Promise<LiveAuthCredential | null> | LiveAuthCredential | null;
   live?: boolean;
   initialVoice?: string;
   persisted?: boolean;
@@ -927,23 +941,46 @@ export function createDualBrainLiveBridge(
         },
       };
 
-      const apiKey =
-        process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-      if (live && apiKey) {
+      if (live) {
+        let cred: LiveAuthCredential | null = null;
+        try {
+          if (options.getLiveAuth) {
+            cred = await options.getLiveAuth();
+          } else {
+            const envKey =
+              process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+            cred = envKey ? { kind: "apiKey", token: envKey } : null;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (ws.isOpen()) {
+            ws.sendJson({
+              type: "error",
+              message: `Live voice auth failed: ${msg}`,
+            });
+            ws.close(1008, "Voice authentication failed");
+          }
+          return;
+        }
+        if (!cred || !cred.token) {
+          if (ws.isOpen()) {
+            ws.sendJson({
+              type: "error",
+              message:
+                "Live voice credentials missing (set GEMINI_API_KEY or configure Gaia Hub gemini key grant). Refusing mock fallback.",
+            });
+            ws.close(1008, "Live voice credentials missing");
+          }
+          return;
+        }
         talker = createGeminiLiveTalker(
-          apiKey,
+          cred,
           savedHandle,
           voiceController.getVoice(),
           callbacks,
           resolvedSystemInstruction,
         );
       } else {
-        if (live && !apiKey && ws.isOpen()) {
-          ws.sendJson({
-            type: "error",
-            message: "GEMINI_API_KEY missing; using mock Gemini Live talker",
-          });
-        }
         talker = createMockLiveTalker(
           savedHandle,
           voiceController.getVoice(),
