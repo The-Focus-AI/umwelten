@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
+import WsClient from "ws";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { observeLiveGeneration, type DurableAgent } from "@umwelten/agent";
@@ -130,7 +131,7 @@ export function createGeminiLiveTalker(
     cred.kind === "ephemeralToken"
       ? `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(cred.token)}`
       : `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(cred.token)}`;
-  const gws = new WebSocket(wsUrl);
+  const gws = new WsClient(wsUrl);
   let ready = false;
   let closing = false;
   const pending: string[] = [];
@@ -139,7 +140,7 @@ export function createGeminiLiveTalker(
 
   const sendJson = (obj: unknown) => {
     const raw = JSON.stringify(obj);
-    if (ready && gws.readyState === WebSocket.OPEN) gws.send(raw);
+    if (ready && gws.readyState === WsClient.OPEN) gws.send(raw);
     else if (pending.length < 40) pending.push(raw);
   };
 
@@ -197,7 +198,7 @@ export function createGeminiLiveTalker(
       if (msg.setupComplete && !ready) {
         ready = true;
         for (const raw of pending.splice(0)) {
-          if (gws.readyState === WebSocket.OPEN) gws.send(raw);
+          if (gws.readyState === WsClient.OPEN) gws.send(raw);
         }
         cb.onReady();
       }
@@ -240,7 +241,13 @@ export function createGeminiLiveTalker(
     }
   };
 
-  gws.onerror = () => cb.onError("Gemini Live WebSocket error");
+  gws.onerror = (ev) => {
+    if (!closing) {
+      cb.onError(
+        `Gemini Live WebSocket error${ev.message ? `: ${ev.message}` : ""}`,
+      );
+    }
+  };
   gws.onclose = (ev) => {
     if (!closing && ev.code !== 1000) {
       cb.onError(

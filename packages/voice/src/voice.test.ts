@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { execFile } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type AddressInfo, type Server } from "node:http";
+import net from "node:net";
+import WsClient from "ws";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   contentText,
@@ -15,6 +18,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { DurableAgent } from "@umwelten/agent";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
+import { createWsUpgradeHandler, decodeWsData } from "./ws.js";
 import {
   createDualBrainLiveBridge,
   createVoiceExtension,
@@ -541,6 +545,58 @@ describe("@umwelten/voice", () => {
       expect(events.some((e) => e.type === "ready")).toBe(false);
       expect(events.some((e) => e.type === "error" && e.message?.includes("Refusing mock fallback"))).toBe(true);
       expect(closeCode).toBe(1008);
+    });
+
+    it("decodeWsData handles Buffer and Buffer[] and ws client bypasses HTTPS_PROXY even with NODE_USE_ENV_PROXY=1", async () => {
+      await expect(decodeWsData(Buffer.from("hello-buf", "utf8"))).resolves.toBe("hello-buf");
+      await expect(
+        decodeWsData([Buffer.from("hello-", "utf8"), Buffer.from("chunks", "utf8")]),
+      ).resolves.toBe("hello-chunks");
+
+      const proxyHits: string[] = [];
+      const mockProxy = createServer();
+      mockProxy.on("connect", (req, sock) => {
+        proxyHits.push(req.url ?? "");
+        sock.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+      });
+      serversToClose.push(mockProxy);
+      await new Promise<void>((r) => mockProxy.listen(0, "127.0.0.1", r));
+      const proxyPort = (mockProxy.address() as AddressInfo).port;
+
+      // Reserve an unused local port for direct non-proxied target
+      const unused = net.createServer();
+      await new Promise<void>((r) => unused.listen(0, "127.0.0.1", r));
+      const deadPort = (unused.address() as net.AddressInfo).port;
+      await new Promise<void>((r) => unused.close(() => r()));
+
+      expect(typeof WsClient).toBe("function");
+      expect(typeof createWsUpgradeHandler).toBe("function");
+
+      await new Promise<void>((resolve, reject) => {
+        execFile(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `
+              import WsClient from "ws";
+              const w = new WsClient("wss://127.0.0.1:${deadPort}/ws");
+              w.on("error", () => process.exit(0));
+            `,
+          ],
+          {
+            cwd: new URL("..", import.meta.url).pathname,
+            env: {
+              ...process.env,
+              NODE_USE_ENV_PROXY: "1",
+              HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`,
+            },
+          },
+          (err) => (err ? reject(err) : resolve()),
+        );
+      });
+
+      expect(proxyHits).toEqual([]);
     });
   });
 });

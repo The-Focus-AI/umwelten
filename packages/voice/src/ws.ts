@@ -8,6 +8,8 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
  */
 export async function decodeWsData(data: unknown): Promise<string> {
   if (typeof data === "string") return data;
+  if (Buffer.isBuffer(data)) return data.toString("utf8");
+  if (Array.isArray(data)) return Buffer.concat(data as Buffer[]).toString("utf8");
   if (data instanceof Blob) return data.text();
   if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
   if (ArrayBuffer.isView(data)) {
