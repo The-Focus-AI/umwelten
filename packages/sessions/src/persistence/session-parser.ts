@@ -21,7 +21,7 @@ import type { ConversationBeat } from "../analysis/conversation-beats.js";
 /**
  * Parse a single line of JSONL into a SessionMessage
  */
-export function parseJSONLLine(line: string): SessionMessage | null {
+export function parseJSONLLine(line: string, silent = false): SessionMessage | null {
   if (!line.trim()) {
     return null;
   }
@@ -29,7 +29,9 @@ export function parseJSONLLine(line: string): SessionMessage | null {
   try {
     return JSON.parse(line) as SessionMessage;
   } catch (error) {
-    console.error("Failed to parse JSONL line:", error);
+    if (!silent) {
+      console.error("Failed to parse JSONL line:", error);
+    }
     return null;
   }
 }
@@ -602,6 +604,7 @@ export interface SessionFileMetadata {
   modified: string;
   gitBranch: string;
   isSidechain: boolean;
+  cwd?: string;
 }
 
 const UUID_JSONL_REGEX =
@@ -662,17 +665,26 @@ export async function parseSessionFileMetadata(
   let modified = "";
   let gitBranch = "";
   let isSidechain = false;
+  let cwd = "";
 
   try {
     for await (const line of rl) {
       if (!line.trim()) continue;
-      const msg = parseJSONLLine(line) as SessionMessage | null;
+      const msg = parseJSONLLine(line, true) as SessionMessage | null;
       if (!msg) continue;
 
       const ts = msg.timestamp || "";
       if (ts) {
         if (!created) created = ts;
         modified = ts;
+      }
+      if (
+        !cwd &&
+        "cwd" in msg &&
+        typeof (msg as { cwd?: unknown }).cwd === "string" &&
+        (msg as { cwd: string }).cwd.trim().length > 0
+      ) {
+        cwd = (msg as { cwd: string }).cwd.trim();
       }
       if (
         "gitBranch" in msg &&
@@ -718,6 +730,7 @@ export async function parseSessionFileMetadata(
     modified,
     gitBranch: gitBranch || "main",
     isSidechain,
+    ...(cwd ? { cwd } : {}),
   };
 }
 

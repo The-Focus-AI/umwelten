@@ -10,6 +10,7 @@ import type { SessionSource } from "./normalized-types.js";
  */
 export interface SessionsIndex {
 	version: number;
+	originalPath?: string;
 	entries: SessionIndexEntry[];
 }
 

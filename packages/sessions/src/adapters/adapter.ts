@@ -163,15 +163,22 @@ export class AdapterRegistry {
   ): Promise<Map<SessionSource, SessionDiscoveryResult>> {
     const results = new Map<SessionSource, SessionDiscoveryResult>();
 
-    for (const adapter of this.getAll()) {
-      try {
-        const result = await adapter.discoverSessions(options);
-        if (result.sessions.length > 0) {
-          results.set(adapter.source, result);
+    const perAdapter = await Promise.all(
+      this.getAll().map(async (adapter) => {
+        try {
+          const result = await adapter.discoverSessions(options);
+          return { source: adapter.source, result };
+        } catch (error) {
+          // Log but don't fail - some adapters may not be available
+          console.warn(`Failed to discover sessions from ${adapter.source}:`, error);
+          return null;
         }
-      } catch (error) {
-        // Log but don't fail - some adapters may not be available
-        console.warn(`Failed to discover sessions from ${adapter.source}:`, error);
+      }),
+    );
+
+    for (const item of perAdapter) {
+      if (item && item.result.sessions.length > 0) {
+        results.set(item.source, item.result);
       }
     }
 

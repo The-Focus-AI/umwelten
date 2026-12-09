@@ -5,8 +5,8 @@
  * Location: ~/.claude/projects/{encoded-path}/
  */
 
-import { join } from 'node:path';
-import { readdir, access, readFile } from 'node:fs/promises';
+import { join, basename } from 'node:path';
+import { readdir, access, readFile, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 
 import { claudeProjectsDir } from '../persistence/claude-dir.js';
@@ -23,6 +23,7 @@ import type {
 } from '../types/normalized-types.js';
 import type {
   SessionIndexEntry,
+  SessionsIndex,
   SessionMessage,
   UserMessageEntry,
   AssistantMessageEntry,
@@ -30,10 +31,9 @@ import type {
   TokenUsage,
 } from '../types/types.js';
 import {
-  getClaudeProjectPath,
-  getSessionsIndexPath,
-  hasSessionsIndex,
-  getProjectSessionsIncludingFromDirectory,
+  discoverSessionFilesInDir,
+  buildSessionEntryFromFile,
+  getSessionsFromDirectory,
 } from '../persistence/session-store.js';
 import {
   parseSessionFile,
@@ -53,69 +53,142 @@ export class ClaudeCodeAdapter implements SessionAdapter {
 
   private claudeDir: string;
 
-  constructor() {
+  constructor(claudeDir?: string) {
     // Honors CLAUDE_CONFIG_DIR so in-container reads (habitat images write
     // traces under /data/claude-config) resolve the same dir the writers used.
-    this.claudeDir = claudeProjectsDir();
+    this.claudeDir = claudeDir || claudeProjectsDir();
   }
 
   getSourceLocation(): string {
     return this.claudeDir;
   }
 
-  async canHandle(projectPath: string): Promise<boolean> {
-    return hasSessionsIndex(projectPath);
+  private projectDirFor(projectPath: string): string {
+    const encodedPath = projectPath.replace(/\//g, '-');
+    return join(this.claudeDir, encodedPath);
   }
 
-  async discoverProjects(): Promise<string[]> {
+  private decodeDirName(dirName: string): string {
+    return dirName.replace(/^-/, '/').replace(/-/g, '/');
+  }
+
+  private async listProjectDirs(): Promise<
+    Array<{ dirName: string; dirPath: string; fallbackProjectPath: string; jsonlFiles: string[] }>
+  > {
     try {
       const entries = await readdir(this.claudeDir, { withFileTypes: true });
-      const projects: string[] = [];
-
-      for (const entry of entries) {
-        if (entry.isDirectory()) {
-          // Decode project path: -Users-foo-project -> /Users/foo/project
-          const projectPath = entry.name.replace(/^-/, '/').replace(/-/g, '/');
-
-          // Check if the decoded path has a sessions index
-          const indexPath = join(this.claudeDir, entry.name, 'sessions-index.json');
-          try {
-            await access(indexPath, constants.R_OK);
-            projects.push(projectPath);
-          } catch {
-            // No sessions index, skip
-          }
-        }
-      }
-
-      return projects;
+      const dirs = await Promise.all(
+        entries
+          .filter((e) => e.isDirectory())
+          .map(async (e) => {
+            const dirPath = join(this.claudeDir, e.name);
+            const jsonlFiles = await discoverSessionFilesInDir(dirPath);
+            return {
+              dirName: e.name,
+              dirPath,
+              fallbackProjectPath: this.decodeDirName(e.name),
+              jsonlFiles,
+            };
+          }),
+      );
+      return dirs.filter((d) => d.jsonlFiles.length > 0);
     } catch {
       return [];
     }
   }
 
+  private async resolveDirProjectPath(dir: {
+    dirPath: string;
+    fallbackProjectPath: string;
+    jsonlFiles: string[];
+  }): Promise<string> {
+    try {
+      const content = await readFile(join(dir.dirPath, 'sessions-index.json'), 'utf-8');
+      const index = JSON.parse(content) as SessionsIndex;
+      if (index.originalPath) return index.originalPath;
+      const firstProj = index.entries?.find((e) => e.projectPath)?.projectPath;
+      if (firstProj) return firstProj;
+    } catch {
+      // No index, inspect first live jsonl for cwd
+    }
+    if (dir.jsonlFiles[0]) {
+      const meta = await parseSessionFileMetadata(dir.jsonlFiles[0]);
+      if (meta?.cwd) return meta.cwd;
+    }
+    return dir.fallbackProjectPath;
+  }
+
+  async canHandle(projectPath: string): Promise<boolean> {
+    const files = await discoverSessionFilesInDir(this.projectDirFor(projectPath));
+    return files.length > 0;
+  }
+
+  async discoverProjects(): Promise<string[]> {
+    const dirs = await this.listProjectDirs();
+    return Promise.all(dirs.map((d) => this.resolveDirProjectPath(d)));
+  }
+
   async discoverSessions(options?: SessionDiscoveryOptions): Promise<SessionDiscoveryResult> {
     const projectPath = options?.projectPath;
-    if (!projectPath) {
-      // Need a project path to discover sessions
-      return {
-        sessions: [],
-        source: this.source,
-        totalCount: 0,
-        hasMore: false,
-      };
-    }
+    let entries: SessionIndexEntry[];
+    let totalAvailableOverride: number | undefined;
 
-    if (!(await this.canHandle(projectPath))) {
-      return {
-        sessions: [],
-        source: this.source,
-        totalCount: 0,
-        hasMore: false,
-      };
-    }
+    if (projectPath) {
+      const dirPath = this.projectDirFor(projectPath);
+      const files = await discoverSessionFilesInDir(dirPath);
+      if (files.length === 0) {
+        return {
+          sessions: [],
+          source: this.source,
+          totalCount: 0,
+          hasMore: false,
+        };
+      }
+      entries = await getSessionsFromDirectory(dirPath, projectPath);
+    } else {
+      const dirs = await this.listProjectDirs();
+      const canFastTopSlice =
+        Boolean(options?.limit && options.limit > 0) &&
+        !options?.gitBranch &&
+        !options?.since &&
+        !options?.until &&
+        options?.includeSidechains === undefined &&
+        (!options?.sortBy || options.sortBy === 'modified') &&
+        (!options?.sortOrder || options.sortOrder === 'desc');
 
-    let entries = await getProjectSessionsIncludingFromDirectory(projectPath);
+      if (canFastTopSlice) {
+        const fileCandidates: Array<{ filePath: string; fallbackProjectPath: string; mtimeMs: number }> = [];
+        await Promise.all(
+          dirs.flatMap((d) =>
+            d.jsonlFiles.map(async (filePath) => {
+              try {
+                const st = await stat(filePath);
+                fileCandidates.push({
+                  filePath,
+                  fallbackProjectPath: d.fallbackProjectPath,
+                  mtimeMs: st.mtimeMs,
+                });
+              } catch {
+                // Skip unreadable file
+              }
+            }),
+          ),
+        );
+        fileCandidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        totalAvailableOverride = fileCandidates.length;
+        const cap = Math.max((options?.limit ?? 60) * 2, 120);
+        const topFiles = fileCandidates.slice(0, cap);
+        const built = await Promise.all(
+          topFiles.map((c) => buildSessionEntryFromFile(c.filePath, c.fallbackProjectPath)),
+        );
+        entries = built.filter((e): e is SessionIndexEntry => e !== null);
+      } else {
+        const perDir = await Promise.all(
+          dirs.map((d) => getSessionsFromDirectory(d.dirPath, d.fallbackProjectPath)),
+        );
+        entries = perDir.flat();
+      }
+    }
 
     // Enrich firstPrompt for entries that have empty firstPrompt but have a file (e.g. from index)
     await Promise.all(
@@ -127,6 +200,9 @@ export class ClaudeCodeAdapter implements SessionAdapter {
           const meta = await parseSessionFileMetadata(e.fullPath, e.fileMtime);
           if (meta?.firstPrompt && meta.firstPrompt !== '(no prompt)') {
             e.firstPrompt = meta.firstPrompt;
+          }
+          if (meta?.cwd && !e.projectPath) {
+            e.projectPath = meta.cwd;
           }
         }
       })
@@ -168,7 +244,7 @@ export class ClaudeCodeAdapter implements SessionAdapter {
       return sortOrder === 'desc' ? -comparison : comparison;
     });
 
-    const totalCount = entries.length;
+    const totalCount = totalAvailableOverride ?? entries.length;
 
     // Apply limit
     if (options?.limit && options.limit > 0) {
@@ -186,30 +262,41 @@ export class ClaudeCodeAdapter implements SessionAdapter {
     };
   }
 
+  private async findSessionFileById(
+    originalId: string,
+  ): Promise<{ filePath: string; fallbackProjectPath: string; dirPath: string } | null> {
+    const dirs = await this.listProjectDirs();
+    for (const d of dirs) {
+      for (const filePath of d.jsonlFiles) {
+        const stem = basename(filePath, '.jsonl');
+        if (stem === originalId || stem.startsWith(originalId)) {
+          try {
+            await access(filePath, constants.R_OK);
+            return {
+              filePath,
+              fallbackProjectPath: d.fallbackProjectPath,
+              dirPath: d.dirPath,
+            };
+          } catch {
+            // Unreadable, skip
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   async getSessionEntry(sessionId: string): Promise<NormalizedSessionEntry | null> {
     // sessionId format: claude-code:{originalId}
     const originalId = sessionId.startsWith('claude-code:')
       ? sessionId.slice('claude-code:'.length)
       : sessionId;
 
-    // We need to find which project this session belongs to
-    const projects = await this.discoverProjects();
+    const found = await this.findSessionFileById(originalId);
+    if (!found) return null;
 
-    for (const projectPath of projects) {
-      try {
-        const entries = await getProjectSessionsIncludingFromDirectory(projectPath);
-        const entry = entries.find(
-          e => e.sessionId === originalId || e.sessionId.startsWith(originalId)
-        );
-        if (entry) {
-          return this.toNormalizedEntry(entry);
-        }
-      } catch {
-        // Continue to next project
-      }
-    }
-
-    return null;
+    const entry = await buildSessionEntryFromFile(found.filePath, found.fallbackProjectPath);
+    return entry ? this.toNormalizedEntry(entry) : null;
   }
 
   async getSession(sessionId: string): Promise<NormalizedSession | null> {
@@ -217,27 +304,18 @@ export class ClaudeCodeAdapter implements SessionAdapter {
       ? sessionId.slice('claude-code:'.length)
       : sessionId;
 
-    // Find the session entry first
-    const projects = await this.discoverProjects();
+    const found = await this.findSessionFileById(originalId);
+    if (!found) return null;
 
-    for (const projectPath of projects) {
-      try {
-        const entries = await getProjectSessionsIncludingFromDirectory(projectPath);
-        const entry = entries.find(
-          e => e.sessionId === originalId || e.sessionId.startsWith(originalId)
-        );
+    const entry = await buildSessionEntryFromFile(found.filePath, found.fallbackProjectPath);
+    if (!entry?.fullPath) return null;
 
-        if (entry?.fullPath) {
-          // Parse the full session file
-          const messages = await parseSessionFile(entry.fullPath);
-          return this.toNormalizedSession(entry, messages);
-        }
-      } catch {
-        // Continue to next project
-      }
+    try {
+      const messages = await parseSessionFile(entry.fullPath);
+      return this.toNormalizedSession(entry, messages);
+    } catch {
+      return null;
     }
-
-    return null;
   }
 
   async getMessages(sessionId: string): Promise<NormalizedMessage[]> {
@@ -246,7 +324,7 @@ export class ClaudeCodeAdapter implements SessionAdapter {
   }
 
   async hasSessionsForProject(projectPath: string): Promise<boolean> {
-    return hasSessionsIndex(projectPath);
+    return this.canHandle(projectPath);
   }
 
   // ---- Private conversion methods ----
@@ -263,6 +341,7 @@ export class ClaudeCodeAdapter implements SessionAdapter {
       messageCount: entry.messageCount,
       firstPrompt: entry.firstPrompt,
       isSidechain: entry.isSidechain,
+      location: 'local',
       sourceData: { fullPath: entry.fullPath, fileMtime: entry.fileMtime },
     };
   }
@@ -321,6 +400,7 @@ export class ClaudeCodeAdapter implements SessionAdapter {
       firstPrompt: entry.firstPrompt,
       metrics,
       isSidechain: entry.isSidechain,
+      location: 'local',
       sourceData: {
         fullPath: entry.fullPath,
         fileMtime: entry.fileMtime,
