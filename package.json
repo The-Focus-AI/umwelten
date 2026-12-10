@@ -63,6 +63,7 @@
     "@umwelten/agent": "workspace:*",
     "@umwelten/cli": "workspace:*",
     "@umwelten/evaluation": "workspace:*",
+    "@umwelten/gepa": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/protocols": "workspace:*",
     "@umwelten/sessions": "workspace:*",

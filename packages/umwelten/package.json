@@ -24,6 +24,10 @@
     "./voice": {
       "types": "./src/voice.ts",
       "import": "./src/voice.ts"
+    },
+    "./gepa": {
+      "types": "./src/gepa.ts",
+      "import": "./src/gepa.ts"
     }
   },
   "bin": {
@@ -73,6 +77,7 @@
     "@umwelten/agent": "workspace:*",
     "@umwelten/cli": "workspace:*",
     "@umwelten/evaluation": "workspace:*",
+    "@umwelten/gepa": "workspace:*",
     "@umwelten/pi": "workspace:*",
     "@umwelten/protocols": "workspace:*",
     "@umwelten/sessions": "workspace:*",
@@ -109,6 +114,10 @@
       "./voice": {
         "types": "./dist/voice.d.ts",
         "import": "./dist/voice.js"
+      },
+      "./gepa": {
+        "types": "./dist/gepa.d.ts",
+        "import": "./dist/gepa.js"
       }
     },
     "bin": {

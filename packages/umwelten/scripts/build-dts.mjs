@@ -40,6 +40,7 @@ const entries = {
   substrate: "src/substrate.ts",
   "substrate-serve": "src/substrate-serve.ts",
   voice: "src/voice.ts",
+  gepa: "src/gepa.ts",
 };
 
 // ── 1. Declarations for the entries and the workspace sources they reach ──

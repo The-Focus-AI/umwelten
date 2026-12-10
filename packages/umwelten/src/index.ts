@@ -135,6 +135,11 @@ export {
   hasRunningTool,
   observeLiveGeneration,
   createOpenAiCompletionsHandler,
+  ExtractedConstraintsDoc,
+  defaultHeuristicConstraintExtractor,
+  createConstraintExtractionExtension,
+  getExtractedConstraints,
+  recordConflictEscalation,
 } from "@umwelten/agent";
 export type {
   DurableAgentOptions,
@@ -179,6 +184,13 @@ export type {
   OpenAiClientDisconnectContext,
   OpenAiCompletionsHandler,
   OpenAiCompletionsHandlerOptions,
+  ConstraintTier,
+  ExtractedConstraint,
+  DecisionRecord,
+  ExtractedConstraintsState,
+  TurnExtractionInput,
+  TurnExtractionResult,
+  ConstraintExtractorFn,
 } from "@umwelten/agent";
 
 // ── @umwelten/substrate (Composability runtime & Shell serving contract) ─
