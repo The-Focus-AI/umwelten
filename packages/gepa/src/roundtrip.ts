@@ -295,8 +295,9 @@ async function runDefaultDistill(params: {
     distillRepo,
   ]);
 
+  const safeCheckpointId = params.checkpoint.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
   const task: CodingTaskSpec = {
-    id: `${params.checkpoint.id}-distill`,
+    id: `${safeCheckpointId}-distill`,
     title: `Distill specs for ${params.checkpoint.id}`,
     difficulty: params.checkpoint.difficulty ?? "medium",
     language: params.checkpoint.language ?? "typescript",
@@ -378,8 +379,9 @@ async function runDefaultRebuild(params: {
       "utf8",
     );
 
+    const safeCheckpointId = params.checkpoint.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
     const task: CodingTaskSpec = {
-      id: `${params.checkpoint.id}-rebuild-${model.name}`,
+      id: `${safeCheckpointId}-rebuild-${model.name.replace(/[^a-zA-Z0-9._-]+/g, "-")}`,
       title: `Cold rebuild for ${params.checkpoint.id}`,
       difficulty: params.checkpoint.difficulty ?? "medium",
       language: params.checkpoint.language ?? "typescript",
@@ -445,8 +447,9 @@ export function createRoundTripEvaluator(
       ? path.join(options.outputDir, "eval-tmp")
       : os.tmpdir();
     await fs.mkdir(baseWork, { recursive: true });
+    const safeTaskId = task.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
     const workDir = await fs.mkdtemp(
-      path.join(baseWork, `${ctx.candidateId}-${task.id}-`),
+      path.join(baseWork, `${ctx.candidateId}-${safeTaskId}-`),
     );
 
     try {

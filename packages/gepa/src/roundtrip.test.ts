@@ -124,9 +124,9 @@ describe("GEPA round-trip checkpoint export, failure diagnosis & skill evolution
     await mkdir(hiddenDir, { recursive: true });
 
     const task: GepaTask<RoundTripCheckpoint> = {
-      id: "links-v1",
+      id: "links/v1",
       input: {
-        id: "links-v1",
+        id: "links/v1",
         inputsDir,
         scaffoldDir,
         hiddenTestsDir: hiddenDir,
