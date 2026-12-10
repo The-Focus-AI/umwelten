@@ -38,3 +38,18 @@ export {
   type McpSkillsExtensionOptions,
   type PendingMcpSkillApproval,
 } from "./mcp-skills.js";
+
+export {
+  ExtractedConstraintsDoc,
+  defaultHeuristicConstraintExtractor,
+  createConstraintExtractionExtension,
+  getExtractedConstraints,
+  recordConflictEscalation,
+  type ConstraintTier,
+  type ExtractedConstraint,
+  type DecisionRecord,
+  type ExtractedConstraintsState,
+  type TurnExtractionInput,
+  type TurnExtractionResult,
+  type ConstraintExtractorFn,
+} from "./constraint-extraction.js";

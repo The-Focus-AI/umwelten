@@ -1,0 +1,40 @@
+{
+  "name": "@umwelten/gepa",
+  "version": "0.6.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "import": "./src/*.ts"
+    }
+  },
+  "description": "Trace-native Genetic-Pareto (GEPA) reflective prompt/skill optimizer and round-trip spec-distillation/cold-rebuild benchmark harness",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "vitest run --reporter=verbose",
+    "test:run": "vitest run --reporter=verbose"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.9.0",
+    "@umwelten/agent": "workspace:*",
+    "@umwelten/evaluation": "workspace:*",
+    "@umwelten/pi": "workspace:*",
+    "@umwelten/sessions": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}

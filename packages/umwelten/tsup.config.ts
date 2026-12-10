@@ -32,6 +32,7 @@ export default defineConfig({
     substrate: "src/substrate.ts",
     "substrate-serve": "src/substrate-serve.ts",
     voice: "src/voice.ts",
+    gepa: "src/gepa.ts",
   },
   outDir: "dist",
   format: ["esm"],
