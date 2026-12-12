@@ -67,8 +67,8 @@
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
     "esbuild": "^0.28.2",
-    "jose": "^6.2.18",
-    "undici": "^8.13.1",
+    "jose": "^6.3.0",
+    "undici": "^8.14.1",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
@@ -83,7 +83,7 @@
     "@umwelten/sessions": "workspace:*",
     "@umwelten/substrate": "workspace:*",
     "@umwelten/voice": "workspace:*",
-    "rollup": "^4.69.1",
+    "rollup": "^4.70.0",
     "rollup-plugin-dts": "^6.5.1",
     "tsup": "^9.0.0",
     "typescript": "^5.9.3"
