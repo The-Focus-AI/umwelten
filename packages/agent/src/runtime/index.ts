@@ -83,3 +83,25 @@ export {
   GALLERY_CATALOG,
   type GalleryItemMeta,
 } from "./gallery.js";
+
+export {
+  MAX_CHAT_BODY_BYTES,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_PREVIEW_FRAMES_PER_ATTACHMENT,
+  classifyAttachmentMime,
+  parseChatAttachmentInputs,
+  ingestChatAttachments,
+  buildMultimodalUserInput,
+  summarizeTurnPrompt,
+  extractUserMessageParts,
+  createDiskAttachmentStore,
+  createMemoryAttachmentStore,
+  type ChatAttachmentKind,
+  type ChatAttachmentPreviewFrameInput,
+  type ChatAttachmentInput,
+  type ChatAttachmentView,
+  type IngestedChatAttachment,
+  type AttachmentStoreRecord,
+  type AttachmentStore,
+} from "./attachments.js";

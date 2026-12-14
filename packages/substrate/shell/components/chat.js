@@ -8,6 +8,11 @@
 
 import { serviceKey } from "../substrate/index.js";
 import { renderMarkdown } from "../substrate/markdown.js";
+import {
+  blobTo16kMonoWavBase64,
+  createChatAttachmentController,
+  renderMessageAttachments,
+} from "../substrate/attachments.js";
 
 const regionKey = serviceKey("shell:region");
 const baseKey = serviceKey("shell:base");
@@ -298,57 +303,6 @@ function toolLabel(m, argsMap) {
 
 const RESIZE_SNIPPET = `<script>new ResizeObserver(()=>{parent.postMessage({type:"ui-size-change",payload:{height:document.documentElement.scrollHeight}},"*")}).observe(document.documentElement)<\/script>`;
 
-async function blobTo16kMonoWavBase64(blob) {
-  const arrayBuf = await blob.arrayBuffer();
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  const decodeCtx = new AudioCtx();
-  let decoded;
-  try {
-    decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
-  } finally {
-    await decodeCtx.close().catch(() => {});
-  }
-  const targetRate = 16000;
-  const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
-  const offline = new OfflineAudioContext(1, frameCount, targetRate);
-  const src = offline.createBufferSource();
-  src.buffer = decoded;
-  src.connect(offline.destination);
-  src.start(0);
-  const rendered = await offline.startRendering();
-  const samples = rendered.getChannelData(0);
-
-  const wavBuf = new ArrayBuffer(44 + samples.length * 2);
-  const dv = new DataView(wavBuf);
-  const writeAscii = (off, str) => {
-    for (let i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i));
-  };
-  writeAscii(0, "RIFF");
-  dv.setUint32(4, 36 + samples.length * 2, true);
-  writeAscii(8, "WAVEfmt ");
-  dv.setUint32(16, 16, true);
-  dv.setUint16(20, 1, true);
-  dv.setUint16(22, 1, true);
-  dv.setUint32(24, targetRate, true);
-  dv.setUint32(28, targetRate * 2, true);
-  dv.setUint16(32, 2, true);
-  dv.setUint16(34, 16, true);
-  writeAscii(36, "data");
-  dv.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
-
-  const bytes = new Uint8Array(wavBuf);
-  let bin = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
-}
-
 export default {
   name: "chat",
   inject: [regionKey, baseKey],
@@ -409,24 +363,37 @@ export default {
     input.className = "input";
     input.type = "text";
     input.autocomplete = "off";
-    input.placeholder = "Message the agent…";
+    input.placeholder = "Message the agent, or drop/attach images, voice, or video…";
     const micBtn = document.createElement("button");
     micBtn.type = "button";
     micBtn.className = "btn secondary umw-chat-mic";
     micBtn.textContent = "🎙";
-    micBtn.title = "Dictate message with Speech-to-Text";
+    micBtn.title = "Dictate message text with Speech-to-Text";
     micBtn.setAttribute("aria-label", "Speech to text");
     const sendBtn = document.createElement("button");
     sendBtn.type = "submit";
     sendBtn.className = "btn primary";
     sendBtn.textContent = "Send";
-    form.append(input, micBtn, sendBtn);
 
     const errLine = document.createElement("div");
     errLine.className = "umw-chat-error";
     errLine.hidden = true;
 
-    card.append(head, log, errLine, form);
+    let lastDataSnapshot = {};
+    const mediaCache = new Map();
+
+    const attCtrl = createChatAttachmentController({
+      dropTarget: card,
+      textInput: input,
+      transcribeUrl: apiUrl("/api/audio/transcribe"),
+      onChange: () => {
+        sendBtn.disabled = Boolean(lastDataSnapshot?.busy || attCtrl.isBusy());
+      },
+      onError: (msg) => showErr(msg),
+    });
+
+    form.append(attCtrl.attachBtn, input, attCtrl.voiceBtn, attCtrl.videoBtn, micBtn, sendBtn);
+    card.append(head, log, errLine, attCtrl.trayEl, form);
     region.append(card);
 
     let disposed = false;
@@ -738,8 +705,6 @@ export default {
       return box;
     }
 
-    let lastDataSnapshot = {};
-
     function renderState(st) {
       if (!st || typeof st !== "object") return;
       lastDataSnapshot = st;
@@ -804,13 +769,21 @@ export default {
         if (m.role === "user") {
           const div = document.createElement("div");
           div.className = "umw-chat-msg user";
-          div.textContent = String(m.text ?? "");
+          const mediaEl = renderMessageAttachments(m.attachments, (u) => apiUrl(u), mediaCache);
+          if (mediaEl) div.append(mediaEl);
+          if (m.text) {
+            const txt = document.createElement("div");
+            txt.textContent = String(m.text);
+            div.append(txt);
+          }
           nodes.push(div);
         } else if (m.role === "assistant") {
-          if (m.text) {
+          const mediaEl = renderMessageAttachments(m.attachments, (u) => apiUrl(u), mediaCache);
+          if (m.text || mediaEl) {
             const div = document.createElement("div");
             div.className = "umw-chat-msg";
-            div.append(renderMarkdown(String(m.text)));
+            if (mediaEl) div.append(mediaEl);
+            if (m.text) div.append(renderMarkdown(String(m.text)));
             nodes.push(div);
           }
         } else {
@@ -890,7 +863,7 @@ export default {
       if (nearBottom) log.scrollTop = log.scrollHeight;
 
       showErr(st.error || "");
-      sendBtn.disabled = Boolean(st.busy);
+      sendBtn.disabled = Boolean(st.busy || attCtrl.isBusy());
     }
 
     async function poll() {
@@ -1152,7 +1125,7 @@ export default {
           micBtn.textContent = "…";
           try {
             const rawBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-            const audioBase64 = await blobTo16kMonoWavBase64(rawBlob);
+            const { wavBase64: audioBase64 } = await blobTo16kMonoWavBase64(rawBlob);
             const res = await fetch(apiUrl("/api/audio/transcribe"), {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -1189,12 +1162,19 @@ export default {
         activeRecorder.stop();
         return;
       }
+      if (attCtrl.isBusy()) {
+        showErr("Finishing attachment preparation — one moment…");
+        return;
+      }
       const text = input.value.trim();
-      if (!text) return;
+      if (!text && !attCtrl.hasReadyAttachments()) return;
+      const { payloads } = attCtrl.consumeReady();
       input.value = "";
+      showErr("");
       try {
         await requestJson("/api/chat", {
           text,
+          ...(payloads.length > 0 ? { attachments: payloads } : {}),
           ...(activeConversationId !== undefined ? { conversationId: activeConversationId } : {}),
         });
         await poll();
@@ -1208,6 +1188,8 @@ export default {
     return () => {
       disposed = true;
       stopRecordingTracks();
+      attCtrl.dispose();
+      mediaCache.clear();
       clearTimeout(pollTimer);
       currentAbort?.abort();
       window.removeEventListener("message", onMessage);

@@ -53,7 +53,10 @@ import {
 } from "@umwelten/substrate/serve";
 import { transform } from "esbuild";
 import { DurableAgent } from "../durable/durable-agent.js";
-import { bridgeMcpClientToExtension } from "../durable/extensions.js";
+import {
+  bridgeMcpClientToExtension,
+  bridgeUmweltenToolsToExtension,
+} from "../durable/extensions.js";
 import {
   answerMcpSkillApproval,
   createMcpSkillsExtension,
@@ -80,6 +83,16 @@ import {
   type AttachTerminalWebSocketOptions,
   type TerminalWebSocketHandler,
 } from "./terminal.js";
+import {
+  MAX_CHAT_BODY_BYTES,
+  buildMultimodalUserInput,
+  createDiskAttachmentStore,
+  extractUserMessageParts,
+  ingestChatAttachments,
+  parseChatAttachmentInputs,
+  summarizeTurnPrompt,
+  type ChatAttachmentView,
+} from "./attachments.js";
 
 const execFileAsync = promisify(execFile);
 const ctx = BACKGROUND_CONTEXT;
@@ -341,15 +354,22 @@ function hostLabel(url: string): string {
   return `${host}-${u.port || (u.protocol === "https:" ? "443" : "80")}`;
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  let body = "";
+async function readJsonBody(
+  req: IncomingMessage,
+  maxBytes = 4 * 1024 * 1024,
+): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 4 * 1024 * 1024) {
-      throw new Error("Request body too large");
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
+    total += buf.byteLength;
+    if (total > maxBytes) {
+      throw new HttpError(413, "Request body too large");
     }
+    chunks.push(buf);
   }
-  return body.trim() ? (JSON.parse(body) as Record<string, unknown>) : {};
+  const body = Buffer.concat(chunks).toString("utf8").trim();
+  return body ? (JSON.parse(body) as Record<string, unknown>) : {};
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -1417,6 +1437,25 @@ export async function serveAgent(
     if (mcpExtension && !agent.registry.snapshot().extension(mcpExtension.name)) {
       agent.registry.install(mcpExtension);
     }
+    if (options.tools && Object.keys(options.tools).length > 0) {
+      const existingToolNames = new Set(
+        agent.registry.snapshot().tools().map((entry) => entry.tool.name),
+      );
+      const extraTools: Record<string, UmweltenTool> = {};
+      for (const [toolName, toolDef] of Object.entries(options.tools)) {
+        if (!existingToolNames.has(toolName)) extraTools[toolName] = toolDef;
+      }
+      if (Object.keys(extraTools).length > 0) {
+        agent.registry.install(
+          bridgeUmweltenToolsToExtension("umwelten.server-tools", extraTools),
+        );
+      }
+    }
+    for (const ext of options.extensions ?? []) {
+      if (!agent.registry.snapshot().extension(ext.name)) {
+        agent.registry.install(ext);
+      }
+    }
     agent.harness.resume();
   }
 
@@ -1655,7 +1694,9 @@ export async function serveAgent(
       for (const entry of page.items) {
         const msg = entry.model?.[0] as Message | undefined;
         if (UserEntry.is(entry) && msg?.role === "user") {
-          const raw = textOf(msg.content).trim().replace(/\s+/g, " ");
+          const raw = extractUserMessageParts(msg.content)
+            .summaryText.trim()
+            .replace(/\s+/g, " ");
           if (raw) {
             title = raw.length > 48 ? `${raw.slice(0, 45)}…` : raw;
             break;
@@ -1877,37 +1918,46 @@ export async function serveAgent(
   }
 
   async function transcript(conv: Conversation) {
-    const page = await conv.entries({ order: "ascending" }, 500, undefined, ctx);
     const messages: Array<Record<string, unknown>> = [];
-    for (const entry of page.items) {
-      const message = entry.model?.[0] as Message | undefined;
-      if (!message) continue;
-      if (UserEntry.is(entry) && message.role === "user") {
-        messages.push({ role: "user", text: textOf(message.content) });
-      } else if (AssistantEntry.is(entry) && message.role === "assistant") {
-        const text = message.content
-          .filter((b) => b.type === "text")
-          .map((b) => (b as { text: string }).text)
-          .join("\n");
-        const calls = message.content
-          .filter((b) => b.type === "toolCall")
-          .map((b) => ({
-            id: (b as { id: string }).id,
-            name: (b as { name: string }).name,
-            arguments: (b as { arguments: unknown }).arguments,
-          }));
-        if (text || calls.length) messages.push({ role: "assistant", text, calls });
-      } else if (ToolResultEntry.is(entry) && message.role === "toolResult") {
-        messages.push({
-          role: "tool",
-          toolName: message.toolName,
-          callId: message.toolCallId,
-          isError: message.isError,
-          text: textOf(message.content),
-          ui: extractMessageUiResources(message.details),
-        });
+    let cursor: Awaited<ReturnType<Conversation["entries"]>>["next"] = undefined;
+    do {
+      const page = await conv.entries({ order: "ascending" }, 500, cursor, ctx);
+      for (const entry of page.items) {
+        const message = entry.model?.[0] as Message | undefined;
+        if (!message) continue;
+        if (UserEntry.is(entry) && message.role === "user") {
+          const parsedUser = extractUserMessageParts(message.content);
+          messages.push({
+            role: "user",
+            text: parsedUser.text,
+            ...(parsedUser.attachments.length > 0 ? { attachments: parsedUser.attachments } : {}),
+          });
+        } else if (AssistantEntry.is(entry) && message.role === "assistant") {
+          const text = message.content
+            .filter((b) => b.type === "text")
+            .map((b) => (b as { text: string }).text)
+            .join("\n");
+          const calls = message.content
+            .filter((b) => b.type === "toolCall")
+            .map((b) => ({
+              id: (b as { id: string }).id,
+              name: (b as { name: string }).name,
+              arguments: (b as { arguments: unknown }).arguments,
+            }));
+          if (text || calls.length) messages.push({ role: "assistant", text, calls });
+        } else if (ToolResultEntry.is(entry) && message.role === "toolResult") {
+          messages.push({
+            role: "tool",
+            toolName: message.toolName,
+            callId: message.toolCallId,
+            isError: message.isError,
+            text: textOf(message.content),
+            ui: extractMessageUiResources(message.details),
+          });
+        }
       }
-    }
+      cursor = page.next;
+    } while (cursor);
     return messages;
   }
 
@@ -1915,6 +1965,11 @@ export async function serveAgent(
     dataDir ?? effectiveWorkDir ?? join(tmpdir(), `umw-artifacts-${agentId}`),
     "artifacts",
   );
+  const attachmentsDir = join(
+    dataDir ?? effectiveWorkDir ?? join(tmpdir(), `umw-attachments-${agentId}`),
+    "attachments",
+  );
+  const attachmentStore = createDiskAttachmentStore(attachmentsDir);
 
   interface StoredUiResource {
     uri: string;
@@ -2079,7 +2134,7 @@ export async function serveAgent(
         if (!isAuthorized(req, { bearerToken: options.bearerToken, allowUnauthenticatedLoopback: allowLoopback })) {
           return sendJson(res, 401, { error: "Authentication required." });
         }
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, MAX_CHAT_BODY_BYTES);
         const prompt =
           typeof body.prompt === "string"
             ? body.prompt
@@ -2088,9 +2143,34 @@ export async function serveAgent(
               : typeof body.text === "string"
                 ? body.text
                 : "";
-        if (!prompt.trim()) {
-          return sendJson(res, 400, { error: "prompt is required" });
+        const attachmentInputs = parseChatAttachmentInputs(body.attachments);
+        if (!prompt.trim() && attachmentInputs.length === 0) {
+          return sendJson(res, 400, { error: "prompt or attachments is required" });
         }
+        const ingestedAttachments =
+          attachmentInputs.length > 0
+            ? await ingestChatAttachments({
+                inputs: attachmentInputs,
+                store: attachmentStore,
+                urlPrefix: "/api/attachments",
+              })
+            : [];
+        const attachmentViews: ChatAttachmentView[] = ingestedAttachments.map((a) => ({
+          id: a.id,
+          kind: a.kind,
+          name: a.name,
+          mimeType: a.mimeType,
+          sizeBytes: a.sizeBytes,
+          url: a.url,
+          ...(a.durationSec !== undefined ? { durationSec: a.durationSec } : {}),
+          ...(a.transcript ? { transcript: a.transcript } : {}),
+        }));
+        const userContent = buildMultimodalUserInput({
+          text: prompt,
+          attachments: ingestedAttachments,
+          includeDiskPaths: true,
+        });
+        const turnPrompt = summarizeTurnPrompt(prompt, attachmentViews);
         const rawTitle =
           typeof body.threadTitle === "string"
             ? body.threadTitle
@@ -2110,7 +2190,7 @@ export async function serveAgent(
         }
         const runState = getRunState(conv.id);
         if (runState.inFlight === 0) {
-          runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt };
+          runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: turnPrompt };
         }
         runState.inFlight += 1;
         runState.lastError = undefined;
@@ -2119,7 +2199,7 @@ export async function serveAgent(
           const sub = await conv.submit(
             {
               type: "input",
-              content: prompt,
+              content: userContent,
               whenBusy: "followUp",
               ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
             },
@@ -2142,13 +2222,14 @@ export async function serveAgent(
             queued: true,
             createdThread: createdNew,
             conversationId: conv.id,
+            ...(attachmentViews.length > 0 ? { attachments: attachmentViews } : {}),
             ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
             ...(meta?.title ? { title: meta.title } : {}),
           });
         }
 
         try {
-          const result = await agent!.ask(prompt, {
+          const result = await agent!.ask(userContent, {
             conversation: conv,
             ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
           });
@@ -2157,6 +2238,7 @@ export async function serveAgent(
             answerEntryId: result.answerEntryId,
             createdThread: createdNew,
             conversationId: conv.id,
+            ...(attachmentViews.length > 0 ? { attachments: attachmentViews } : {}),
             ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
             ...(meta?.title ? { title: meta.title } : {}),
           });
@@ -2219,7 +2301,7 @@ export async function serveAgent(
         }
 
         if (req.method === "POST" && pathname === "/api/chat") {
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, MAX_CHAT_BODY_BYTES);
           const text =
             typeof body.text === "string"
               ? body.text
@@ -2228,7 +2310,34 @@ export async function serveAgent(
                 : typeof body.message === "string"
                   ? body.message
                   : "";
-          if (!text.trim()) return sendJson(res, 400, { error: "text is required" });
+          const attachmentInputs = parseChatAttachmentInputs(body.attachments);
+          if (!text.trim() && attachmentInputs.length === 0) {
+            return sendJson(res, 400, { error: "text or attachments is required" });
+          }
+          const ingestedAttachments =
+            attachmentInputs.length > 0
+              ? await ingestChatAttachments({
+                  inputs: attachmentInputs,
+                  store: attachmentStore,
+                  urlPrefix: "/api/attachments",
+                })
+              : [];
+          const attachmentViews: ChatAttachmentView[] = ingestedAttachments.map((a) => ({
+            id: a.id,
+            kind: a.kind,
+            name: a.name,
+            mimeType: a.mimeType,
+            sizeBytes: a.sizeBytes,
+            url: a.url,
+            ...(a.durationSec !== undefined ? { durationSec: a.durationSec } : {}),
+            ...(a.transcript ? { transcript: a.transcript } : {}),
+          }));
+          const userContent = buildMultimodalUserInput({
+            text,
+            attachments: ingestedAttachments,
+            includeDiskPaths: true,
+          });
+          const turnPrompt = summarizeTurnPrompt(text, attachmentViews);
           const rawTitle =
             typeof body.threadTitle === "string"
               ? body.threadTitle
@@ -2246,12 +2355,12 @@ export async function serveAgent(
           if (body.select !== false) currentConv = conv;
           const runState = getRunState(conv.id);
           if (runState.inFlight === 0) {
-            runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: text };
+            runState.turn = { beatsBefore: (await beatLens.beats(conv)).length, prompt: turnPrompt };
           }
           runState.inFlight += 1;
           runState.lastError = undefined;
           const sub = await conv.submit(
-            { type: "input", content: text, whenBusy: "followUp" },
+            { type: "input", content: userContent, whenBusy: "followUp" },
             ctx,
           );
           void sub
@@ -2270,6 +2379,7 @@ export async function serveAgent(
             ok: true,
             createdThread: createdNew,
             conversationId: conv.id,
+            ...(attachmentViews.length > 0 ? { attachments: attachmentViews } : {}),
             ...(meta?.threadKey ? { threadKey: meta.threadKey } : {}),
             ...(meta?.title ? { title: meta.title } : {}),
           });
@@ -2576,6 +2686,13 @@ export async function serveAgent(
               url: `/api/artifacts/${encodeURIComponent(filename)}`,
             })),
           });
+        }
+
+        const attachmentMatch = pathname.match(/^\/api\/attachments\/([^/]+)$/);
+        if (attachmentMatch && (req.method === "GET" || req.method === "HEAD")) {
+          if (await attachmentStore.serve(req, res, attachmentMatch[1]!)) {
+            return;
+          }
         }
 
         const artifactMatch = pathname.match(/^\/api\/artifacts\/([^/]+)$/);

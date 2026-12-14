@@ -59,3 +59,21 @@ export {
   type ShellChild,
   type ElProps,
 } from "./ui.js";
+export {
+  ensureAttachmentStyles,
+  classifyMime,
+  formatBytes,
+  formatSeconds,
+  uint8ToBase64,
+  blobToBase64,
+  blobTo16kMonoWavBase64,
+  renderMessageAttachments,
+  createChatAttachmentController,
+  type BrowserAttachmentKind,
+  type AttachmentPreviewFramePayload,
+  type AttachmentWirePayload,
+  type RenderedAttachmentMeta,
+  type PendingAttachmentEntry,
+  type ChatAttachmentControllerOptions,
+  type ChatAttachmentController,
+} from "./attachments.js";

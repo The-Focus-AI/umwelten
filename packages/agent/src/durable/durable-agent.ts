@@ -29,6 +29,7 @@ import {
   type ModelRef,
   type Registry,
   type Storage,
+  type UserInput,
   type Wake,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
@@ -272,7 +273,7 @@ export class DurableAgent {
    * settled, and return the assistant's committed answer text and entry ID.
    */
   async ask(
-    prompt: string,
+    prompt: UserInput,
     options?: {
       conversation?: Conversation;
       requestId?: string;
