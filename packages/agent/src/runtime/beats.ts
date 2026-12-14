@@ -23,6 +23,7 @@ import {
   type EntryRecord,
 } from "@earendil-works/pi-durable";
 import type { DurableAgent } from "../durable/durable-agent.js";
+import { extractUserMessageParts } from "./attachments.js";
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -282,18 +283,6 @@ function buildSessionInstructions(workspaceDir?: string): string {
   return `${SESSION_LENS_INSTRUCTIONS}\n\n## Workspace Standards & Spec Context\n${ctxText}`;
 }
 
-function textOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((b) =>
-        b && typeof b === "object" && "text" in b ? String((b as { text: unknown }).text) : "",
-      )
-      .join("\n");
-  }
-  return "";
-}
-
 function answerText(message: AssistantMessage): string {
   return message.content
     .filter((b) => b.type === "text")
@@ -344,7 +333,7 @@ export function createBeatLens(agent: DurableAgent, options: BeatLensOptions = {
       if (UserEntry.is(entry) && message.role === "user") {
         out.push({
           index: out.length + 1,
-          prompt: textOf(message.content),
+          prompt: extractUserMessageParts(message.content).summaryText,
           answer: "",
           toolCalls: 0,
           status: "finished",
