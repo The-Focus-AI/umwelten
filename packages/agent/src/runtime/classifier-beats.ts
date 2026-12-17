@@ -637,8 +637,8 @@ export function createClassifierBeatsHandler(
           : "";
 
     let convId = targetConv || "root";
-    let rawBeats: RawConversationBeat[] = [];
-    let busy = false;
+    let rawBeats: RawConversationBeat[];
+    let busy: boolean;
     let lastError: string | undefined;
 
     if (options.loadRawBeats) {
