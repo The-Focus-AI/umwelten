@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAgentManifest, serveAgent, type RunningAgentServer } from "@umwelten/agent";
-import { agentCommand, program } from "./cli.js";
+import { agentCommand, initAgentWorkspace, program } from "./cli.js";
 
 describe("@umwelten/cli", () => {
   let rootDir: string;
@@ -62,5 +63,48 @@ describe("@umwelten/cli", () => {
     const shell = await fetch(`${server.url}/shell/`);
     expect(shell.status).toBe(200);
     expect(await shell.text()).toContain('<script type="module" src="./shell.js"></script>');
+  });
+
+  it("initializes a minimal 2-file DurableAgent workspace with git v0 tag and zero agent.json", async () => {
+    const projectDir = join(rootDir, "my-app");
+    const initCmd = agentCommand.commands.find((c) => c.name() === "init");
+    expect(initCmd).toBeDefined();
+
+    const res = await initAgentWorkspace({
+      dir: projectDir,
+      model: "mycel:deepseek/deepseek-v4.1-flash",
+    });
+
+    expect(res.id).toBe("my-app");
+    expect(res.gitInitialized).toBe(true);
+    expect(res.taggedV0).toBe(true);
+
+    const entries = (await readdir(projectDir)).sort();
+    expect(entries).toEqual([".git", ".gitignore", "package.json"]);
+
+    const pkg = JSON.parse(await readFile(join(projectDir, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(pkg.scripts?.agent).toContain("${UMWELTEN_DIR:-");
+    expect(pkg.scripts?.agent).not.toContain('--dir "/');
+    expect(pkg.scripts?.agent).toContain('packages/cli/src/entry.ts agent up --dir "$PWD"');
+    expect(pkg.scripts?.agent).toContain('--model "mycel:deepseek/deepseek-v4.1-flash"');
+
+    const tags = execFileSync("git", ["-C", projectDir, "tag"], {
+      encoding: "utf8",
+    }).trim();
+    expect(tags.split("\n")).toContain("v0");
+
+    const server = await serveAgent({
+      workspaceDir: projectDir,
+      id: res.id,
+      port: 0,
+      sandbox: false,
+    });
+    servers.push(server);
+
+    const health = await fetch(`${server.url}/health`);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({ status: "ok", id: "my-app" });
   });
 });

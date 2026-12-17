@@ -6,6 +6,7 @@
  * `undefined` unless a task explicitly sets one (`uncapped-benchmark-generation`).
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -17,15 +18,21 @@ import {
 } from "@umwelten/pi";
 import { EvaluationCache } from "./caching/cache-service.js";
 
+export type EvalImageInput =
+  | { path: string; mimeType?: string }
+  | { data: string; mimeType: string };
+
 export interface VerifyResult {
   score: number;
   details: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface VerifyTask {
   id: string;
   name?: string;
   prompt: string;
+  images?: EvalImageInput[];
   maxScore: number;
   verify: (response: string, turn?: PiTurnResult) => VerifyResult;
   section?: string;
@@ -35,6 +42,7 @@ export interface JudgeTask {
   id: string;
   name?: string;
   prompt: string;
+  images?: EvalImageInput[];
   maxScore: number;
   judge: {
     schema: z.ZodObject<any>;
@@ -81,6 +89,10 @@ export interface EvalSuiteConfig {
   perTaskTimeoutMs?: number;
   /** `"task-first"` (default) or `"model-first"` (keeps local model weights hot in RAM). */
   executionOrder?: "task-first" | "model-first";
+  /** Optional lifecycle hook invoked once per model before executing uncached tasks. Can return an invocation-time ModelSpec override (e.g. dynamic served ID) while keeping canonical identity for caching/records. */
+  beforeModel?: (model: ModelSpec) => Promise<ModelSpec | void> | ModelSpec | void;
+  /** Optional lifecycle hook invoked in a `finally` block after `beforeModel` ran for that model. */
+  afterModel?: (model: ModelSpec) => Promise<void> | void;
 }
 
 export interface EvalSuiteRunStats {
@@ -101,6 +113,7 @@ export interface TaskResultRecord {
   score: number;
   maxScore: number;
   details: string;
+  metadata?: Record<string, unknown>;
   durationMs: number;
   cost: number;
   judgeCostUsd?: number;
@@ -242,6 +255,70 @@ function coerceTypes(obj: any): any {
   return result;
 }
 
+function inferImageMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".png") return "image/png";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".gif") return "image/gif";
+  return "application/octet-stream";
+}
+
+interface ResolvedTaskImage {
+  data: string;
+  mimeType: string;
+  sha256: string;
+}
+
+function resolveTaskImages(images?: EvalImageInput[]): ResolvedTaskImage[] {
+  if (!images || images.length === 0) return [];
+  return images.map((img) => {
+    if ("path" in img) {
+      const buf = fs.readFileSync(img.path);
+      const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+      return {
+        data: buf.toString("base64"),
+        mimeType: img.mimeType ?? inferImageMimeType(img.path),
+        sha256,
+      };
+    }
+    const buf = Buffer.from(img.data, "base64");
+    const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+    return {
+      data: img.data,
+      mimeType: img.mimeType,
+      sha256,
+    };
+  });
+}
+
+function stripImagesFromMessages<T extends { role?: string; content?: unknown }>(
+  messages: T[],
+): T[] {
+  return messages.map((msg) => {
+    if (!Array.isArray(msg.content)) return msg;
+    let changed = false;
+    const nextContent = msg.content.map((block: any) => {
+      if (block && typeof block === "object" && block.type === "image") {
+        changed = true;
+        const raw = typeof block.data === "string" ? block.data : "";
+        const sha = crypto
+          .createHash("sha256")
+          .update(Buffer.from(raw, "base64"))
+          .digest("hex")
+          .slice(0, 12);
+        const mime = typeof block.mimeType === "string" ? block.mimeType : "image/*";
+        return {
+          type: "text",
+          text: `[image omitted: ${mime}, sha256=${sha}]`,
+        };
+      }
+      return block;
+    });
+    return changed ? { ...msg, content: nextContent } : msg;
+  });
+}
+
 async function mapConcurrent<T, R>(
   items: T[],
   limit: number,
@@ -289,9 +366,14 @@ export class EvalSuite {
     task: EvalTask,
     turnOpts: TaskTurnOptions,
     judgeModel: ModelSpec,
+    resolvedImages: ResolvedTaskImage[],
   ): { generationHash: string; evalHash: string } {
     const generationHash = EvaluationCache.hashKey({
       prompt: task.prompt,
+      imageHashes: resolvedImages.map((img) => ({
+        sha256: img.sha256,
+        mimeType: img.mimeType,
+      })),
       systemPrompt: turnOpts.systemPrompt,
       temperature: turnOpts.temperature,
       maxTokens: turnOpts.maxTokens,
@@ -305,10 +387,41 @@ export class EvalSuite {
     return { generationHash, evalHash };
   }
 
+  private readValidCachedRecord(
+    task: EvalTask,
+    model: ModelSpec,
+    resultsDir: string,
+    evalHash: string,
+    forceNew: boolean,
+  ): TaskResultRecord | undefined {
+    if (forceNew) return undefined;
+    const mk = modelKey(model);
+    const resultPath = path.join(resultsDir, `${mk}.json`);
+    if (!fs.existsSync(resultPath)) return undefined;
+    try {
+      const cached = JSON.parse(
+        fs.readFileSync(resultPath, "utf8"),
+      ) as TaskResultRecord;
+      if (
+        !cached.error &&
+        !cached.partial &&
+        (cached.score > 0 || !isJudgeTask(task)) &&
+        (!cached.promptHash || cached.promptHash === evalHash)
+      ) {
+        return cached;
+      }
+    } catch {
+      // Re-run corrupt cache
+    }
+    return undefined;
+  }
+
   private async fetchModelOutcome(params: {
     task: EvalTask;
     turnOpts: TaskTurnOptions;
     model: ModelSpec;
+    runtimeModel?: ModelSpec;
+    resolvedImages: ResolvedTaskImage[];
     resultsDir: string;
     cache: EvaluationCache;
     generationHash: string;
@@ -321,6 +434,8 @@ export class EvalSuite {
       task,
       turnOpts,
       model,
+      runtimeModel,
+      resolvedImages,
       resultsDir,
       cache,
       generationHash,
@@ -330,25 +445,15 @@ export class EvalSuite {
       signal,
     } = params;
 
-    const mk = modelKey(model);
-    const resultPath = path.join(resultsDir, `${mk}.json`);
-
-    if (fs.existsSync(resultPath) && !forceNew) {
-      try {
-        const cached = JSON.parse(
-          fs.readFileSync(resultPath, "utf8"),
-        ) as TaskResultRecord;
-        if (
-          !cached.error &&
-          !cached.partial &&
-          (cached.score > 0 || !isJudgeTask(task)) &&
-          (!cached.promptHash || cached.promptHash === evalHash)
-        ) {
-          return { status: "cached", model, cachedRecord: cached };
-        }
-      } catch {
-        // Re-run corrupt cache
-      }
+    const cached = this.readValidCachedRecord(
+      task,
+      model,
+      resultsDir,
+      evalHash,
+      forceNew,
+    );
+    if (cached) {
+      return { status: "cached", model, cachedRecord: cached };
     }
 
     const taskAbort = new AbortController();
@@ -359,20 +464,42 @@ export class EvalSuite {
       perTaskTimeoutMs,
     );
     const attemptStarted = Date.now();
+    const invocationModel = runtimeModel ?? model;
 
     try {
-      const { turn } = await cache.getCachedTurn(model, generationHash, () =>
-        runPiTurn({
-          model,
+      const { turn } = await cache.getCachedTurn(model, generationHash, async () => {
+        const rawTurn = await runPiTurn({
+          model: invocationModel,
           systemPrompt: turnOpts.systemPrompt,
-          prompt: task.prompt,
+          ...(resolvedImages.length > 0
+            ? {
+                messages: [
+                  {
+                    role: "user" as const,
+                    content: [
+                      { type: "text" as const, text: task.prompt },
+                      ...resolvedImages.map((img) => ({
+                        type: "image" as const,
+                        data: img.data,
+                        mimeType: img.mimeType,
+                      })),
+                    ],
+                    timestamp: Date.now(),
+                  },
+                ],
+              }
+            : { prompt: task.prompt }),
           temperature: turnOpts.temperature,
           maxTokens: turnOpts.maxTokens,
           tools: turnOpts.tools,
           maxToolSteps: turnOpts.maxToolSteps,
           signal: taskAbort.signal,
-        }),
-      );
+        });
+        return {
+          ...rawTurn,
+          messages: stripImagesFromMessages(rawTurn.messages),
+        };
+      });
       console.log(`  ✅ ${modelLabel(model)}`);
       return { status: "ok", model, turn };
     } catch (err) {
@@ -448,6 +575,7 @@ export class EvalSuite {
     const responseText = turn.content;
     let score = 0;
     let details = "empty response";
+    let metadata: Record<string, unknown> | undefined = undefined;
     let judge: any = undefined;
     let judgeCostUsd: number | undefined = undefined;
 
@@ -480,6 +608,7 @@ export class EvalSuite {
         const v = task.verify(responseText, turn);
         score = v.score;
         details = v.details;
+        metadata = v.metadata;
       }
     }
 
@@ -505,6 +634,7 @@ export class EvalSuite {
       score,
       maxScore: task.maxScore,
       details,
+      ...(metadata ? { metadata } : {}),
       durationMs: turn.durationMs,
       cost: turn.costUsd,
       ...(judgeCostUsd !== undefined ? { judgeCostUsd } : {}),
@@ -535,7 +665,7 @@ export class EvalSuite {
             provider: outcome.model.provider,
             ...(normEffort ? { reasoningEffort: normEffort } : {}),
             prompt: task.prompt,
-            messages: turn.messages,
+            messages: stripImagesFromMessages(turn.messages),
           },
           null,
           2,
@@ -589,114 +719,158 @@ export class EvalSuite {
     const allResults: TaskResultRecord[] = [];
     const forceNew = process.argv.includes("--new");
 
-    if (executionOrder === "model-first") {
-      const prepared = tasks.map((task) => {
-        const turnOpts = resolveTurnOptions(this.config, task);
-        const resultsDir = path.join(runDir, task.id);
-        fs.mkdirSync(resultsDir, { recursive: true });
-        const cache = new EvaluationCache(
-          `${this.config.name}/runs/${runId}/${task.id}`,
-          { enabled: !forceNew },
-        );
-        const { generationHash, evalHash } = this.computeTaskHashes(
-          task,
-          turnOpts,
-          judgeModel,
-        );
-        return { task, turnOpts, resultsDir, cache, generationHash, evalHash };
-      });
+    const prepared = tasks.map((task) => {
+      const turnOpts = resolveTurnOptions(this.config, task);
+      const resolvedImages = resolveTaskImages(task.images);
+      const resultsDir = path.join(runDir, task.id);
+      fs.mkdirSync(resultsDir, { recursive: true });
+      const cache = new EvaluationCache(
+        `${this.config.name}/runs/${runId}/${task.id}`,
+        { enabled: !forceNew },
+      );
+      const { generationHash, evalHash } = this.computeTaskHashes(
+        task,
+        turnOpts,
+        judgeModel,
+        resolvedImages,
+      );
+      return {
+        task,
+        turnOpts,
+        resolvedImages,
+        resultsDir,
+        cache,
+        generationHash,
+        evalHash,
+      };
+    });
 
+    const hasUncachedTasks = (model: ModelSpec): boolean =>
+      prepared.some(
+        (item) =>
+          !this.readValidCachedRecord(
+            item.task,
+            model,
+            item.resultsDir,
+            item.evalHash,
+            forceNew,
+          ),
+      );
+
+    if (executionOrder === "model-first") {
       const perModelResults = await mapConcurrent(models, concurrency, async (model) => {
         const modelRecords: TaskResultRecord[] = [];
+        let runtimeModel = model;
+        let beforeRan = false;
+        if (this.config.beforeModel && hasUncachedTasks(model)) {
+          const override = await this.config.beforeModel(model);
+          if (override) runtimeModel = override;
+          beforeRan = true;
+        }
+        try {
+          for (const item of prepared) {
+            if (signal?.aborted) {
+              throw new Error(
+                signal.reason instanceof Error ? signal.reason.message : "EvalSuite aborted",
+              );
+            }
+            const outcome = await this.fetchModelOutcome({
+              task: item.task,
+              turnOpts: item.turnOpts,
+              model,
+              runtimeModel,
+              resolvedImages: item.resolvedImages,
+              resultsDir: item.resultsDir,
+              cache: item.cache,
+              generationHash: item.generationHash,
+              evalHash: item.evalHash,
+              forceNew,
+              perTaskTimeoutMs,
+              signal,
+            });
+            const rec = await this.scoreAndPersistOutcome({
+              task: item.task,
+              outcome,
+              resultsDir: item.resultsDir,
+              evalHash: item.evalHash,
+              judgeModel,
+              judgeDelayMs,
+              signal,
+              stats,
+            });
+            modelRecords.push(rec);
+          }
+          return modelRecords;
+        } finally {
+          if (beforeRan && this.config.afterModel) {
+            await this.config.afterModel(model);
+          }
+        }
+      });
+      for (const list of perModelResults) {
+        allResults.push(...list);
+      }
+    } else {
+      const runtimeModelMap = new Map<string, ModelSpec>();
+      const startedModels: ModelSpec[] = [];
+      if (this.config.beforeModel) {
+        for (const model of models) {
+          if (hasUncachedTasks(model)) {
+            const override = await this.config.beforeModel(model);
+            runtimeModelMap.set(modelKey(model), override ?? model);
+            startedModels.push(model);
+          }
+        }
+      }
+      try {
         for (const item of prepared) {
           if (signal?.aborted) {
             throw new Error(
               signal.reason instanceof Error ? signal.reason.message : "EvalSuite aborted",
             );
           }
-          const outcome = await this.fetchModelOutcome({
-            task: item.task,
-            turnOpts: item.turnOpts,
-            model,
-            resultsDir: item.resultsDir,
-            cache: item.cache,
-            generationHash: item.generationHash,
-            evalHash: item.evalHash,
-            forceNew,
-            perTaskTimeoutMs,
-            signal,
-          });
-          const rec = await this.scoreAndPersistOutcome({
-            task: item.task,
-            outcome,
-            resultsDir: item.resultsDir,
-            evalHash: item.evalHash,
-            judgeModel,
-            judgeDelayMs,
-            signal,
-            stats,
-          });
-          modelRecords.push(rec);
-        }
-        return modelRecords;
-      });
-      for (const list of perModelResults) {
-        allResults.push(...list);
-      }
-    } else {
-      for (const task of tasks) {
-        if (signal?.aborted) {
-          throw new Error(
-            signal.reason instanceof Error ? signal.reason.message : "EvalSuite aborted",
+          console.log(`\n📝 ${item.task.name ?? item.task.id}`);
+
+          const modelOutcomes = await mapConcurrent(models, concurrency, (model) =>
+            this.fetchModelOutcome({
+              task: item.task,
+              turnOpts: item.turnOpts,
+              model,
+              runtimeModel: runtimeModelMap.get(modelKey(model)) ?? model,
+              resolvedImages: item.resolvedImages,
+              resultsDir: item.resultsDir,
+              cache: item.cache,
+              generationHash: item.generationHash,
+              evalHash: item.evalHash,
+              forceNew,
+              perTaskTimeoutMs,
+              signal,
+            }),
           );
+
+          if (isJudgeTask(item.task)) {
+            console.log(`  ⚖️  Judging with ${modelLabel(judgeModel)}...`);
+          }
+
+          for (const outcome of modelOutcomes) {
+            const rec = await this.scoreAndPersistOutcome({
+              task: item.task,
+              outcome,
+              resultsDir: item.resultsDir,
+              evalHash: item.evalHash,
+              judgeModel,
+              judgeDelayMs,
+              signal,
+              stats,
+            });
+            allResults.push(rec);
+          }
         }
-        console.log(`\n📝 ${task.name ?? task.id}`);
-
-        const turnOpts = resolveTurnOptions(this.config, task);
-        const resultsDir = path.join(runDir, task.id);
-        fs.mkdirSync(resultsDir, { recursive: true });
-
-        const cache = new EvaluationCache(
-          `${this.config.name}/runs/${runId}/${task.id}`,
-          { enabled: !forceNew },
-        );
-        const { generationHash, evalHash } = this.computeTaskHashes(
-          task,
-          turnOpts,
-          judgeModel,
-        );
-
-        const modelOutcomes = await mapConcurrent(models, concurrency, (model) =>
-          this.fetchModelOutcome({
-            task,
-            turnOpts,
-            model,
-            resultsDir,
-            cache,
-            generationHash,
-            evalHash,
-            forceNew,
-            perTaskTimeoutMs,
-            signal,
-          }),
-        );
-
-        if (isJudgeTask(task)) {
-          console.log(`  ⚖️  Judging with ${modelLabel(judgeModel)}...`);
-        }
-
-        for (const outcome of modelOutcomes) {
-          const rec = await this.scoreAndPersistOutcome({
-            task,
-            outcome,
-            resultsDir,
-            evalHash,
-            judgeModel,
-            judgeDelayMs,
-            signal,
-            stats,
-          });
-          allResults.push(rec);
+      } finally {
+        if (this.config.afterModel) {
+          for (const model of startedModels) {
+            await this.config.afterModel(model);
+          }
         }
       }
     }

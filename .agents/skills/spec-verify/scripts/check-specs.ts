@@ -1020,7 +1020,7 @@ function evaluateWorkspace(rootDir: string): {
 	}
 
 	const oracles: OracleFixture[] = [];
-	for (const fileName of listFilesByExt(oraclesDir, [".json", ".md"])) {
+	for (const fileName of listFilesByExt(oraclesDir, [".json", ".md", ".ts", ".mjs"])) {
 		const full = path.join(oraclesDir, fileName);
 		const ext = path.extname(fileName).toLowerCase();
 		if (ext === ".json") {
@@ -1267,6 +1267,8 @@ function buildBundle(result: ReturnType<typeof evaluateWorkspace>): string {
 			const content = fs.readFileSync(oracle.filePath, "utf8").trimEnd();
 			if (oracle.ext === ".json") {
 				chunks.push("```json\n" + content + "\n```");
+			} else if (oracle.ext === ".ts" || oracle.ext === ".mjs") {
+				chunks.push("```ts\n" + content + "\n```");
 			} else {
 				chunks.push(content);
 			}

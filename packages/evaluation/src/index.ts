@@ -6,6 +6,7 @@
 
 export { EvalSuite, isJudgeTask, modelKey } from "./evaluation/suite.js";
 export type {
+  EvalImageInput,
   EvalSuiteConfig,
   EvalSuiteRunStats,
   EvalTask,
@@ -15,6 +16,8 @@ export type {
   TaskResultRecord,
   TaskTurnOptions,
 } from "./evaluation/suite.js";
+export { EvaluationCache } from "./evaluation/caching/cache-service.js";
+export type { CacheConfig, CacheEntry } from "./evaluation/caching/cache-service.js";
 
 export {
   runFullEval,
@@ -107,5 +110,17 @@ export type {
 
 export { Reporter } from "./reporting/reporter.js";
 export type { Report, ReportSection, ReportType } from "./reporting/types.js";
+
+export {
+  computeNumericAgreement,
+  buildAgreementReport,
+} from "./evaluation/agreement/index.js";
+export type {
+  NumericAgreementOptions,
+  NumericAgreementResult,
+  ModelAgreementSummary,
+  PairwiseAgreement,
+  ItemConsensus,
+} from "./evaluation/agreement/index.js";
 
 export * from "./coding/index.js";

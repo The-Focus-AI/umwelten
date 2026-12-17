@@ -20,10 +20,10 @@ Evaluate and compare models directly over `@earendil-works/pi-ai` across determi
 
 ## Acceptance Criteria
 
-- **[cached-deterministic-and-judged-suites]**: `EvalSuite` executes `VerifyTask` and `JudgeTask` definitions across model lists with configurable concurrency and per-task timeouts, caching responses and judge scores on disk so interrupted runs resume without re-billing completed cells.
+- **[cached-deterministic-and-judged-suites]**: `EvalSuite` executes text and multimodal (`images`) `VerifyTask` and `JudgeTask` definitions across model lists with configurable concurrency, optional `beforeModel`/`afterModel` lifecycle hooks, and per-task timeouts, caching responses (stripping raw image bytes to sha256 references in caches and transcripts), `VerifyResult.metadata`, and judge scores on disk so interrupted runs resume without re-billing completed cells.
 - **[elo-pairwise-tournaments]**: `PairwiseRanker` pairs model outputs via `swissPairs` or `allPairs`, caches head-to-head judge verdicts under canonical alphabetical matchup keys, and computes rating-conserving Elo standings.
 - **[calibrated-probability-judgments]**: `createJevBackend` and `createLlmJudgmentBackend` validate `binary`, `choice`, and `ordinal` probability distributions and score them with proper scoring rules (`brierScore`, `rankedProbabilityScore`, `reliabilityBins`, `selectiveRisk`); the Jev backend reaches decision models only through Mycel's `POST /v1/decisions` with `MYCEL_API_KEY` and an end-user header (D-28).
-- **[combined-dimension-reporting]**: `loadSuite` and `buildSuiteReport` / `buildNarrativeReport` normalize multi-suite `EvalDimension` results into console, Markdown, JSON, and narrative leaderboards.
+- **[combined-dimension-reporting]**: `loadSuite`, `buildSuiteReport` / `buildNarrativeReport`, and `computeNumericAgreement` / `buildAgreementReport` normalize multi-suite `EvalDimension` results and quantitative inter-model agreement metrics into console, Markdown, JSON, and narrative leaderboards.
 
 ## Verification
 

@@ -19,12 +19,31 @@ import type { DurableAgent } from "./durable-agent.js";
 
 export type ConstraintTier = "tier0_invariant" | "tier1_policy" | "tier2_adapter";
 
+export type PropertyKind =
+  | "invariant"
+  | "anti_spec"
+  | "metamorphic"
+  | "roundtrip"
+  | "state_machine";
+
 export type ExtractedConstraint = {
   slug: string;
   tier: ConstraintTier;
   statement: string;
   source: "transcript" | "code";
   ubiquitousTerms: string[];
+  turnEntryId: number;
+};
+
+export type ExtractedProperty = {
+  slug: string;
+  tier: ConstraintTier;
+  propertyKind: PropertyKind;
+  domain: string;
+  predicate: string;
+  source: "transcript" | "code";
+  verified: boolean;
+  counterexample?: string;
   turnEntryId: number;
 };
 
@@ -43,6 +62,7 @@ export type ExtractedConstraintsState = {
   constraints: ExtractedConstraint[];
   decisions: DecisionRecord[];
   glossary: Record<string, string>;
+  properties?: ExtractedProperty[];
 };
 
 export const ExtractedConstraintsDoc: ConversationDocFamilyToken<
@@ -59,6 +79,7 @@ export const ExtractedConstraintsDoc: ConversationDocFamilyToken<
     constraints: [],
     decisions: [],
     glossary: {},
+    properties: [],
   }),
   checkpointWhen: () => true,
 });
@@ -73,11 +94,37 @@ export interface TurnExtractionResult {
   constraints: ExtractedConstraint[];
   decisions: DecisionRecord[];
   glossary: Record<string, string>;
+  properties?: ExtractedProperty[];
 }
 
 export type ConstraintExtractorFn = (
   input: TurnExtractionInput,
 ) => Promise<TurnExtractionResult> | TurnExtractionResult;
+
+function normalizeTierTag(raw: string): ConstraintTier {
+  const norm = raw.trim().toLowerCase();
+  if (norm === "tier0" || norm === "tier0_invariant" || norm === "0") {
+    return "tier0_invariant";
+  }
+  if (norm === "tier2" || norm === "tier2_adapter" || norm === "2") {
+    return "tier2_adapter";
+  }
+  return "tier1_policy";
+}
+
+function normalizePropertyKind(raw: string): PropertyKind {
+  const norm = raw.trim().toLowerCase();
+  if (
+    norm === "invariant" ||
+    norm === "anti_spec" ||
+    norm === "metamorphic" ||
+    norm === "roundtrip" ||
+    norm === "state_machine"
+  ) {
+    return norm;
+  }
+  return "invariant";
+}
 
 /**
  * Deterministic extractor for structured `/grill-with-docs` and `spec-extract` turns.
@@ -89,6 +136,7 @@ export function defaultHeuristicConstraintExtractor(
   const glossary: Record<string, string> = {};
   const constraints: ExtractedConstraint[] = [];
   const decisions: DecisionRecord[] = [];
+  const properties: ExtractedProperty[] = [];
   const turnTerms: string[] = [];
 
   for (const rawLine of combined.split(/\r?\n/)) {
@@ -142,6 +190,24 @@ export function defaultHeuristicConstraintExtractor(
       continue;
     }
 
+    const propMatch = line.match(
+      /^PROPERTY\[([a-z0-9-]+)\|([a-z_]+)\|([^\]]+)\]:\s*(.+?)\s*=>\s*(.+)$/i,
+    );
+    if (propMatch) {
+      const domain = propMatch[4]!.trim().replace(/^forall\s+/i, "");
+      properties.push({
+        slug: propMatch[1]!.toLowerCase(),
+        propertyKind: normalizePropertyKind(propMatch[2]!),
+        tier: normalizeTierTag(propMatch[3]!),
+        domain,
+        predicate: propMatch[5]!.trim(),
+        source: "transcript",
+        verified: false,
+        turnEntryId: input.answerEntryId,
+      });
+      continue;
+    }
+
     const decMatch = line.match(
       /^DECISION\[([^|\]]+)\|([^|\]]+)\|([^\]]+)\]:\s*([^—-]+?)\s*[—-]\s*(.+)$/,
     );
@@ -175,7 +241,7 @@ export function defaultHeuristicConstraintExtractor(
     );
   }
 
-  return { constraints, decisions, glossary };
+  return { constraints, decisions, glossary, properties };
 }
 
 /**
@@ -265,6 +331,18 @@ export function createConstraintExtractionExtension(
               doc.decisions[existingIdx] = nextDec;
             } else {
               doc.decisions.push(nextDec);
+            }
+          }
+
+          doc.properties ??= [];
+          for (const nextProp of extracted.properties ?? []) {
+            const existingIdx = doc.properties.findIndex(
+              (p) => p.slug === nextProp.slug,
+            );
+            if (existingIdx >= 0) {
+              doc.properties[existingIdx] = nextProp;
+            } else {
+              doc.properties.push(nextProp);
             }
           }
 

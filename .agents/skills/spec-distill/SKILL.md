@@ -74,7 +74,7 @@ Per impacted pack under `docs/specs/<domain>/<pack>.md` (keep facts stated once;
    - `## Anti-Specs` (`anti_spec`, Tier 0): explicit rejected approaches that cold rebuilds **NEVER** re-implement.
    - `## Acceptance Criteria` (`criterion`, Tier 1): **2–5** surface-vocabulary behaviors passing the **Three-Gate Sieve**: (a) code in this pack can break it, (b) a reviewer would flag its absence as a gap, and (c) no inherited `docs/standards/*.md` rule already covers it.
    - `## World Assumptions` (`assumption`, Tier 2): external `W` facts and observable breakage symptoms.
-   - `## Oracles` (`oracle`, Tier 0/1): Golden Pins, metamorphic invariants, and executable read-only verification checks.
+   - `## Oracles` (`oracle`, Tier 0/1): Golden Pins, `fast-check` property laws (`invariant`, `anti_spec`, `metamorphic`, `roundtrip`, `state_machine`) stored in `docs/oracles/*.prop.ts` (or captured during sessions as `PROPERTY[slug|kind|tier]: forall <domain> => <predicate>`), and executable read-only verification checks. When a reference implementation exists, verify candidate `.prop.ts` properties against it before finalizing so every oracle property is grounded in running behavior.
 3. **`## Open Callouts`**: KAOS Obstacles or unresolved Tier 0 conflict forks (`status: "open"` decisions). Never guess past them.
 4. **`docs/INDEX.md` Glossary**: Keep shared surface nouns and units updated once in the top-level `## Glossary` table.
 
@@ -91,10 +91,10 @@ Run these directly inside `spec-distill` without switching skills:
 
 Before persisting edits interactively (skip only when the user pre-authorized immediate writes), replace generic *"Anything to add or tighten?"* prompts with **1–3 concrete distinguishing-input questions**:
 
-1. Identify places where two faithful clean-room implementations `P1` and `P2` could both satisfy the draft prose yet disagree on an edge input `x*` (e.g., `> 50` vs `>= 50`, fee-base inclusion, rounding ties, missing external column).
+1. Identify places where two faithful clean-room implementations `P1` and `P2` could both satisfy the draft prose yet disagree on an edge input `x*` (e.g., `> 50` vs `>= 50`, fee-base inclusion, rounding ties, missing external column), or where a candidate `fast-check` property fails on the live repo and shrinks to a minimal counterexample `x*`.
 2. Show impacted pack(s), proposed tier/status, and ask **1–3 sharp binary input→output questions**:
    > *"If an order has exactly 50 cases plus a $2 container deposit, should the discount be $0 or 10% of beverage net?"*
-3. Turn each answered example directly into a Golden Pin under `## Oracles` (or `docs/oracles/*.json`) and record `pins[]` on the settled `D-...` decision.
+3. Turn each answered example directly into a Golden Pin under `## Oracles` (or `docs/oracles/*.json` / `docs/oracles/*.prop.ts`) and record `pins[]` on the settled `D-...` decision.
 
 ---
 

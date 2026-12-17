@@ -475,11 +475,15 @@ export function formatTraceForReflection(
 
   if (trace.failures.length > 0) {
     const failureLines = trace.failures.map((f, idx) => {
-      const parts = [
-        `${idx + 1}. [${f.kind}${f.diagnosis ? ` / ${f.diagnosis}` : ""}] ${f.id}: ${f.message}`,
-      ];
+      const tag = [f.kind, f.propertyKind, f.diagnosis].filter(Boolean).join(" / ");
+      const parts = [`${idx + 1}. [${tag}] ${f.id}: ${f.message}`];
       if (f.expected !== undefined || f.actual !== undefined) {
         parts.push(`   expected: ${f.expected ?? "?"} | actual: ${f.actual ?? "?"}`);
+      }
+      if (f.counterexample !== undefined) {
+        parts.push(
+          `   counterexample: ${f.counterexample}${f.seed !== undefined ? ` (seed=${f.seed})` : ""}`,
+        );
       }
       if (f.evidence) {
         parts.push(`   evidence: ${truncateText(f.evidence.trim(), 900)}`);

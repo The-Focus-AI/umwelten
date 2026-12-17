@@ -32,12 +32,21 @@ export interface CodingTaskSpec {
   tags?: string[];
 }
 
+export interface CodingTestFailureDetail {
+  id: string;
+  message: string;
+  counterexample?: string;
+  seed?: number;
+}
+
 export interface CodingTestCounts {
   passed: number;
   failed: number;
   total: number;
   exitCode: number;
   output: string;
+  failedTestIds?: string[];
+  failureDetails?: CodingTestFailureDetail[];
 }
 
 export interface CodingExtensionContext {
@@ -188,8 +197,21 @@ export interface CodingSessionRecord {
   score: number;
   maxScore: number;
   details: string;
-  visibleTests: { passed: number; failed: number; total: number };
-  hiddenTests: { passed: number; failed: number; total: number };
+  visibleTests: {
+    passed: number;
+    failed: number;
+    total: number;
+    failedTestIds?: string[];
+    failureDetails?: CodingTestFailureDetail[];
+  };
+  hiddenTests: {
+    passed: number;
+    failed: number;
+    total: number;
+    failedTestIds?: string[];
+    failureDetails?: CodingTestFailureDetail[];
+  };
+  workspaceDir?: string;
   cheatedProtectedFiles: boolean;
   stopReason: "completed" | "turn_limit" | "timeout" | "error";
   durationMs: number;

@@ -13,7 +13,9 @@ import {
   createRoundTripEvaluator,
   diagnoseRoundTripFailures,
   exportThreadCheckpoint,
+  formatTraceForReflection,
   optimizeWithGepa,
+  parseHiddenFailuresFromOutput,
   type GepaTask,
   type RoundTripCheckpoint,
 } from "./index.js";
@@ -215,5 +217,197 @@ describe("GEPA round-trip checkpoint export, failure diagnosis & skill evolution
 
     expect(gepaRes.bestCandidate.valMean).toBe(1);
     expect(gepaRes.bestCandidate.candidate.skill_md).toContain("CAPTURE_HTTP_STATUS");
+  });
+
+  it("parses Vitest + fast-check shrunk counterexamples and seeds from hidden grading output", () => {
+    const vitestOutput = [
+      " FAIL  hidden-tests/properties/links.test.ts > Link shortener PBT > no-dedupe anti-spec",
+      "Error: Property failed after 4 tests",
+      "{ seed: 184920144, path: \"3:0:1\", endOnFailure: true }",
+      "Counterexample: [{\"url\":\"https://a.co/x?q=1\"}]",
+      "Shrunk 3 time(s)",
+      "",
+      " Test Files  1 failed (1)",
+      "      Tests  1 failed | 2 passed (3)",
+    ].join("\n");
+
+    const parsed = parseHiddenFailuresFromOutput(vitestOutput);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]!.id).toBe(
+      "hidden-tests/properties/links.test.ts > Link shortener PBT > no-dedupe anti-spec",
+    );
+    expect(parsed[0]!.counterexample).toBe('[{"url":"https://a.co/x?q=1"}]');
+    expect(parsed[0]!.seed).toBe(184920144);
+  });
+
+  it("propagates shrunk counterexample and seed into spec_loss failure traces for reflection", async () => {
+    const cpDir = join(rootDir, "cp-pbt");
+    const inputsDir = join(cpDir, "inputs");
+    const scaffoldDir = join(cpDir, "scaffold");
+    const hiddenDir = join(cpDir, "hidden-tests");
+    await mkdir(inputsDir, { recursive: true });
+    await mkdir(scaffoldDir, { recursive: true });
+    await mkdir(hiddenDir, { recursive: true });
+
+    const evaluator = createRoundTripEvaluator({
+      runDistill: async ({ workDir }) => {
+        const docsDir = join(workDir, "docs");
+        await mkdir(docsDir, { recursive: true });
+        await writeFile(join(docsDir, "SPEC.md"), "Minimal spec", "utf8");
+        return {
+          docsDir,
+          specBundleText: "Minimal spec",
+          valid: true,
+          trace: {
+            source: "coding-session",
+            summary: "Distilled minimal spec",
+            steps: [],
+            failures: [],
+          },
+        };
+      },
+      runRebuild: async () => [
+        {
+          modelLabel: "builder-a",
+          passed: false,
+          score: 0,
+          maxScore: 1,
+          failedTestIds: ["no-dedupe-anti-spec"],
+          trace: {
+            source: "coding-session",
+            summary: "FAIL 0/1",
+            steps: [],
+            failures: [
+              {
+                id: "no-dedupe-anti-spec",
+                kind: "test",
+                propertyKind: "anti_spec",
+                message: "Duplicate URLs returned identical short code",
+                counterexample: '[{"url":"https://a.co/x"}]',
+                seed: 4242,
+              },
+            ],
+          },
+        },
+        {
+          modelLabel: "builder-b",
+          passed: false,
+          score: 0,
+          maxScore: 1,
+          failedTestIds: ["no-dedupe-anti-spec"],
+          trace: {
+            source: "coding-session",
+            summary: "FAIL 0/1",
+            steps: [],
+            failures: [
+              {
+                id: "no-dedupe-anti-spec",
+                kind: "test",
+                propertyKind: "anti_spec",
+                message: "Duplicate URLs returned identical short code",
+                counterexample: '[{"url":"https://a.co/x"}]',
+                seed: 4242,
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    const outcome = await evaluator(
+      { skill_md: "# seed" },
+      {
+        id: "links/v2",
+        input: {
+          id: "links/v2",
+          inputsDir,
+          scaffoldDir,
+          hiddenTestsDir: hiddenDir,
+          visibleTestCommand: "true",
+          hiddenTestCommand: "true",
+        },
+      },
+      { phase: "val", iteration: 0, candidateId: "cand-0" },
+    );
+
+    const specLoss = outcome.trace.failures.find(
+      (f) => f.id === "spec-loss:no-dedupe-anti-spec",
+    );
+    expect(specLoss).toBeDefined();
+    expect(specLoss?.counterexample).toBe('[{"url":"https://a.co/x"}]');
+    expect(specLoss?.seed).toBe(4242);
+    expect(specLoss?.propertyKind).toBe("anti_spec");
+
+    const formatted = formatTraceForReflection(outcome.trace);
+    expect(formatted).toContain('counterexample: [{"url":"https://a.co/x"}] (seed=4242)');
+  });
+
+  it("exports a Pi coding agent .jsonl session + git diff into checkpoint inputs", async () => {
+    const repoDir = join(rootDir, "pi-repo");
+    await mkdir(repoDir, { recursive: true });
+    execFileSync("git", ["-C", repoDir, "init", "--initial-branch=main"]);
+    execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
+    execFileSync("git", ["-C", repoDir, "config", "user.email", "test@local"]);
+    await writeFile(join(repoDir, "app.ts"), "// v0\n", "utf8");
+    execFileSync("git", ["-C", repoDir, "add", "."]);
+    execFileSync("git", ["-C", repoDir, "commit", "-m", "v0"]);
+    const baseSha = execFileSync("git", ["-C", repoDir, "rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+
+    await writeFile(join(repoDir, "app.ts"), "export const port = 8080;\n", "utf8");
+    execFileSync("git", ["-C", repoDir, "add", "."]);
+    execFileSync("git", ["-C", repoDir, "commit", "-m", "v1"]);
+
+    const piJsonlPath = join(rootDir, "pi-session.jsonl");
+    const piLines = [
+      JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "pi-sess-1",
+        timestamp: "2026-12-15T12:00:00Z",
+        cwd: repoDir,
+      }),
+      JSON.stringify({
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: "2026-12-15T12:00:05Z",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "Listen on port 8080." }],
+          timestamp: 1765800005000,
+        },
+      }),
+      JSON.stringify({
+        type: "message",
+        id: "m2",
+        parentId: "m1",
+        timestamp: "2026-12-15T12:00:10Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Updated app.ts to export port 8080." }],
+          stopReason: "stop",
+        },
+      }),
+    ].join("\n");
+    await writeFile(piJsonlPath, `${piLines}\n`, "utf8");
+
+    const outDir = join(rootDir, "pi-cp-v1");
+    const exported = await exportThreadCheckpoint({
+      repoDir,
+      piSessionPath: piJsonlPath,
+      fromRef: baseSha,
+      toRef: "HEAD",
+      outDir,
+    });
+
+    expect(exported.messageCount).toBe(2);
+    expect(exported.diffBytes).toBeGreaterThan(0);
+
+    const sessionJsonl = await readFile(exported.sessionPath, "utf8");
+    const diffText = await readFile(exported.diffPath, "utf8");
+    expect(sessionJsonl).toContain("Listen on port 8080.");
+    expect(diffText).toContain("export const port = 8080;");
   });
 });
