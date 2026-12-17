@@ -103,8 +103,8 @@ export async function exportThreadCheckpoint(
   options: ExportThreadCheckpointOptions,
 ): Promise<ExportThreadCheckpointResult> {
   const repoAbs = path.resolve(options.repoDir);
-  let session: NormalizedSession | null = null;
-  let resolvedConvId = "";
+  let session: NormalizedSession | null;
+  let resolvedConvId: string;
 
   if (options.piSessionPath) {
     const piFile = path.resolve(options.piSessionPath);
@@ -322,7 +322,7 @@ export interface ParsedHiddenFailure {
 }
 
 function stripAnsiCodes(text: string): string {
-  return text.replace(/\x1B\[[0-9;]*m/g, "");
+  return text.replace(new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, "g"), "");
 }
 
 function extractCounterexampleAndSeed(block: string): {

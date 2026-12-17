@@ -122,7 +122,7 @@ export async function prepareIsolatedGitCheckout(
 }
 
 export function stripAnsi(text: string): string {
-  return text.replace(/\x1B\[[0-9;]*m/g, "");
+  return text.replace(new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, "g"), "");
 }
 
 export function parseFastCheckDetails(block: string): {
