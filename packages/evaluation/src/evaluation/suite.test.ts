@@ -312,4 +312,140 @@ describe('EvalSuite execution, caching, judge cost, and executionOrder', () => {
     expect(out).toHaveLength(4);
     expect(callOrder).toEqual(['m1:t1', 'm1:t2', 'm2:t1', 'm2:t2']);
   });
+
+  it('supports multimodal images, strips base64 from caches/transcripts, persists VerifyResult.metadata, and runs beforeModel/afterModel hooks', async () => {
+    const evalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'umwelten-suite-vision-'));
+    tempDirs.push(evalDir);
+    process.env.UMWELTEN_EVAL_DIR = evalDir;
+
+    const imgA = Buffer.from('fake-jpeg-alpha').toString('base64');
+    const imgB = Buffer.from('fake-jpeg-beta').toString('base64');
+    const imgFile = path.join(evalDir, 'photo-b.jpg');
+    fs.writeFileSync(imgFile, Buffer.from('fake-jpeg-beta'));
+
+    const seen: Array<{ modelId: string; imageData: string[] }> = [];
+    const visionProvider = fauxProvider({
+      provider: 'local',
+      models: [{ id: 'canonical-model' }, { id: 'served-runtime-id' }],
+    });
+    const step = (
+      ctx: { messages: Array<{ content: unknown }> },
+      _o: unknown,
+      _s: unknown,
+      reqModel: { id: string },
+    ) => {
+      visionProvider.appendResponses([step]);
+      const content = ctx.messages[0]?.content;
+      const imageData = Array.isArray(content)
+        ? content
+            .filter((b: any) => b?.type === 'image')
+            .map((b: any) => String(b.data))
+        : [];
+      seen.push({ modelId: reqModel.id, imageData });
+      if (imageData.includes(imgB)) {
+        throw new Error('boom on second image');
+      }
+      return fauxAssistantMessage(JSON.stringify({ kcal: 250 }));
+    };
+    visionProvider.setResponses([step]);
+    registerPiProvider(visionProvider.provider);
+
+    const events: string[] = [];
+    const suite = new EvalSuite({
+      name: 'unit-vision-hooks',
+      executionOrder: 'model-first',
+      concurrency: 1,
+      models: [{ provider: 'local', name: 'canonical-model' }],
+      beforeModel: async (m) => {
+        events.push(`before:${m.name}`);
+        return { ...m, name: 'served-runtime-id' };
+      },
+      afterModel: async (m) => {
+        events.push(`after:${m.name}`);
+      },
+      tasks: [
+        {
+          id: 'p1',
+          prompt: 'How many kcal?',
+          images: [{ data: imgA, mimeType: 'image/jpeg' }],
+          maxScore: 5,
+          verify: (res) => {
+            const parsed = JSON.parse(res) as { kcal: number };
+            return {
+              score: 5,
+              details: `est ${parsed.kcal}`,
+              metadata: { kcal: parsed.kcal },
+            };
+          },
+        },
+        {
+          id: 'p2',
+          prompt: 'How many kcal?',
+          images: [{ path: imgFile }],
+          maxScore: 5,
+          verify: () => ({ score: 5, details: 'ok' }),
+        },
+      ],
+    });
+
+    const out = await suite.run();
+    expect(out).toHaveLength(2);
+    expect(events).toEqual(['before:canonical-model', 'after:canonical-model']);
+    expect(seen).toEqual([
+      { modelId: 'served-runtime-id', imageData: [imgA] },
+      { modelId: 'served-runtime-id', imageData: [imgB] },
+    ]);
+
+    const p1Rec = out.find((r) => r.taskId === 'p1')!;
+    const p2Rec = out.find((r) => r.taskId === 'p2')!;
+    expect(p1Rec.model).toBe('canonical-model');
+    expect(p1Rec.metadata).toEqual({ kcal: 250 });
+    expect(p1Rec.promptHash).not.toBe(p2Rec.promptHash);
+    expect(p2Rec.error).toContain('boom on second image');
+
+    // Transcript and Layer 2 cache must omit raw base64 bytes
+    const runTask1Dir = path.join(evalDir, 'unit-vision-hooks', 'runs', '001', 'p1');
+    const transcriptRaw = fs.readFileSync(
+      path.join(runTask1Dir, 'canonical-model-local.transcript.json'),
+      'utf8',
+    );
+    expect(transcriptRaw).toContain('[image omitted: image/jpeg');
+    expect(transcriptRaw).not.toContain(imgA);
+
+    const cacheFiles = fs.readdirSync(path.join(runTask1Dir, 'responses'));
+    expect(cacheFiles.length).toBe(1);
+    const cacheRaw = fs.readFileSync(
+      path.join(runTask1Dir, 'responses', cacheFiles[0]!),
+      'utf8',
+    );
+    expect(cacheRaw).toContain('[image omitted: image/jpeg');
+    expect(cacheRaw).not.toContain(imgA);
+
+    // Second run with only p1 (fully cached) should skip beforeModel/afterModel
+    events.length = 0;
+    const cachedOnly = new EvalSuite({
+      name: 'unit-vision-hooks',
+      executionOrder: 'model-first',
+      concurrency: 1,
+      models: [{ provider: 'local', name: 'canonical-model' }],
+      beforeModel: async (m) => {
+        events.push(`before:${m.name}`);
+      },
+      afterModel: async (m) => {
+        events.push(`after:${m.name}`);
+      },
+      tasks: [
+        {
+          id: 'p1',
+          prompt: 'How many kcal?',
+          images: [{ data: imgA, mimeType: 'image/jpeg' }],
+          maxScore: 5,
+          verify: () => ({ score: 5, details: 'ok' }),
+        },
+      ],
+    });
+    const out2 = await cachedOnly.run();
+    expect(out2).toHaveLength(1);
+    expect(events).toEqual([]);
+  });
 });

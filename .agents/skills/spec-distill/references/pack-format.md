@@ -12,8 +12,8 @@ docs/
 ├── decisions.jsonl                       # Append-only rationale log + rejected[] + pins[] + person authority
 ├── standards/                            # Tier 0 · Protected portable standards (person overrides only)
 │   └── <standard-id>.md
-├── oracles/                              # Tier 0 · Read-only Golden Pin JSON fixtures & holdout checks
-│   └── <fixture>.json | <note>.md
+├── oracles/                              # Tier 0 · Read-only Golden Pin JSON fixtures, PBT laws & holdout checks
+│   └── <fixture>.json | <name>.prop.ts | <note>.md
 ├── specs/                                # Tier 1 (policies/goals) & Tier 2 (W adapters) grouped by domain
 │   └── <domain>/<pack-id>.md
 └── runs/                                 # Immutable timestamped verification passes

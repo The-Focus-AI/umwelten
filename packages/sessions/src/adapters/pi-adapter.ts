@@ -9,7 +9,7 @@
  * Path encoding: / replaced with -, each path segment prefixed with --
  */
 import { readFile, readdir } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { homedir } from "node:os";
 import type {
 	SessionSource,
@@ -383,6 +383,22 @@ export class PiSessionAdapter implements SessionAdapter {
 			if (!parsed) return null;
 
 			return this.toNormalizedSession(parsed, projectPath, file);
+		} catch {
+			return null;
+		}
+	}
+
+	async getSessionFromFile(
+		filePath: string,
+		projectPath?: string,
+	): Promise<NormalizedSession | null> {
+		try {
+			const raw = await readFile(filePath, "utf-8");
+			const parsed = this.parseRawSession(raw);
+			if (!parsed) return null;
+			const resolvedProject =
+				projectPath ?? parsed.header.cwd ?? dirname(filePath);
+			return this.toNormalizedSession(parsed, resolvedProject, filePath);
 		} catch {
 			return null;
 		}

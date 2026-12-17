@@ -53,6 +53,15 @@ export interface TraceFailure {
   evidence?: string;
   expected?: string;
   actual?: string;
+  counterexample?: string;
+  seed?: number;
+  propertyKind?:
+    | "invariant"
+    | "anti_spec"
+    | "metamorphic"
+    | "roundtrip"
+    | "state_machine"
+    | "differential";
 }
 
 export interface TraceMetrics {

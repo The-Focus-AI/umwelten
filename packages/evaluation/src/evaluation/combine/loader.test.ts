@@ -70,4 +70,50 @@ describe("combine/loader transcript filtering and modern modelKey parsing", () =
       provider: "mycel",
     });
   });
+
+  it("reads model/provider from result JSON and falls back to local/local-lab suffixes", () => {
+    const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), "umwelten-loader-local-"));
+    dirs.push(baseDir);
+
+    const taskDir = path.join(baseDir, "local-dim", "runs", "001", "task-1");
+    fs.mkdirSync(taskDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(taskDir, "qwen4-35b-a3b-mlx-serve-local.json"),
+      JSON.stringify({
+        model: "qwen4-35b-a3b-mlx-serve",
+        provider: "local",
+        score: 5,
+        cost: 0,
+        durationMs: 500,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(taskDir, "qwen4-35b-a3b-local-lab.json"),
+      JSON.stringify({
+        score: 4,
+        cost: 0,
+        durationMs: 600,
+      }),
+    );
+
+    const dim: EvalDimension = {
+      evalName: "local-dim",
+      label: "Local Dim",
+      maxScore: 5,
+      perTaskMaxScore: 5,
+      extractScore: (r) => r.score ?? 0,
+    };
+
+    const suite = loadSuite([dim], { baseDir });
+    const byKey = new Map(suite.scorecards.map((s) => [s.modelKey, s]));
+    expect(byKey.get("qwen4-35b-a3b-mlx-serve-local")).toMatchObject({
+      model: "qwen4-35b-a3b-mlx-serve",
+      provider: "local",
+    });
+    expect(byKey.get("qwen4-35b-a3b-local-lab")).toMatchObject({
+      model: "qwen4-35b-a3b",
+      provider: "local-lab",
+    });
+  });
 });

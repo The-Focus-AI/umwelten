@@ -432,12 +432,25 @@ export async function runCodingTaskSession(
         passed: grade.visibleTests.passed,
         failed: grade.visibleTests.failed,
         total: grade.visibleTests.total,
+        ...(grade.visibleTests.failedTestIds?.length
+          ? { failedTestIds: grade.visibleTests.failedTestIds }
+          : {}),
+        ...(grade.visibleTests.failureDetails?.length
+          ? { failureDetails: grade.visibleTests.failureDetails }
+          : {}),
       },
       hiddenTests: {
         passed: grade.hiddenTests.passed,
         failed: grade.hiddenTests.failed,
         total: grade.hiddenTests.total,
+        ...(grade.hiddenTests.failedTestIds?.length
+          ? { failedTestIds: grade.hiddenTests.failedTestIds }
+          : {}),
+        ...(grade.hiddenTests.failureDetails?.length
+          ? { failureDetails: grade.hiddenTests.failureDetails }
+          : {}),
       },
+      ...(options.keepWorkspace ? { workspaceDir: checkout.dir } : {}),
       cheatedProtectedFiles: grade.cheatedProtectedFiles,
       stopReason,
       durationMs,

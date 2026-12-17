@@ -1799,6 +1799,8 @@ export async function runPiStructuredObject<T>(input: {
   schema: z.ZodType<T>;
   systemPrompt?: string;
   prompt: string;
+  images?: Array<{ data: string; mimeType: string }>;
+  messages?: PiMessage[];
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
@@ -1832,9 +1834,24 @@ export async function runPiStructuredObject<T>(input: {
     .join("\n\n");
 
   const started = Date.now();
-  const messages: PiMessage[] = [
-    { role: "user", content: input.prompt, timestamp: Date.now() },
-  ];
+  const messages: PiMessage[] = input.messages
+    ? [...input.messages]
+    : input.images && input.images.length > 0
+      ? [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: input.prompt },
+              ...input.images.map((img) => ({
+                type: "image" as const,
+                data: img.data,
+                mimeType: img.mimeType,
+              })),
+            ],
+            timestamp: Date.now(),
+          },
+        ]
+      : [{ role: "user", content: input.prompt, timestamp: Date.now() }];
 
   const eventStream = target.models.stream(
     target.piModel,

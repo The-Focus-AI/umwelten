@@ -33,6 +33,8 @@ export {
   resolvePiModel,
   runPiTurn,
   runPiStructuredObject,
+  probeLocalLabModels,
+  probeOllamaModels,
   tool,
 } from "@umwelten/pi";
 export type {
@@ -185,7 +187,9 @@ export type {
   OpenAiCompletionsHandler,
   OpenAiCompletionsHandlerOptions,
   ConstraintTier,
+  PropertyKind,
   ExtractedConstraint,
+  ExtractedProperty,
   DecisionRecord,
   ExtractedConstraintsState,
   TurnExtractionInput,
@@ -279,6 +283,8 @@ export type {
 // ── @umwelten/evaluation (EvalSuite, PairwiseRanker, Jev Judgments) ─────
 export {
   EvalSuite,
+  EvaluationCache,
+  modelKey,
   runFullEval,
   makeLanguageSuite,
   makeToolCallingSuite,
@@ -304,15 +310,20 @@ export {
   loadDimension,
   buildSuiteReport,
   buildNarrativeReport,
+  computeNumericAgreement,
+  buildAgreementReport,
   Reporter,
 } from "@umwelten/evaluation";
 export type {
+  EvalImageInput,
   EvalSuiteConfig,
   EvalTask,
   VerifyTask,
   JudgeTask,
   VerifyResult,
   TaskResultRecord,
+  CacheConfig,
+  CacheEntry,
   FullEvalOptions,
   FullEvalResult,
   RankingEntry,
@@ -327,5 +338,11 @@ export type {
   EvalDimension,
   ModelScorecard,
   SuiteResult,
+  TaskResult,
+  NumericAgreementOptions,
+  NumericAgreementResult,
+  ModelAgreementSummary,
+  PairwiseAgreement,
+  ItemConsensus,
   Report,
 } from "@umwelten/evaluation";

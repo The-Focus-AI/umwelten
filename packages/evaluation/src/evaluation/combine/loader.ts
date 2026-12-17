@@ -172,6 +172,7 @@ function parseModelKey(modelKey: string): { model: string; provider: string } {
     'llamaswap',
     'llamabarn',
     'anthropic',
+    'local-lab',
     'lmstudio',
     'cerebras',
     'minimax',
@@ -179,6 +180,7 @@ function parseModelKey(modelKey: string): { model: string; provider: string } {
     'google',
     'ollama',
     'mycel',
+    'local',
     'groq',
     'mlx',
     'xai',
@@ -288,7 +290,20 @@ export function loadSuite(
       totalDurationMs += ds.totalDurationMs;
     }
 
-    const { model, provider } = parseModelKey(modelKey);
+    const parsed = parseModelKey(modelKey);
+    const firstRaw = Array.from(dimensionMap.keys())
+      .map((dimName) =>
+        (allTaskResults.get(dimName) ?? []).find((tr) => tr.modelKey === modelKey)?.raw,
+      )
+      .find((r) => r && (typeof r.provider === 'string' || typeof r.model === 'string'));
+    const model =
+      typeof firstRaw?.model === 'string' && firstRaw.model.trim()
+        ? firstRaw.model
+        : parsed.model;
+    const provider =
+      typeof firstRaw?.provider === 'string' && firstRaw.provider.trim()
+        ? firstRaw.provider
+        : parsed.provider;
 
     scorecards.push({
       modelKey,

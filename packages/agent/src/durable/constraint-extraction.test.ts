@@ -217,4 +217,54 @@ describe("DurableAgent constraint extraction & oracle isolation", () => {
     expect(rootState?.decisions).toHaveLength(0);
     expect(forkState?.decisions[0]?.outcome).toBe("open");
   });
+
+  it("extracts PROPERTY records across tiers and persists them across SQLite reopen", async () => {
+    const workDir = join(rootDir, "agent-pbt");
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+    faux.setResponses([
+      fauxAssistantMessage(
+        [
+          "Extracted black-box properties from session:",
+          "PROPERTY[no-dedupe-links|anti_spec|tier0]: forall valid URL u => two POST /links calls return distinct 6-char codes",
+          "PROPERTY[ledger-order-invariant|metamorphic|tier1]: forall batch rows => permuting input rows yields identical balance totals",
+        ].join("\n"),
+      ),
+    ]);
+
+    const a1 = await DurableAgent.open({
+      id: "pbt-extractor",
+      workDir,
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+      extensions: [createConstraintExtractionExtension()],
+    });
+    await a1.ask("Capture properties for link-shortener and ledger.");
+    await a1.close();
+
+    const a2 = await DurableAgent.open({
+      id: "pbt-extractor",
+      workDir,
+      models: modelsWithFaux(faux),
+      model: { provider: "faux", modelId: "faux-1" },
+      extensions: [createConstraintExtractionExtension()],
+    });
+    const state = await getExtractedConstraints(a2);
+    await a2.close();
+
+    expect(state?.properties).toHaveLength(2);
+    expect(state?.properties?.[0]).toMatchObject({
+      slug: "no-dedupe-links",
+      propertyKind: "anti_spec",
+      tier: "tier0_invariant",
+      domain: "valid URL u",
+      predicate: "two POST /links calls return distinct 6-char codes",
+      verified: false,
+    });
+    expect(state?.properties?.[1]).toMatchObject({
+      slug: "ledger-order-invariant",
+      propertyKind: "metamorphic",
+      tier: "tier1_policy",
+      domain: "batch rows",
+    });
+  });
 });

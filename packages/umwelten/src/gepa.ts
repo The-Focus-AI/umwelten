@@ -20,6 +20,7 @@ export {
   createRoundTripEvaluator,
   diagnoseRoundTripFailures,
   exportThreadCheckpoint,
+  parseHiddenFailuresFromOutput,
 } from "@umwelten/gepa";
 
 export type {
@@ -52,6 +53,7 @@ export type {
   DistillRunResult,
   ExportThreadCheckpointOptions,
   ExportThreadCheckpointResult,
+  ParsedHiddenFailure,
   RebuildRunResult,
   RoundTripCheckpoint,
   RoundTripDiagnosis,

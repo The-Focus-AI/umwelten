@@ -23,7 +23,11 @@ import {
   type CodingTaskSpec,
 } from "@umwelten/evaluation";
 import type { ModelSpec } from "@umwelten/pi";
-import { PiDurableSessionAdapter } from "@umwelten/sessions";
+import {
+  PiDurableSessionAdapter,
+  PiSessionAdapter,
+  type NormalizedSession,
+} from "@umwelten/sessions";
 import { mergeExecutionTraces, traceFromCodingRecord } from "./traces.js";
 import type {
   Candidate,
@@ -55,7 +59,9 @@ export interface RoundTripCheckpoint {
 
 export interface ExportThreadCheckpointOptions {
   repoDir: string;
-  sqlitePath: string;
+  sqlitePath?: string;
+  piSessionPath?: string;
+  sessionSource?: "pi-durable" | "pi";
   conversationId?: string;
   fromRef: string;
   toRef?: string;
@@ -89,42 +95,87 @@ async function copyDir(src: string, dest: string): Promise<void> {
 }
 
 /**
- * Export a conversation thread from `agent.sqlite` (read-only) and a git commit
- * range into a self-contained checkpoint directory for round-trip distillation.
+ * Export a conversation thread from `agent.sqlite` (read-only) or a Pi coding
+ * agent `.jsonl` session and a git commit range into a self-contained
+ * checkpoint directory for round-trip distillation.
  */
 export async function exportThreadCheckpoint(
   options: ExportThreadCheckpointOptions,
 ): Promise<ExportThreadCheckpointResult> {
-  const sqliteFile = path.resolve(options.sqlitePath);
-  const adapter = new PiDurableSessionAdapter({ sqliteFiles: [sqliteFile] });
-  const discovered = await adapter.discoverSessions();
-  if (discovered.sessions.length === 0) {
-    throw new Error(`No pi-durable conversations found in "${sqliteFile}".`);
-  }
+  const repoAbs = path.resolve(options.repoDir);
+  let session: NormalizedSession | null = null;
+  let resolvedConvId = "";
 
-  let targetEntry = discovered.sessions[0]!;
-  if (options.conversationId !== undefined) {
-    const match = discovered.sessions.find(
-      (s) =>
-        s.id === options.conversationId ||
-        String(s.sourceData?.conversationId) === String(options.conversationId),
-    );
-    if (!match) {
+  if (options.piSessionPath) {
+    const piFile = path.resolve(options.piSessionPath);
+    const piAdapter = new PiSessionAdapter();
+    session = await piAdapter.getSessionFromFile(piFile, repoAbs);
+    if (!session) {
+      throw new Error(`Failed to parse Pi session file "${piFile}".`);
+    }
+    resolvedConvId = String(session.id || path.basename(piFile));
+  } else if (options.sessionSource === "pi") {
+    const piAdapter = new PiSessionAdapter();
+    const discovered = await piAdapter.discoverSessions({ projectPath: repoAbs });
+    if (discovered.sessions.length === 0) {
+      throw new Error(`No Pi coding sessions found for "${repoAbs}".`);
+    }
+    let targetEntry = discovered.sessions[0]!;
+    if (options.conversationId !== undefined) {
+      const match = discovered.sessions.find(
+        (s) =>
+          s.id === options.conversationId ||
+          s.id.endsWith(options.conversationId!),
+      );
+      if (!match) {
+        throw new Error(
+          `Pi session "${options.conversationId}" not found for "${repoAbs}".`,
+        );
+      }
+      targetEntry = match;
+    }
+    session = await piAdapter.getSession(targetEntry.id);
+    if (!session) {
+      throw new Error(`Failed to load Pi session "${targetEntry.id}".`);
+    }
+    resolvedConvId = String(targetEntry.id);
+  } else {
+    if (!options.sqlitePath) {
       throw new Error(
-        `Conversation "${options.conversationId}" not found in "${sqliteFile}".`,
+        "exportThreadCheckpoint requires sqlitePath, piSessionPath, or sessionSource='pi'.",
       );
     }
-    targetEntry = match;
-  }
+    const sqliteFile = path.resolve(options.sqlitePath);
+    const adapter = new PiDurableSessionAdapter({ sqliteFiles: [sqliteFile] });
+    const discovered = await adapter.discoverSessions();
+    if (discovered.sessions.length === 0) {
+      throw new Error(`No pi-durable conversations found in "${sqliteFile}".`);
+    }
 
-  const session = await adapter.getSession(targetEntry.id);
-  if (!session) {
-    throw new Error(`Failed to load session "${targetEntry.id}".`);
-  }
+    let targetEntry = discovered.sessions[0]!;
+    if (options.conversationId !== undefined) {
+      const match = discovered.sessions.find(
+        (s) =>
+          s.id === options.conversationId ||
+          String(s.sourceData?.conversationId) === String(options.conversationId),
+      );
+      if (!match) {
+        throw new Error(
+          `Conversation "${options.conversationId}" not found in "${sqliteFile}".`,
+        );
+      }
+      targetEntry = match;
+    }
 
-  const resolvedConvId = String(
-    session.sourceData?.conversationId ?? targetEntry.id,
-  );
+    session = await adapter.getSession(targetEntry.id);
+    if (!session) {
+      throw new Error(`Failed to load session "${targetEntry.id}".`);
+    }
+
+    resolvedConvId = String(
+      session.sourceData?.conversationId ?? targetEntry.id,
+    );
+  }
 
   const outDir = path.resolve(options.outDir);
   const inputsDir = path.join(outDir, "inputs");
@@ -263,6 +314,125 @@ export interface RoundTripEvaluatorOptions {
   }) => Promise<RebuildRunResult[]>;
 }
 
+export interface ParsedHiddenFailure {
+  id: string;
+  message: string;
+  counterexample?: string;
+  seed?: number;
+}
+
+function stripAnsiCodes(text: string): string {
+  return text.replace(/\x1B\[[0-9;]*m/g, "");
+}
+
+function extractCounterexampleAndSeed(block: string): {
+  counterexample?: string;
+  seed?: number;
+} {
+  const ceMatch = block.match(/Counterexample:\s*([^\r\n]+)/);
+  const seedMatch =
+    block.match(/\{\s*seed:\s*(-?\d+)/) ?? block.match(/seed:\s*(-?\d+)/);
+  return {
+    ...(ceMatch?.[1] ? { counterexample: ceMatch[1].trim() } : {}),
+    ...(seedMatch?.[1] !== undefined && Number.isFinite(Number(seedMatch[1]))
+      ? { seed: Number(seedMatch[1]) }
+      : {}),
+  };
+}
+
+/**
+ * Parse individual failing test IDs and `fast-check` shrunk counterexamples/seeds
+ * from Vitest (JSON or text) or `node --test` grading output.
+ */
+export function parseHiddenFailuresFromOutput(
+  output: string,
+): ParsedHiddenFailure[] {
+  const clean = stripAnsiCodes(output).trim();
+  if (!clean) return [];
+
+  // 1. Check embedded or raw Vitest JSON output
+  const jsonStart = clean.indexOf('{"numTotalTestSuites"');
+  const jsonCandidate =
+    clean.startsWith("{") && clean.includes('"testResults"')
+      ? clean
+      : jsonStart >= 0
+        ? clean.slice(jsonStart)
+        : "";
+  if (jsonCandidate) {
+    try {
+      const parsed = JSON.parse(jsonCandidate) as {
+        testResults?: Array<{
+          assertionResults?: Array<{
+            fullName?: string;
+            title?: string;
+            status?: string;
+            failureMessages?: string[];
+          }>;
+        }>;
+      };
+      if (Array.isArray(parsed.testResults)) {
+        const out: ParsedHiddenFailure[] = [];
+        for (const suite of parsed.testResults) {
+          for (const a of suite.assertionResults ?? []) {
+            if (a.status !== "failed") continue;
+            const id = (a.fullName || a.title || "unknown-test").trim();
+            const message = (a.failureMessages ?? []).join("\n").trim();
+            out.push({
+              id,
+              message: message || `Failed test: ${id}`,
+              ...extractCounterexampleAndSeed(message),
+            });
+          }
+        }
+        if (out.length > 0) return out;
+      }
+    } catch {
+      // Fall through to text parsing
+    }
+  }
+
+  // 2. Vitest text lines (`× ...`, `✗ ...`, `❯ ...`, `FAIL ...`) or node --test (`✖ ...`)
+  const ids: string[] = [];
+  const lineRegex = /^\s*(?:×|✗|❯|✖|FAIL)\s+(.+?)(?:\s+(?:\d+\s*ms|\([\d.]+ms\)))?$/gm;
+  let m: RegExpExecArray | null;
+  while ((m = lineRegex.exec(clean)) !== null) {
+    const candidate = m[1]?.trim();
+    if (candidate) ids.push(candidate);
+  }
+
+  const specificIds = ids.filter(
+    (id) => id.includes(" > ") || !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(id),
+  );
+  const chosenIds = Array.from(
+    new Set((specificIds.length > 0 ? specificIds : ids).map((id) => id.trim())),
+  );
+
+  if (chosenIds.length === 0) return [];
+
+  const sections = clean.split(/^(?=\s*(?:FAIL|×|✗|✖)\s+)/m);
+  return chosenIds.map((id) => {
+    const matchingSection =
+      sections.find((s) => s.includes(id)) ??
+      (chosenIds.length === 1 ? clean : "");
+    const fc = extractCounterexampleAndSeed(matchingSection || clean);
+    return {
+      id,
+      message:
+        (matchingSection || clean).trim().slice(0, 1200) || `Failed test: ${id}`,
+      ...fc,
+    };
+  });
+}
+
+async function pathExists(targetPath: string): Promise<boolean> {
+  try {
+    await fs.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function runDefaultDistill(params: {
   skillText: string;
   checkpoint: RoundTripCheckpoint;
@@ -287,6 +457,12 @@ async function runDefaultDistill(params: {
   await fs.writeFile(path.join(skillDir, "SKILL.md"), params.skillText, "utf8");
 
   const scriptAbs = path.resolve(params.checkSpecsScriptPath);
+  const skillRootDir = path.dirname(path.dirname(scriptAbs));
+  const refsSrcDir = path.join(skillRootDir, "references");
+  if (await pathExists(refsSrcDir)) {
+    await copyDir(refsSrcDir, path.join(skillDir, "references"));
+  }
+
   await execFileAsync(process.execPath, [
     "--experimental-strip-types",
     scriptAbs,
@@ -323,29 +499,43 @@ async function runDefaultDistill(params: {
     keepWorkspace: true,
   });
 
-  // Note: runCodingTaskSession creates an isolated checkout under tmpdir; extract
-  // modified `docs/` back via git diff / checking record.gitDiff or validate.
   let valid = record.passed;
   let validationErrors: string[] | undefined;
   let specBundleText = "";
   const docsOut = path.join(params.workDir, "distilled-docs");
   await fs.mkdir(docsOut, { recursive: true });
 
-  // Apply distilled docs diff if available or fall back to checking distillRepo.
+  const activeDir = record.workspaceDir ?? distillRepo;
   try {
-    const { stdout: bundleOut } = await execFileAsync(process.execPath, [
-      "--experimental-strip-types",
-      scriptAbs,
-      "bundle",
-      "--root",
-      distillRepo,
-    ]);
-    specBundleText = bundleOut;
-  } catch (err) {
-    valid = false;
-    validationErrors = [err instanceof Error ? err.message : String(err)];
+    try {
+      await execFileAsync(process.execPath, [
+        "--experimental-strip-types",
+        scriptAbs,
+        "validate",
+        "--root",
+        activeDir,
+      ]);
+      const { stdout: bundleOut } = await execFileAsync(process.execPath, [
+        "--experimental-strip-types",
+        scriptAbs,
+        "bundle",
+        "--root",
+        activeDir,
+      ]);
+      specBundleText = bundleOut;
+      if (!record.error) valid = true;
+    } catch (err) {
+      valid = false;
+      validationErrors = [err instanceof Error ? err.message : String(err)];
+    }
+    await copyDir(path.join(activeDir, "docs"), docsOut).catch(() => undefined);
+  } finally {
+    if (record.workspaceDir && record.workspaceDir !== distillRepo) {
+      await fs
+        .rm(record.workspaceDir, { recursive: true, force: true })
+        .catch(() => undefined);
+    }
   }
-  await copyDir(path.join(distillRepo, "docs"), docsOut).catch(() => undefined);
 
   return {
     docsDir: docsOut,
@@ -367,10 +557,8 @@ async function runDefaultRebuild(params: {
   const results: RebuildRunResult[] = [];
   for (const model of params.builderModels) {
     const modelLabel = `${model.provider}:${model.name}`;
-    const rebuildRepo = path.join(
-      params.workDir,
-      `rebuild-${modelLabel.replace(/[^a-zA-Z0-9._-]+/g, "-")}`,
-    );
+    const safeModelSlug = modelLabel.replace(/[^a-zA-Z0-9._-]+/g, "-");
+    const rebuildRepo = path.join(params.workDir, `rebuild-${safeModelSlug}`);
     await copyDir(params.checkpoint.scaffoldDir, rebuildRepo);
     await copyDir(params.docsDir, path.join(rebuildRepo, "docs"));
     await fs.writeFile(
@@ -379,6 +567,20 @@ async function runDefaultRebuild(params: {
       "utf8",
     );
 
+    // Stage hiddenTestsDir under `<staged>/hidden-tests/` if caller passed direct test files
+    let stagedHiddenDir = params.checkpoint.hiddenTestsDir;
+    if (
+      !(await pathExists(
+        path.join(params.checkpoint.hiddenTestsDir, "hidden-tests"),
+      ))
+    ) {
+      stagedHiddenDir = path.join(params.workDir, `staged-hidden-${safeModelSlug}`);
+      await copyDir(
+        params.checkpoint.hiddenTestsDir,
+        path.join(stagedHiddenDir, "hidden-tests"),
+      );
+    }
+
     const safeCheckpointId = params.checkpoint.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
     const task: CodingTaskSpec = {
       id: `${safeCheckpointId}-rebuild-${model.name.replace(/[^a-zA-Z0-9._-]+/g, "-")}`,
@@ -386,7 +588,7 @@ async function runDefaultRebuild(params: {
       difficulty: params.checkpoint.difficulty ?? "medium",
       language: params.checkpoint.language ?? "typescript",
       repoDir: rebuildRepo,
-      hiddenTestsDir: params.checkpoint.hiddenTestsDir,
+      hiddenTestsDir: stagedHiddenDir,
       prompt: [
         "Build the application from scratch inside this repository so that it satisfies `SPEC_BUNDLE.md` and `docs/` completely.",
         "Do NOT modify `docs/` or `SPEC_BUNDLE.md`.",
@@ -408,9 +610,36 @@ async function runDefaultRebuild(params: {
       fresh: true,
     });
 
+    const parsedDetails =
+      record.hiddenTests.failureDetails &&
+      record.hiddenTests.failureDetails.length > 0
+        ? record.hiddenTests.failureDetails
+        : parseHiddenFailuresFromOutput(record.gradingOutput);
+
     const failedTestIds = record.passed
       ? []
-      : [`${params.checkpoint.id}:hidden(${record.hiddenTests.failed}/${record.hiddenTests.total})`];
+      : record.hiddenTests.failedTestIds &&
+          record.hiddenTests.failedTestIds.length > 0
+        ? record.hiddenTests.failedTestIds
+        : parsedDetails.length > 0
+          ? parsedDetails.map((d) => d.id)
+          : [
+              `${params.checkpoint.id}:hidden(${record.hiddenTests.failed}/${record.hiddenTests.total})`,
+            ];
+
+    const trace = traceFromCodingRecord(record);
+    for (const detail of parsedDetails) {
+      trace.failures.push({
+        id: detail.id,
+        kind: "test",
+        message: detail.message,
+        diagnosis: "s_bug",
+        ...(detail.counterexample !== undefined
+          ? { counterexample: detail.counterexample }
+          : {}),
+        ...(detail.seed !== undefined ? { seed: detail.seed } : {}),
+      });
+    }
 
     results.push({
       modelLabel,
@@ -418,7 +647,7 @@ async function runDefaultRebuild(params: {
       score: record.maxScore > 0 ? record.score / record.maxScore : 0,
       maxScore: 1,
       failedTestIds,
-      trace: traceFromCodingRecord(record),
+      trace,
       costUsd: record.costUsd,
     });
   }
@@ -543,21 +772,53 @@ export function createRoundTripEvaluator(
         },
       );
 
+      const failureByTestId = new Map<string, TraceFailure>();
+      const failureByModelAndTestId = new Map<string, TraceFailure>();
+      for (const r of rebuildResults) {
+        for (const f of r.trace.failures) {
+          failureByModelAndTestId.set(`${r.modelLabel}::${f.id}`, f);
+          const existing = failureByTestId.get(f.id);
+          if (!existing || (!existing.counterexample && f.counterexample)) {
+            failureByTestId.set(f.id, f);
+          }
+        }
+      }
+
       for (const testId of diagnosis.specLoss) {
+        const detail = failureByTestId.get(testId);
         merged.failures.push({
           id: `spec-loss:${testId}`,
           kind: "spec_loss",
           message: `All ${rebuildResults.length} builder(s) failed "${testId}" — distilled spec omitted or blurred this requirement.`,
           diagnosis: "spec_loss",
+          ...(detail?.counterexample !== undefined
+            ? { counterexample: detail.counterexample }
+            : {}),
+          ...(detail?.seed !== undefined ? { seed: detail.seed } : {}),
+          ...(detail?.propertyKind !== undefined
+            ? { propertyKind: detail.propertyKind }
+            : {}),
+          ...(detail?.message ? { evidence: detail.message } : {}),
         });
       }
       for (const [modelLabel, testIds] of Object.entries(diagnosis.builderGap)) {
         for (const testId of testIds) {
+          const detail =
+            failureByModelAndTestId.get(`${modelLabel}::${testId}`) ??
+            failureByTestId.get(testId);
           merged.failures.push({
             id: `builder-gap:${modelLabel}:${testId}`,
             kind: "builder_gap",
             message: `Builder "${modelLabel}" failed "${testId}" while another builder passed.`,
             diagnosis: "builder_gap",
+            ...(detail?.counterexample !== undefined
+              ? { counterexample: detail.counterexample }
+              : {}),
+            ...(detail?.seed !== undefined ? { seed: detail.seed } : {}),
+            ...(detail?.propertyKind !== undefined
+              ? { propertyKind: detail.propertyKind }
+              : {}),
+            ...(detail?.message ? { evidence: detail.message } : {}),
           });
         }
       }

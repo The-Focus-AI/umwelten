@@ -13,6 +13,7 @@ import type {
   CodingLanguage,
   CodingTaskSpec,
   CodingTestCounts,
+  CodingTestFailureDetail,
 } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -120,9 +121,167 @@ export async function prepareIsolatedGitCheckout(
   };
 }
 
+export function stripAnsi(text: string): string {
+  return text.replace(/\x1B\[[0-9;]*m/g, "");
+}
+
+export function parseFastCheckDetails(block: string): {
+  counterexample?: string;
+  seed?: number;
+} {
+  const clean = stripAnsi(block);
+  const ceMatch = clean.match(/Counterexample:\s*([^\r\n]+)/);
+  const seedMatch = clean.match(/\{\s*seed:\s*(-?\d+)/) ?? clean.match(/seed:\s*(-?\d+)/);
+  return {
+    ...(ceMatch?.[1] ? { counterexample: ceMatch[1].trim() } : {}),
+    ...(seedMatch?.[1] !== undefined && Number.isFinite(Number(seedMatch[1]))
+      ? { seed: Number(seedMatch[1]) }
+      : {}),
+  };
+}
+
+function parseVitestJson(
+  stdout: string,
+  combined: string,
+  exitCode: number,
+): CodingTestCounts | undefined {
+  const trimmed = stripAnsi(stdout).trim();
+  if (!trimmed.startsWith("{") || !trimmed.includes('"testResults"')) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      numTotalTests?: number;
+      numPassedTests?: number;
+      numFailedTests?: number;
+      testResults?: Array<{
+        name?: string;
+        assertionResults?: Array<{
+          fullName?: string;
+          title?: string;
+          status?: string;
+          failureMessages?: string[];
+        }>;
+      }>;
+    };
+    if (!Array.isArray(parsed.testResults)) return undefined;
+
+    let total = 0;
+    let passed = 0;
+    let failed = 0;
+    const failedTestIds: string[] = [];
+    const failureDetails: CodingTestFailureDetail[] = [];
+
+    for (const suite of parsed.testResults) {
+      for (const assertion of suite.assertionResults ?? []) {
+        total += 1;
+        if (assertion.status === "passed") {
+          passed += 1;
+        } else if (assertion.status === "failed") {
+          failed += 1;
+          const id = (assertion.fullName || assertion.title || "unknown-test").trim();
+          failedTestIds.push(id);
+          const message = (assertion.failureMessages ?? []).join("\n").trim();
+          const fc = parseFastCheckDetails(message);
+          failureDetails.push({
+            id,
+            message: message || `Failed test: ${id}`,
+            ...fc,
+          });
+        }
+      }
+    }
+
+    if (total === 0 && typeof parsed.numTotalTests === "number") {
+      total = parsed.numTotalTests;
+      passed = parsed.numPassedTests ?? 0;
+      failed = parsed.numFailedTests ?? Math.max(0, total - passed);
+    }
+
+    return {
+      passed,
+      failed,
+      total,
+      exitCode,
+      output: combined,
+      ...(failedTestIds.length > 0 ? { failedTestIds } : {}),
+      ...(failureDetails.length > 0 ? { failureDetails } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function parseVitestText(
+  clean: string,
+  combined: string,
+  exitCode: number,
+): CodingTestCounts | undefined {
+  const summaryMatch = clean.match(
+    /Tests\s+(?:(\d+)\s+failed\s*\|\s*)?(?:(\d+)\s+passed(?:\s*\|\s*\d+\s+\w+)*)?\s*\((\d+)\)/,
+  );
+  if (!summaryMatch) {
+    return undefined;
+  }
+
+  const failed = summaryMatch[1] ? Number(summaryMatch[1]) : 0;
+  const passed = summaryMatch[2] ? Number(summaryMatch[2]) : 0;
+  const total = Number(summaryMatch[3]);
+
+  const rawFailIds: string[] = [];
+  const lineRegex = /^\s*(?:×|✗|❯|FAIL)\s+(.+?)(?:\s+\d+\s*ms)?$/gm;
+  let m: RegExpExecArray | null;
+  while ((m = lineRegex.exec(clean)) !== null) {
+    const candidate = m[1]!.trim();
+    if (!candidate) continue;
+    rawFailIds.push(candidate);
+  }
+
+  const specificIds = rawFailIds.filter(
+    (id) => id.includes(" > ") || !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(id),
+  );
+  const chosenIds = Array.from(
+    new Set((specificIds.length > 0 ? specificIds : rawFailIds).map((id) => id.trim())),
+  );
+
+  const failureDetails: CodingTestFailureDetail[] = [];
+  if (chosenIds.length > 0) {
+    // Extract per-failure sections if Vitest printed `FAIL  <id>` headers, else attach shared block
+    const sections = clean.split(/^(?=\s*(?:FAIL|×|✗)\s+)/m);
+    for (const id of chosenIds) {
+      const matchingSection = sections.find((s) => s.includes(id)) ?? clean;
+      const fc = parseFastCheckDetails(matchingSection);
+      failureDetails.push({
+        id,
+        message: matchingSection.trim().slice(0, 1200) || `Failed test: ${id}`,
+        ...fc,
+      });
+    }
+  } else if (failed > 0) {
+    const fc = parseFastCheckDetails(clean);
+    if (fc.counterexample || fc.seed !== undefined) {
+      failureDetails.push({
+        id: "vitest-failure",
+        message: clean.slice(0, 1200),
+        ...fc,
+      });
+    }
+  }
+
+  return {
+    passed,
+    failed,
+    total,
+    exitCode,
+    output: combined,
+    ...(chosenIds.length > 0 ? { failedTestIds: chosenIds } : {}),
+    ...(failureDetails.length > 0 ? { failureDetails } : {}),
+  };
+}
+
 /**
- * Parse test pass/fail/total counts from `node --test` (TS) or
- * `python3 -m unittest` (Python) output.
+ * Parse test pass/fail/total counts from Vitest (JSON/text), `node --test` (TS),
+ * or `python3 -m unittest` (Python) output.
  */
 export function parseTestCounts(
   language: CodingLanguage,
@@ -131,29 +290,64 @@ export function parseTestCounts(
   exitCode: number,
 ): CodingTestCounts {
   const combined = [stdout, stderr].filter(Boolean).join("\n").trim();
+  const clean = stripAnsi(combined);
 
   if (language === "typescript") {
-    const totalMatch = combined.match(/ℹ\s+tests\s+(\d+)/);
-    const passMatch = combined.match(/ℹ\s+pass\s+(\d+)/);
-    const failMatch = combined.match(/ℹ\s+fail\s+(\d+)/);
+    const vitestJson = parseVitestJson(stdout, combined, exitCode);
+    if (vitestJson) return vitestJson;
+
+    const vitestText = parseVitestText(clean, combined, exitCode);
+    if (vitestText) return vitestText;
+
+    const totalMatch = clean.match(/ℹ\s+tests\s+(\d+)/);
+    const passMatch = clean.match(/ℹ\s+pass\s+(\d+)/);
+    const failMatch = clean.match(/ℹ\s+fail\s+(\d+)/);
 
     if (totalMatch && passMatch && failMatch) {
       const total = Number(totalMatch[1]);
       const passed = Number(passMatch[1]);
       const failed = Number(failMatch[1]);
-      return { passed, failed, total, exitCode, output: combined };
+      const failedTestIds: string[] = [];
+      const failLineRegex = /^\s*✖\s+(.+?)(?:\s+\([\d.]+ms\))?$/gm;
+      let fm: RegExpExecArray | null;
+      while ((fm = failLineRegex.exec(clean)) !== null) {
+        if (fm[1]?.trim()) failedTestIds.push(fm[1].trim());
+      }
+      const fc = parseFastCheckDetails(clean);
+      const failureDetails: CodingTestFailureDetail[] =
+        failedTestIds.length > 0
+          ? failedTestIds.map((id) => ({
+              id,
+              message: `Failed test: ${id}`,
+              ...fc,
+            }))
+          : [];
+      return {
+        passed,
+        failed,
+        total,
+        exitCode,
+        output: combined,
+        ...(failedTestIds.length > 0 ? { failedTestIds } : {}),
+        ...(failureDetails.length > 0 ? { failureDetails } : {}),
+      };
     }
 
     // Fallback to TAP lines (`ok N - ...` / `not ok N - ...`)
-    const okLines = combined.match(/^ok \d+/gm)?.length ?? 0;
-    const notOkLines = combined.match(/^not ok \d+/gm)?.length ?? 0;
+    const okLines = clean.match(/^ok \d+/gm)?.length ?? 0;
+    const notOkMatches = Array.from(clean.matchAll(/^not ok \d+\s*-?\s*(.*)$/gm));
+    const notOkLines = notOkMatches.length;
     if (okLines + notOkLines > 0) {
+      const failedTestIds = notOkMatches
+        .map((m) => m[1]?.trim() ?? "")
+        .filter(Boolean);
       return {
         passed: okLines,
         failed: notOkLines,
         total: okLines + notOkLines,
         exitCode,
         output: combined,
+        ...(failedTestIds.length > 0 ? { failedTestIds } : {}),
       };
     }
 
