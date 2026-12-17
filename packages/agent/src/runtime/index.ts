@@ -41,6 +41,27 @@ export {
 } from "./beats.js";
 
 export {
+  DEFAULT_CLASSIFIER_MODEL,
+  DEFAULT_MYCEL_DECISION_MODEL,
+  BEAT_CLASSIFIER_QUESTIONS,
+  INTENT_TITLE_SYSTEM_PROMPT,
+  cleanThreadTitle,
+  heuristicIntentTitle,
+  generateIntentTitle,
+  heuristicClassifyBeat,
+  createClassifierBeatsHandler,
+  type TurnStatus,
+  type BeatQuality,
+  type BeatClassification,
+  type BeatQaItem,
+  type ClassifiedBeatItem,
+  type RawConversationBeat,
+  type GenerateIntentTitleOptions,
+  type GeneratedIntentTitle,
+  type CreateClassifierBeatsHandlerOptions,
+} from "./classifier-beats.js";
+
+export {
   attachTerminalWebSocket,
   type AttachTerminalWebSocketOptions,
   type TerminalWebSocketHandler,
@@ -66,6 +87,7 @@ export {
 
 export {
   extractModelMessageText,
+  extractModelMessageThinking,
   hasRunningTool,
   observeLiveGeneration,
   type LiveGenerationHandlers,

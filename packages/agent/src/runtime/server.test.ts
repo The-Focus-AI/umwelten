@@ -9,6 +9,8 @@ import {
   createModels,
   fauxAssistantMessage,
   fauxProvider,
+  fauxText,
+  fauxThinking,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
@@ -1532,5 +1534,109 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     };
     expect(postRestartJson.createdThread).toBe(false);
     expect(postRestartJson.conversationId).toBe(firstJson.conversationId);
+  });
+
+  it("exposes thinking traces in /api/state, streams SSE via /api/chat/stream, and serves /api/clf-beats/*", async () => {
+    expect(DEFAULT_SHELL_COMPONENTS).toContain("classifier-beats");
+    expect(DEFAULT_SHELL_COMPONENTS).not.toContain("beats");
+
+    const faux = fauxProvider({
+      provider: "faux-stream",
+      models: [{ id: "m1" }],
+      tokensPerSecond: 1000,
+      tokenSize: { min: 10, max: 20 },
+    });
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxThinking("Checking invariants step by step."),
+        fauxText("Verified and ready."),
+      ]),
+    ]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+
+    const srv = await serveAgent({
+      id: "stream-clf-agent",
+      storage: new MemoryStorage(),
+      models,
+      model: { provider: "faux-stream", modelId: "m1" },
+      port: 0,
+      sandbox: false,
+    });
+    serversToClose.push(srv);
+
+    const streamAbort = new AbortController();
+    const streamRes = await fetch(`${srv.url}/api/chat/stream`, {
+      signal: streamAbort.signal,
+    });
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get("content-type")).toContain("text/event-stream");
+
+    const reader = streamRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let sseBuffer = "";
+    const readUntil = async (needle: string, timeoutMs = 4000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!sseBuffer.includes(needle)) {
+        if (Date.now() > deadline) {
+          throw new Error(`Timed out waiting for "${needle}" in SSE:\n${sseBuffer}`);
+        }
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise<{ done: boolean; value?: Uint8Array }>((resolve) =>
+            setTimeout(() => resolve({ done: false }), 100),
+          ),
+        ]);
+        if (chunk.value) sseBuffer += decoder.decode(chunk.value, { stream: true });
+        if (chunk.done) break;
+      }
+    };
+
+    try {
+      await readUntil("event: ready");
+      const chatRes = await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "Check invariants please" }),
+      });
+      expect(chatRes.status).toBe(202);
+
+      await readUntil("event: run_end");
+      expect(sseBuffer).toContain("event: thinking");
+      expect(sseBuffer).toContain("event: delta");
+      expect(sseBuffer).toContain("Checking invariants step by step.");
+      expect(sseBuffer).toContain("Verified and ready.");
+    } finally {
+      streamAbort.abort();
+    }
+
+    const stRes = await fetch(`${srv.url}/api/state`);
+    expect(stRes.status).toBe(200);
+    const st = (await stRes.json()) as {
+      messages: Array<{ role: string; text: string; thinking?: string }>;
+    };
+    const asst = st.messages.find((m) => m.role === "assistant");
+    expect(asst?.thinking).toBe("Checking invariants step by step.");
+    expect(asst?.text).toBe("Verified and ready.");
+
+    const cfgRes = await fetch(`${srv.url}/api/clf-beats/config`);
+    expect(cfgRes.status).toBe(200);
+
+    const clfRes = await fetch(`${srv.url}/api/clf-beats/classify`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(clfRes.status).toBe(200);
+    const clf = (await clfRes.json()) as {
+      classifiedCount: number;
+      beats: Array<{ classification?: { turnStatus: string; quality: string } }>;
+    };
+    expect(clf.classifiedCount).toBe(1);
+    expect(clf.beats[0]?.classification?.turnStatus).toBe("finished");
+    expect(clf.beats[0]?.classification?.quality).toBe("satisfied");
+
+    const liveRes = await fetch(`${srv.url}/api/clf-beats/live`);
+    expect(liveRes.status).toBe(200);
   });
 });
