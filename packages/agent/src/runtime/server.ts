@@ -71,6 +71,8 @@ import {
   type RunningTurn,
   type SessionIntrospectionView,
 } from "./beats.js";
+import { createClassifierBeatsHandler } from "./classifier-beats.js";
+import { extractModelMessageThinking, observeLiveGeneration } from "./live.js";
 import { loadAgentManifest, type ResolvedAgentManifest } from "./manifest.js";
 import {
   createAgentMcpHandler,
@@ -114,7 +116,7 @@ class HttpError extends Error {
 export const DEFAULT_SHELL_COMPONENTS = [
   "workbench-layout",
   "chat",
-  "beats",
+  "classifier-beats",
   "connections",
   "workspace",
   "terminal",
@@ -158,6 +160,8 @@ export interface ServeAgentOptions {
   model?: ModelRef | string;
   /** System instructions (overrides manifest instructions). */
   instructions?: string;
+  /** Optional System 1 classifier model (`provider:model`) for Classifier Beats. */
+  decisionModel?: string;
   /** Additional tools registered on the agent when `serveAgent` opens it. */
   tools?: Record<string, UmweltenTool>;
   /** Additional pi-durable extensions when `serveAgent` opens it. */
@@ -1933,6 +1937,7 @@ export async function serveAgent(
             ...(parsedUser.attachments.length > 0 ? { attachments: parsedUser.attachments } : {}),
           });
         } else if (AssistantEntry.is(entry) && message.role === "assistant") {
+          const thinking = extractModelMessageThinking(message.content);
           const text = message.content
             .filter((b) => b.type === "text")
             .map((b) => (b as { text: string }).text)
@@ -1944,7 +1949,14 @@ export async function serveAgent(
               name: (b as { name: string }).name,
               arguments: (b as { arguments: unknown }).arguments,
             }));
-          if (text || calls.length) messages.push({ role: "assistant", text, calls });
+          if (text || thinking || calls.length) {
+            messages.push({
+              role: "assistant",
+              text,
+              ...(thinking ? { thinking } : {}),
+              calls,
+            });
+          }
         } else if (ToolResultEntry.is(entry) && message.role === "toolResult") {
           messages.push({
             role: "tool",
@@ -2006,6 +2018,32 @@ export async function serveAgent(
     if (typeof r.blob === "string") return Buffer.from(r.blob, "base64").toString("utf8");
     return "";
   }
+
+  const sseClosers = new Set<() => void>();
+  const classifierBeatsHandler = createClassifierBeatsHandler({
+    agentId,
+    getDefaultConversationId: () => currentConv.id,
+    getChatModel: () =>
+      modelRef ? `${modelRef.provider}:${modelRef.modelId}` : "default",
+    getTitleModel: () =>
+      modelRef ? `${modelRef.provider}:${modelRef.modelId}` : undefined,
+    onTitleGenerated: async (convId, title) => {
+      await setThreadTitle(convId, title, { source: "auto" }).catch(() => {});
+    },
+    loadRawBeats: async (requestedConvId) => {
+      const conv = await resolveConversation(requestedConvId);
+      const runState = convRuns.get(conv.id);
+      const beats = await beatLens.beats(conv, runState?.turn);
+      return {
+        conversationId: conv.id,
+        busy: isConvBusy(conv.id),
+        lastError: runState?.lastError,
+        beats,
+      };
+    },
+    decisionModel: options.decisionModel ?? process.env.UMWELTEN_CLASSIFIER_MODEL,
+    models: options.models ?? getPiModels(),
+  });
 
   const shellComponents =
     options.shell?.components ?? manifest?.shell?.components ?? [...DEFAULT_SHELL_COMPONENTS];
@@ -2531,6 +2569,105 @@ export async function serveAgent(
           }
         }
 
+        if (req.method === "GET" && pathname === "/api/chat/stream") {
+          const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
+          res.writeHead(200, {
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-cache, no-transform",
+            connection: "keep-alive",
+            "x-accel-buffering": "no",
+          });
+          res.flushHeaders?.();
+
+          const sendEvent = (event: string, data: unknown) => {
+            if (res.writableEnded || res.destroyed) return;
+            res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          };
+
+          sendEvent("ready", { conversationId: conv.id });
+
+          let closed = false;
+          let keepalive: ReturnType<typeof setInterval> | undefined;
+          let detachSub: (() => void) | undefined;
+
+          const cleanup = () => {
+            if (closed) return;
+            closed = true;
+            sseClosers.delete(cleanup);
+            if (keepalive) clearInterval(keepalive);
+            detachSub?.();
+            if (!res.writableEnded) {
+              res.end();
+            }
+          };
+
+          sseClosers.add(cleanup);
+          req.on("close", cleanup);
+
+          try {
+            const sub = await observeLiveGeneration(
+              agent!.harness,
+              conv.id,
+              {
+                onRunStart(taskId) {
+                  sendEvent("run_start", { conversationId: conv.id, taskId });
+                },
+                onThinkingDelta(delta, fullThinking, taskId) {
+                  sendEvent("thinking", {
+                    conversationId: conv.id,
+                    taskId,
+                    delta,
+                    fullThinking,
+                  });
+                },
+                onTextDelta(delta, fullText, taskId) {
+                  sendEvent("delta", {
+                    conversationId: conv.id,
+                    taskId,
+                    delta,
+                    fullText,
+                  });
+                },
+                onTools(tools, taskId) {
+                  sendEvent("tools", {
+                    conversationId: conv.id,
+                    taskId,
+                    tools: tools.map((t) => ({
+                      callId: t.callId,
+                      name: t.name,
+                      status: t.status,
+                    })),
+                  });
+                },
+                onCommittedEntry(entry) {
+                  sendEvent("committed", { conversationId: conv.id, ...entry });
+                },
+                onRunEnd(taskId) {
+                  sendEvent("run_end", { conversationId: conv.id, taskId });
+                },
+              },
+              ctx,
+            );
+            detachSub = sub.detach;
+            if (closed) {
+              sub.detach();
+              return;
+            }
+            keepalive = setInterval(() => {
+              if (!res.writableEnded && !res.destroyed) {
+                res.write(": keepalive\n\n");
+              }
+            }, 15_000);
+            keepalive.unref?.();
+          } catch (err) {
+            sendEvent("stream_error", {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            cleanup();
+          }
+          return;
+        }
+
         if (req.method === "GET" && pathname === "/api/beats") {
           const conv = await resolveConversation(url.searchParams.get("conversationId") ?? undefined);
           const activeTurn = convRuns.get(conv.id)?.turn;
@@ -2897,6 +3034,10 @@ export async function serveAgent(
           return;
         }
 
+        if (await classifierBeatsHandler(req, res, pathname, url)) {
+          return;
+        }
+
         return sendJson(res, 404, { error: "Not found" });
       }
 
@@ -3009,6 +3150,9 @@ export async function serveAgent(
     disconnect,
     async close() {
       closing = true;
+      for (const closeSse of [...sseClosers]) {
+        closeSse();
+      }
       for (const label of [...endpoints.keys()]) {
         await disconnect(label);
       }

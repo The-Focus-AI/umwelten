@@ -241,6 +241,41 @@ dialog.umw-ui-modal::backdrop {
   padding: 8px 12px;
   font-size: 12.5px;
 }
+.umw-chat-thinking {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.umw-chat-thinking summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-3);
+  user-select: none;
+}
+.umw-chat-thinking pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  max-height: 240px;
+  overflow: auto;
+}
+.umw-chat-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.umw-chat-stream-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 `;
 
 function summarizeToolArgs(args) {
@@ -400,6 +435,10 @@ export default {
     let pollTimer;
     let currentAbort = null;
     let activeConversationId;
+    let streamSource = null;
+    let streamConvKey = null;
+    let liveStream = { active: false, thinking: "", text: "", tools: [] };
+    let liveStreamEl = null;
     let lastSig = "";
     const uiHeights = new Map();
     const viewResults = new Map();
@@ -456,6 +495,157 @@ export default {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || res.statusText || `HTTP ${res.status}`);
       return json;
+    }
+
+    function buildThinkingDetails(thinkingText, detailKey, isLive = false) {
+      const det = document.createElement("details");
+      det.className = "umw-chat-thinking";
+      if (isLive) {
+        det.open = true;
+      } else if (detailKey && openDetails.has(detailKey)) {
+        det.open = true;
+      }
+      if (!isLive && detailKey) {
+        det.addEventListener("toggle", () => {
+          if (det.open) openDetails.add(detailKey);
+          else openDetails.delete(detailKey);
+        });
+      }
+      const sum = document.createElement("summary");
+      sum.textContent = isLive ? "Thinking…" : "Thinking";
+      const pre = document.createElement("pre");
+      pre.textContent = String(thinkingText);
+      det.append(sum, pre);
+      return det;
+    }
+
+    function updateLiveStreamEl() {
+      const hasLiveContent =
+        liveStream.active &&
+        (Boolean(liveStream.thinking) ||
+          Boolean(liveStream.text) ||
+          (Array.isArray(liveStream.tools) && liveStream.tools.length > 0));
+      if (!hasLiveContent) {
+        if (liveStreamEl) {
+          liveStreamEl.remove();
+          liveStreamEl = null;
+        }
+        return;
+      }
+      const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+      const workingNote = log.querySelector('[data-live-working="true"]');
+      if (workingNote) workingNote.remove();
+      if (!liveStreamEl || liveStreamEl.parentNode !== log) {
+        liveStreamEl = document.createElement("div");
+        liveStreamEl.className = "umw-chat-msg umw-chat-stream";
+        log.append(liveStreamEl);
+      }
+      const liveChildren = [];
+      if (liveStream.thinking) {
+        liveChildren.push(buildThinkingDetails(liveStream.thinking, null, true));
+      }
+      if (Array.isArray(liveStream.tools) && liveStream.tools.length > 0) {
+        const toolRow = document.createElement("div");
+        toolRow.className = "umw-chat-stream-tools";
+        for (const t of liveStream.tools) {
+          const pill = document.createElement("span");
+          pill.className = t.status === "error" ? "tag danger mono" : t.status === "running" ? "tag info mono" : "tag live mono";
+          pill.textContent = `${t.name || "tool"} · ${t.status || "running"}`;
+          toolRow.append(pill);
+        }
+        liveChildren.push(toolRow);
+      }
+      if (liveStream.text) {
+        const mdWrap = document.createElement("div");
+        mdWrap.append(renderMarkdown(String(liveStream.text)));
+        liveChildren.push(mdWrap);
+      }
+      liveStreamEl.replaceChildren(...liveChildren);
+      if (nearBottom) log.scrollTop = log.scrollHeight;
+    }
+
+    function disconnectStream() {
+      if (streamSource) {
+        streamSource.close();
+        streamSource = null;
+      }
+      streamConvKey = null;
+    }
+
+    function connectStream(convId) {
+      if (disposed || typeof EventSource !== "function") return;
+      const nextKey = convId !== undefined && convId !== null ? String(convId) : "default";
+      if (streamSource && streamConvKey === nextKey) return;
+      disconnectStream();
+      streamConvKey = nextKey;
+      const qs =
+        convId !== undefined && convId !== null
+          ? `?conversationId=${encodeURIComponent(String(convId))}`
+          : "";
+      const es = new EventSource(apiUrl(`/api/chat/stream${qs}`));
+      streamSource = es;
+
+      const parseEventData = (ev) => {
+        try {
+          return JSON.parse(ev.data || "{}");
+        } catch {
+          return {};
+        }
+      };
+
+      es.addEventListener("run_start", () => {
+        if (disposed || streamSource !== es) return;
+        liveStream = { active: true, thinking: "", text: "", tools: [] };
+        updateLiveStreamEl();
+      });
+
+      es.addEventListener("thinking", (ev) => {
+        if (disposed || streamSource !== es) return;
+        const d = parseEventData(ev);
+        liveStream.active = true;
+        liveStream.thinking =
+          typeof d.fullThinking === "string"
+            ? d.fullThinking
+            : liveStream.thinking + String(d.delta ?? "");
+        updateLiveStreamEl();
+      });
+
+      es.addEventListener("delta", (ev) => {
+        if (disposed || streamSource !== es) return;
+        const d = parseEventData(ev);
+        liveStream.active = true;
+        liveStream.text =
+          typeof d.fullText === "string"
+            ? d.fullText
+            : liveStream.text + String(d.delta ?? "");
+        updateLiveStreamEl();
+      });
+
+      es.addEventListener("tools", (ev) => {
+        if (disposed || streamSource !== es) return;
+        const d = parseEventData(ev);
+        liveStream.active = true;
+        liveStream.tools = Array.isArray(d.tools) ? d.tools : [];
+        updateLiveStreamEl();
+      });
+
+      es.addEventListener("committed", () => {
+        if (disposed || streamSource !== es) return;
+        void poll();
+      });
+
+      es.addEventListener("run_end", () => {
+        if (disposed || streamSource !== es) return;
+        liveStream = { active: false, thinking: "", text: "", tools: [] };
+        updateLiveStreamEl();
+        lastSig = "";
+        void poll();
+        window.dispatchEvent(
+          new CustomEvent("shell:thread-refresh", {
+            detail: { source: "chat", conversationId: activeConversationId },
+          }),
+        );
+      });
     }
 
     function showErr(message) {
@@ -718,6 +908,7 @@ export default {
       }
 
       activeConversationId = st.conversationId;
+      connectStream(activeConversationId);
       const conversations = Array.isArray(st.conversations) && st.conversations.length
         ? st.conversations
         : st.conversationId !== undefined
@@ -765,7 +956,9 @@ export default {
       }
 
       const nodes = [];
-      for (const m of st.messages ?? []) {
+      const msgs = st.messages ?? [];
+      for (let msgIdx = 0; msgIdx < msgs.length; msgIdx++) {
+        const m = msgs[msgIdx];
         if (m.role === "user") {
           const div = document.createElement("div");
           div.className = "umw-chat-msg user";
@@ -779,9 +972,13 @@ export default {
           nodes.push(div);
         } else if (m.role === "assistant") {
           const mediaEl = renderMessageAttachments(m.attachments, (u) => apiUrl(u), mediaCache);
-          if (m.text || mediaEl) {
+          const thinkingText = typeof m.thinking === "string" ? m.thinking.trim() : "";
+          if (m.text || mediaEl || thinkingText) {
             const div = document.createElement("div");
             div.className = "umw-chat-msg";
+            if (thinkingText) {
+              div.append(buildThinkingDetails(thinkingText, `think:${msgIdx}`, false));
+            }
             if (mediaEl) div.append(mediaEl);
             if (m.text) div.append(renderMarkdown(String(m.text)));
             nodes.push(div);
@@ -845,21 +1042,30 @@ export default {
         nodes.push(buildApprovalCard(p));
       }
 
-      if (st.busy && !(st.pending ?? []).length) {
+      const hasLiveContent =
+        liveStream.active &&
+        (Boolean(liveStream.thinking) ||
+          Boolean(liveStream.text) ||
+          (Array.isArray(liveStream.tools) && liveStream.tools.length > 0));
+
+      if (st.busy && !(st.pending ?? []).length && !hasLiveContent) {
         const busy = document.createElement("div");
         busy.className = "note";
+        busy.dataset.liveWorking = "true";
         busy.textContent = "Working…";
         nodes.push(busy);
       }
 
-      if (!nodes.length) {
+      if (!nodes.length && !hasLiveContent) {
         const empty = document.createElement("div");
         empty.className = "note";
         empty.textContent = "Send a message to start a conversation.";
         nodes.push(empty);
       }
 
+      liveStreamEl = null;
       log.replaceChildren(...nodes);
+      updateLiveStreamEl();
       if (nearBottom) log.scrollTop = log.scrollHeight;
 
       showErr(st.error || "");
@@ -1010,27 +1216,42 @@ export default {
     };
     window.addEventListener("message", onMessage);
 
-    const selectThreadById = async (rawId) => {
+    const selectThreadById = async (rawId, emit = false) => {
       const id = Number(rawId);
       if (!Number.isFinite(id)) return;
       activeConversationId = id;
+      liveStream = { active: false, thinking: "", text: "", tools: [] };
+      disconnectStream();
+      connectStream(id);
       lastSig = "";
       try {
         await requestJson("/api/chat/select", { conversationId: id });
       } catch {
         // Fallback to query-based selection if host only supports ?conversationId=
       }
+      if (emit) {
+        window.dispatchEvent(
+          new CustomEvent("shell:thread-select", {
+            detail: { source: "chat", conversationId: id },
+          }),
+        );
+      }
       await poll();
     };
 
     const onThreadSelect = (e) => {
-      void selectThreadById(e?.detail?.conversationId);
+      if (e?.detail?.source === "chat") return;
+      void selectThreadById(e?.detail?.conversationId, false);
     };
 
     const onThreadNew = async (e) => {
+      if (e?.detail?.source === "chat") return;
       const providedId = Number(e?.detail?.conversationId);
       if (Number.isFinite(providedId)) {
         activeConversationId = providedId;
+        liveStream = { active: false, thinking: "", text: "", tools: [] };
+        disconnectStream();
+        connectStream(providedId);
         lastSig = "";
         await poll();
         return;
@@ -1038,6 +1259,9 @@ export default {
       try {
         const res = await requestJson("/api/chat/new", {});
         activeConversationId = res.conversationId;
+        liveStream = { active: false, thinking: "", text: "", tools: [] };
+        disconnectStream();
+        connectStream(res.conversationId);
         lastSig = "";
         await poll();
       } catch (err) {
@@ -1055,7 +1279,7 @@ export default {
     window.addEventListener("shell:thread-refresh", onThreadRefresh);
 
     threadSelect.onchange = async () => {
-      await selectThreadById(threadSelect.value);
+      await selectThreadById(threadSelect.value, true);
     };
 
     newBtn.onclick = async () => {
@@ -1063,7 +1287,15 @@ export default {
       try {
         const res = await requestJson("/api/chat/new", {});
         activeConversationId = res.conversationId;
+        liveStream = { active: false, thinking: "", text: "", tools: [] };
+        disconnectStream();
+        connectStream(res.conversationId);
         lastSig = "";
+        window.dispatchEvent(
+          new CustomEvent("shell:thread-new", {
+            detail: { source: "chat", conversationId: res.conversationId },
+          }),
+        );
         await poll();
       } catch (err) {
         showErr(err.message);
@@ -1187,6 +1419,7 @@ export default {
 
     return () => {
       disposed = true;
+      disconnectStream();
       stopRecordingTracks();
       attCtrl.dispose();
       mediaCache.clear();

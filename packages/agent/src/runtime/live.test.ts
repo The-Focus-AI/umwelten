@@ -6,6 +6,7 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   fauxText,
+  fauxThinking,
   fauxToolCall,
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
@@ -15,6 +16,7 @@ import { z } from "zod";
 import { DurableAgent } from "../durable/durable-agent.js";
 import {
   extractModelMessageText,
+  extractModelMessageThinking,
   hasRunningTool,
   observeLiveGeneration,
 } from "./live.js";
@@ -240,6 +242,69 @@ describe("runtime/live (extractModelMessageText, hasRunningTool, observeLiveGene
       await agent.ask("hi", { conversation: conv });
       await new Promise<void>((r) => queueMicrotask(r));
       expect(deltas.join("")).toBe(fastAnswer);
+    } finally {
+      sub.detach();
+    }
+  });
+
+  it("extracts thinking blocks and streams onThinkingDelta with trailing flush", async () => {
+    expect(
+      extractModelMessageThinking([
+        { type: "thinking", thinking: "Step 1. " },
+        { type: "text", text: "Visible" },
+        { type: "reasoning", text: "Step 2." },
+      ]),
+    ).toBe("Step 1. Step 2.");
+    expect(extractModelMessageThinking("plain")).toBe("");
+
+    const faux = fauxProvider({
+      provider: "faux-think",
+      models: [{ id: "m1" }],
+      tokensPerSecond: 100000,
+      tokenSize: { min: 15, max: 30 },
+    });
+    const thought = "Analyzing boundary conditions before replying.";
+    const answer = "Boundary checked.";
+    faux.setResponses([
+      fauxAssistantMessage([fauxThinking(thought), fauxText(answer)]),
+    ]);
+
+    const agent = await DurableAgent.open({
+      id: "live-think-test",
+      storage: new MemoryStorage(),
+      models: modelsWithFaux(faux),
+      model: { provider: "faux-think", modelId: "m1" },
+    });
+    agentsToClose.push(agent);
+
+    const conv = await agent.root(BACKGROUND_CONTEXT);
+    const thinkingDeltas: string[] = [];
+    const textDeltas: string[] = [];
+    const committedThinking: string[] = [];
+
+    const sub = await observeLiveGeneration(
+      agent.harness,
+      conv.id,
+      {
+        onThinkingDelta(delta) {
+          thinkingDeltas.push(delta);
+        },
+        onTextDelta(delta) {
+          textDeltas.push(delta);
+        },
+        onCommittedEntry(entry) {
+          if (entry.thinking) committedThinking.push(entry.thinking);
+        },
+      },
+      BACKGROUND_CONTEXT,
+    );
+
+    try {
+      await agent.ask("think about boundaries", { conversation: conv });
+      await new Promise<void>((r) => queueMicrotask(r));
+      expect(thinkingDeltas.join("")).toBe(thought);
+      expect(textDeltas.join("")).toBe(answer);
+      expect(committedThinking).toEqual([thought]);
     } finally {
       sub.detach();
     }

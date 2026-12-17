@@ -35,6 +35,24 @@ export function extractModelMessageText(content: unknown): string {
 }
 
 /**
+ * Extract plain thinking/reasoning text from a `pi-ai` / `pi-durable` message `content` field.
+ */
+export function extractModelMessageThinking(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  let out = "";
+  for (const block of content) {
+    if (!block || typeof block !== "object") continue;
+    const b = block as { type?: unknown; thinking?: unknown; text?: unknown };
+    if (b.type === "thinking" && typeof b.thinking === "string") {
+      out += b.thinking;
+    } else if (b.type === "reasoning" && typeof b.text === "string") {
+      out += b.text;
+    }
+  }
+  return out;
+}
+
+/**
  * Return `true` when `live` (`pi.live`) has any tool or nested tool slot in an
  * active non-terminal state (`"pending"`, `"running"`, `"sleeping"`, or `"waiting"`).
  */
@@ -51,6 +69,7 @@ export function hasRunningTool(live: LiveState | undefined): boolean {
 
 export interface LiveGenerationHandlers {
   onRunStart?: (taskId: string, state: LiveState) => void;
+  onThinkingDelta?: (delta: string, fullThinking: string, taskId: string) => void;
   onTextDelta: (delta: string, fullText: string, taskId: string) => void;
   onTools?: (tools: ToolSlot[], taskId: string) => void;
   onRunEnd?: (taskId: string, state: LiveState) => void;
@@ -58,6 +77,7 @@ export interface LiveGenerationHandlers {
     id: number;
     role: "user" | "model";
     text: string;
+    thinking?: string;
   }) => void;
 }
 
@@ -75,6 +95,7 @@ export async function observeLiveGeneration(
 ): Promise<{ detach: () => void }> {
   let activeTaskId: string | undefined;
   let sentLen = 0;
+  let sentThinkingLen = 0;
   let lastToolsKey = "";
   let lastSeenEntryId = 0;
   let detached = false;
@@ -99,6 +120,7 @@ export async function observeLiveGeneration(
       }
       activeTaskId = taskId;
       sentLen = 0;
+      sentThinkingLen = 0;
       lastToolsKey = "";
       const snapshot = live ?? {};
       queueMicrotask(() => {
@@ -111,6 +133,18 @@ export async function observeLiveGeneration(
       lastSeenEntryId = entry.id;
       const msg = entry.model?.[0];
       if (activeTaskId && msg?.role === "assistant") {
+        const committedThinking = extractModelMessageThinking(msg.content);
+        if (committedThinking.length > sentThinkingLen) {
+          const thinkingTail = committedThinking.slice(sentThinkingLen);
+          const tid = activeTaskId;
+          queueMicrotask(() => {
+            if (!detached) {
+              handlers.onThinkingDelta?.(thinkingTail, committedThinking, tid);
+            }
+          });
+        }
+        sentThinkingLen = 0;
+
         const committedText = extractModelMessageText(msg.content);
         if (committedText.length > sentLen) {
           const tail = committedText.slice(sentLen);
@@ -126,18 +160,39 @@ export async function observeLiveGeneration(
         (msg?.role === "user" || msg?.role === "assistant")
       ) {
         const committed = extractModelMessageText(msg.content).trim();
-        if (committed) {
+        const committedThinking =
+          msg.role === "assistant"
+            ? extractModelMessageThinking(msg.content).trim()
+            : "";
+        if (committed || committedThinking) {
           const role = msg.role === "user" ? "user" : "model";
           const id = entry.id;
           queueMicrotask(() => {
             if (!detached)
-              handlers.onCommittedEntry?.({ id, role, text: committed });
+              handlers.onCommittedEntry?.({
+                id,
+                role,
+                text: committed,
+                ...(committedThinking ? { thinking: committedThinking } : {}),
+              });
           });
         }
       }
     }
 
     if (activeTaskId) {
+      const fullThinking = extractModelMessageThinking(
+        live?.generation?.message?.content,
+      );
+      if (fullThinking.length > sentThinkingLen) {
+        const delta = fullThinking.slice(sentThinkingLen);
+        sentThinkingLen = fullThinking.length;
+        const tid = activeTaskId;
+        queueMicrotask(() => {
+          if (!detached) handlers.onThinkingDelta?.(delta, fullThinking, tid);
+        });
+      }
+
       const fullText = extractModelMessageText(
         live?.generation?.message?.content,
       );
@@ -169,6 +224,7 @@ export async function observeLiveGeneration(
       const endedTaskId = activeTaskId;
       activeTaskId = undefined;
       sentLen = 0;
+      sentThinkingLen = 0;
       lastToolsKey = "";
       const snapshot = live ?? {};
       queueMicrotask(() => {

@@ -214,6 +214,7 @@ function inferOrder(id, zone) {
     "detail-inspector": 15,
     terminal: 20,
     "activity-log": 25,
+    "classifier-beats": 28,
     beats: 30,
     "form-panel": 35,
     connections: 40,
