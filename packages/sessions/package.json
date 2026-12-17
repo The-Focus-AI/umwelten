@@ -23,9 +23,9 @@
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.9.0",
-    "@earendil-works/pi-ai": "1.9.0",
-    "@earendil-works/pi-durable": "1.9.0",
+    "@earendil-works/chord": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-durable": "1.9.1",
     "better-sqlite3": "^13.2.0",
     "chalk": "^6.0.1",
     "cli-table3": "^0.6.5",
@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },
