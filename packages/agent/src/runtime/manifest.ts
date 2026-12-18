@@ -26,6 +26,9 @@ export const AgentAppConfigSchema = z.union([
 ]);
 
 export const AgentShellConfigSchema = z.object({
+  layout: z.string().min(1).optional(),
+  panels: z.array(z.string()).optional(),
+  theme: z.string().min(1).optional(),
   components: z.array(z.string()).optional(),
   customDir: z.string().optional(),
 });

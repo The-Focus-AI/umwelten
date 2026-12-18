@@ -21,6 +21,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  SHELL_CHROME_THEME_CSS,
+} from "../src/chrome.js";
+import {
   DENSITY_PRESETS,
   THEME_PRESETS,
   compileThemeCss,
@@ -76,7 +79,17 @@ export type BuiltInComponentRef =
       provides?: boolean;
     };
 
+export interface ShellZeroFlashOptions {
+  styleId?: string;
+  storageKey?: string;
+  defaultMode?: "light" | "dark";
+}
+
 export interface ShellServeOptions {
+  /** Dedicated single layout slot (string built-in id, `BuiltInComponentRef`, full `ShellManifestEntry`, or `null` for none). Always mounts first; auto-disabled when `custom:layout` exists. */
+  layout?: BuiltInComponentRef | ShellManifestEntry | null;
+  /** Panel entries merged alongside `builtInComponents` without affecting `layout`. */
+  panels?: BuiltInComponentRef[];
   /** Manifest entries. Default: none — the host names its surface. */
   entries?: ShellManifestEntry[];
   /**
@@ -134,6 +147,20 @@ export interface ShellServeOptions {
    * so both the main shell and `/solo/<id>/` iframes share the brand identity.
    */
   designMd?: string;
+  /** Brand label replacing `<span class="org">Shell</span>` and page `<title>` suffix. */
+  brand?: string;
+  /** Display title replacing `<span class="current" id="host-name">assembling…</span>` and page `<title>`. */
+  title?: string;
+  /** Optional favicon URL injected into `<head>`. */
+  faviconHref?: string;
+  /** CSS class added to `<body>` on main shell HTML. */
+  bodyClass?: string;
+  /** CSS class toggled once the layout has mounted; hides `main#region` until present to avoid layout flash. */
+  activeClass?: string;
+  /** Inject synchronous theme-mode bootstrap script + critical first-paint CSS before `</head>`. */
+  zeroFlash?: boolean | ShellZeroFlashOptions;
+  /** Optional final transform over served shell HTML (`index.html` and `solo/<id>/`). */
+  transformHtml?: (html: string, ctx: { path: string; isSolo: boolean }) => string;
 }
 
 async function resolveHostTheme(
@@ -236,6 +263,131 @@ async function scanCustomComponents(
   return entries;
 }
 
+function isManifestEntry(
+  val: BuiltInComponentRef | ShellManifestEntry,
+): val is ShellManifestEntry {
+  return typeof val === "object" && val !== null && "url" in val && typeof val.url === "string";
+}
+
+function normalizeLayoutOption(
+  layout: BuiltInComponentRef | ShellManifestEntry,
+): ShellManifestEntry {
+  if (isManifestEntry(layout)) {
+    return { ...layout };
+  }
+  const norm = normalizeBuiltInRef(layout);
+  return {
+    id: norm.id,
+    url: `./components/${norm.id}.js`,
+    ...(norm.config !== undefined ? { config: norm.config } : {}),
+    ...(norm.disabled !== undefined ? { disabled: norm.disabled } : {}),
+    ...(norm.provides !== undefined ? { provides: norm.provides } : {}),
+  };
+}
+
+function escapeShellHtmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildZeroFlashHeadSnippet(options?: ShellServeOptions): string {
+  const parts: string[] = [];
+  if (options?.faviconHref) {
+    parts.push(`<link rel="icon" type="image/svg+xml" href="${escapeShellHtmlText(options.faviconHref)}">`);
+  }
+  if (options?.zeroFlash) {
+    const zOpts = typeof options.zeroFlash === "object" ? options.zeroFlash : {};
+    const styleId = escapeShellHtmlText(zOpts.styleId ?? "umw-zero-flash");
+    const storageKey = JSON.stringify(zOpts.storageKey ?? "gaia:theme-mode");
+    const defaultMode = zOpts.defaultMode === "dark" ? "dark" : "light";
+    parts.push(`<script>
+(function () {
+  try {
+    var pref = localStorage.getItem(${storageKey}) || ${JSON.stringify(defaultMode)};
+    if (pref !== "dark" && pref !== "light" && pref !== "system") pref = ${JSON.stringify(defaultMode)};
+    var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var isDark = pref === "dark" || (pref === "system" && sysDark);
+    var doc = document.documentElement;
+    doc.dataset.themePref = pref;
+    doc.dataset.themeMode = isDark ? "dark" : "light";
+    doc.dataset.theme = isDark ? "thefocus-dark-amber" : "habitats-light";
+    doc.dataset.homeTheme = isDark ? "clean-dark" : "clean-light";
+  } catch (e) {
+    document.documentElement.dataset.homeTheme = ${defaultMode === "dark" ? '"clean-dark"' : '"clean-light"'};
+  }
+})();
+</script>`);
+    const bodySelector = options.bodyClass
+      ? `body.${options.bodyClass}`
+      : "body";
+    const hideRule =
+      options.bodyClass && options.activeClass
+        ? `\n${bodySelector}:not(.${options.activeClass}) > main#region { visibility: hidden; }\n${bodySelector}:not(.${options.activeClass}) > main#region > * { visibility: hidden; }`
+        : "";
+    parts.push(`<style id="${styleId}">
+${SHELL_CHROME_THEME_CSS}
+${bodySelector} {
+  background: var(--bg, #FFFFFF);
+  color: var(--ink, #101828);
+  margin: 0;
+}
+${bodySelector} > header.topbar {
+  background: var(--surface, var(--bg, #FFFFFF));
+  border-bottom: 1px solid var(--border, #e4e7ec);
+}
+${bodySelector} > #shell-status {
+  display: none !important;
+}${hideRule}
+</style>`);
+  }
+  return parts.join("\n");
+}
+
+function decorateShellHtml(
+  rawHtml: string,
+  reqPath: string,
+  isSolo: boolean,
+  options?: ShellServeOptions,
+): string {
+  let html = rawHtml;
+  if (!isSolo) {
+    const safeTitle = options?.title ? escapeShellHtmlText(options.title) : undefined;
+    const safeBrand = options?.brand ? escapeShellHtmlText(options.brand) : undefined;
+    if (safeTitle || safeBrand) {
+      const pageTitle = safeTitle && safeBrand
+        ? `${safeTitle} — ${safeBrand}`
+        : (safeTitle ?? safeBrand ?? "Shell");
+      html = html.replace("<title>Shell</title>", `<title>${pageTitle}</title>`);
+    }
+    if (options?.bodyClass) {
+      html = html.replace("<body>", `<body class="${escapeShellHtmlText(options.bodyClass)}">`);
+    }
+    if (safeBrand) {
+      html = html.replace('<span class="org">Shell</span>', `<span class="org">${safeBrand}</span>`);
+    }
+    if (safeTitle) {
+      html = html.replace(
+        '<span class="current" id="host-name">assembling…</span>',
+        `<span class="current" id="host-name">${safeTitle}</span>`,
+      );
+    }
+  }
+  const headSnippet = buildZeroFlashHeadSnippet(options);
+  if (headSnippet) {
+    const idx = html.indexOf("</head>");
+    if (idx !== -1) {
+      html = `${html.slice(0, idx)}${headSnippet}\n${html.slice(idx)}`;
+    }
+  }
+  if (options?.transformHtml) {
+    html = options.transformHtml(html, { path: reqPath, isSolo });
+  }
+  return html;
+}
+
 /**
  * The full component roster a host currently serves: the host's entries
  * plus the scanned custom components. One source of truth for the manifest
@@ -245,9 +397,9 @@ async function scanCustomComponents(
 export async function listShellComponents(
   options?: ShellServeOptions,
 ): Promise<ShellManifestEntry[]> {
-  const entries = [...(options?.entries ?? [])];
+  let entries: ShellManifestEntry[] = [...(options?.entries ?? [])];
   const seenIds = new Set(entries.map((e) => e.id));
-  for (const ref of options?.builtInComponents ?? []) {
+  for (const ref of [...(options?.builtInComponents ?? []), ...(options?.panels ?? [])]) {
     const norm = normalizeBuiltInRef(ref);
     if (seenIds.has(norm.id)) continue;
     seenIds.add(norm.id);
@@ -260,11 +412,48 @@ export async function listShellComponents(
     });
   }
   const extra = options?.extraEntries;
-  if (typeof extra === "function") entries.push(...(await extra()));
-  else if (extra) entries.push(...extra);
+  if (typeof extra === "function") {
+    for (const item of await extra()) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        entries.push(item);
+      }
+    }
+  } else if (extra) {
+    for (const item of extra) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        entries.push(item);
+      }
+    }
+  }
   if (options?.customComponentsDir) {
     entries.push(...(await scanCustomComponents(options.customComponentsDir)));
   }
+
+  let layoutId: string | undefined;
+  if (options?.layout !== undefined && options.layout !== null) {
+    const layoutEntry = normalizeLayoutOption(options.layout);
+    layoutId = layoutEntry.id;
+    entries = entries.filter((e) => e.id !== layoutEntry.id);
+    entries.unshift(layoutEntry);
+  }
+
+  const customLayoutIdx = entries.findIndex((e) => e.id === "custom:layout" && !e.disabled);
+  if (customLayoutIdx !== -1) {
+    const customEntry = entries[customLayoutIdx]!;
+    entries = [
+      customEntry,
+      ...entries
+        .filter((_, idx) => idx !== customLayoutIdx)
+        .map((e) =>
+          (layoutId && e.id === layoutId) || e.id === "workbench-layout"
+            ? { ...e, disabled: true }
+            : e,
+        ),
+    ];
+  }
+
   return options?.transformEntries ? options.transformEntries(entries) : entries;
 }
 
@@ -453,10 +642,11 @@ export async function resolveShellRequest(
 
   try {
     if (rel === "" || rel === "index.html") {
+      const rawHtml = await readFile(join(shellDir, "index.html"), "utf8");
       return {
         status: 200,
         contentType: HTML,
-        body: await readFile(join(shellDir, "index.html")),
+        body: decorateShellHtml(rawHtml, path, false, options),
       };
     }
     if (rel === "shell.js") {
@@ -559,7 +749,11 @@ export async function resolveShellRequest(
         };
       }
       if (parts.length === 3 && (parts[2] === "" || parts[2] === "index.html")) {
-        return { status: 200, contentType: HTML, body: soloPage(id) };
+        return {
+          status: 200,
+          contentType: HTML,
+          body: decorateShellHtml(soloPage(id), path, true, options),
+        };
       }
       return notFound;
     }
@@ -591,13 +785,20 @@ export async function resolveShellRequest(
         }
       }
       const baseId = name.replace(/\.js$/, "");
-      const allowedBuiltIns = options?.builtInComponents
-        ? new Set(
-            options.builtInComponents.map((ref) => normalizeBuiltInRef(ref).id),
-          )
-        : undefined;
+      const layoutRef = options?.layout;
+      const allRefs = [
+        ...(options?.builtInComponents ?? []),
+        ...(options?.panels ?? []),
+        ...(layoutRef && !isManifestEntry(layoutRef) ? [layoutRef] : []),
+      ];
+      const allowedBuiltIns =
+        allRefs.length > 0
+          ? new Set(allRefs.map((ref) => normalizeBuiltInRef(ref).id))
+          : undefined;
+      const layoutManifestEntry = layoutRef && isManifestEntry(layoutRef) ? [layoutRef] : [];
       const referencedInEntries = [
         ...(options?.entries ?? []),
+        ...layoutManifestEntry,
         ...(Array.isArray(options?.extraEntries) ? options.extraEntries : []),
       ].some(
         (e) => e.url === `./components/${name}` || e.url === `components/${name}`,
@@ -649,7 +850,7 @@ export function createShellHandler(
       "Cache-Control": "no-store",
       ...(answer.location ? { Location: answer.location } : {}),
     });
-    res.end(answer.body);
+    res.end((req.method ?? "GET").toUpperCase() === "HEAD" ? undefined : answer.body);
     return true;
   };
 }

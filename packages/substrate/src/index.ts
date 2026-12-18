@@ -77,3 +77,16 @@ export {
   type ChatAttachmentControllerOptions,
   type ChatAttachmentController,
 } from "./attachments.js";
+export {
+  DEFAULT_THEME_LABELS,
+  SHELL_CHROME_THEME_CSS,
+  timeAgo,
+  sortThreadsMostRecent,
+  createThemeModeController,
+  createSplitResizer,
+  type ThemeModePref,
+  type ThemeModeState,
+  type ThemeModeControllerOptions,
+  type ThemeModeController,
+  type SplitResizerOptions,
+} from "./chrome.js";

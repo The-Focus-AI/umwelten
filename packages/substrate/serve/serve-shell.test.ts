@@ -237,4 +237,48 @@ describe("serve-shell builtInComponents & componentsDir", () => {
     expect(body).toContain("custom:notes");
     expect(body).toContain(SHELL_PANEL_CONTRACT);
   });
+
+  it("supports separate layout + panels, custom:layout override, and zero-flash HTML branding", async () => {
+    const customDir = join(tmpDir, "custom-layout-dir");
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(customDir, { recursive: true });
+
+    const opts = {
+      layout: "workbench-layout",
+      panels: ["chat", "workspace"],
+      brand: "TheFocus.AI",
+      title: "Fisher",
+      faviconHref: "/favicon.svg",
+      bodyClass: "habitat-main-shell",
+      activeClass: "umw-home-active",
+      zeroFlash: { styleId: "habitat-zero-flash" },
+    };
+
+    const entries = await listShellComponents(opts);
+    expect(entries.map((e) => e.id)).toEqual(["workbench-layout", "chat", "workspace"]);
+
+    // Changing panels keeps layout first and servable
+    const lessPanels = await listShellComponents({ ...opts, panels: ["chat"] });
+    expect(lessPanels.map((e) => e.id)).toEqual(["workbench-layout", "chat"]);
+    const wbMod = await resolveShellRequest("/shell/components/workbench-layout.js", opts);
+    expect(wbMod?.status).toBe(200);
+
+    // custom:layout automatically overrides host layout without transformEntries hacks
+    await writeFile(join(customDir, "layout.js"), "export default { name: 'custom:layout', apply() {} };");
+    const overridden = await listShellComponents({ ...opts, customComponentsDir: customDir });
+    expect(overridden[0]?.id).toBe("custom:layout");
+    expect(overridden.find((e) => e.id === "workbench-layout")?.disabled).toBe(true);
+
+    // Main HTML includes brand, title, favicon, bodyClass, activeClass, and zero-flash style/script
+    const htmlRes = await resolveShellRequest("/shell/", opts);
+    expect(htmlRes?.status).toBe(200);
+    const html = String(htmlRes?.body);
+    expect(html).toContain("<title>Fisher — TheFocus.AI</title>");
+    expect(html).toContain('<span class="org">TheFocus.AI</span>');
+    expect(html).toContain('<span class="current" id="host-name">Fisher</span>');
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg">');
+    expect(html).toContain('<body class="habitat-main-shell">');
+    expect(html).toContain('id="habitat-zero-flash"');
+    expect(html).toContain("body.habitat-main-shell:not(.umw-home-active) > main#region");
+  });
 });
