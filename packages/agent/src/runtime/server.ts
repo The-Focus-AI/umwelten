@@ -47,7 +47,6 @@ import {
 import {
   createShellHandler,
   type BuiltInComponentRef,
-  type ShellManifestEntry,
   type ShellServeOptions,
   type TranspileFn,
 } from "@umwelten/substrate/serve";
@@ -222,11 +221,23 @@ export interface ServeAgentOptions {
   ) => boolean | Promise<boolean>;
   /** Shell configuration overriding `agent.json`'s `shell`. */
   shell?: {
+    layout?: ShellServeOptions["layout"];
+    panels?: BuiltInComponentRef[];
     components?: BuiltInComponentRef[];
+    componentsDir?: string;
     customDir?: string;
-    extraEntries?: ShellManifestEntry[];
+    extraEntries?: ShellServeOptions["extraEntries"];
+    theme?: ShellServeOptions["theme"];
+    designMd?: string;
+    brand?: string;
+    title?: string;
+    faviconHref?: string;
+    bodyClass?: string;
+    activeClass?: string;
+    zeroFlash?: ShellServeOptions["zeroFlash"];
     transpile?: TranspileFn;
     transformEntries?: ShellServeOptions["transformEntries"];
+    transformHtml?: ShellServeOptions["transformHtml"];
   };
   /** Managed companion app subprocess to spawn on `$PORT` and reverse-proxy at `/`. */
   app?:
@@ -2045,28 +2056,43 @@ export async function serveAgent(
     models: options.models ?? getPiModels(),
   });
 
+  const explicitLayout = options.shell?.layout ?? manifest?.shell?.layout;
+  const explicitPanels = options.shell?.panels ?? manifest?.shell?.panels;
+  const explicitComponents = options.shell?.components ?? manifest?.shell?.components;
   const shellComponents =
-    options.shell?.components ?? manifest?.shell?.components ?? [...DEFAULT_SHELL_COMPONENTS];
+    explicitComponents ??
+    (explicitLayout === undefined && explicitPanels === undefined
+      ? [...DEFAULT_SHELL_COMPONENTS]
+      : undefined);
   const shellCustomDir = options.shell?.customDir ?? manifest?.shellCustomDir;
   const transpile: TranspileFn =
     options.shell?.transpile ??
     (async (source) =>
       (await transform(source, { loader: "ts", format: "esm", target: "es2022" })).code);
 
-  const transformEntries: ShellServeOptions["transformEntries"] =
-    options.shell?.transformEntries ??
-    ((entries) =>
-      entries.some((e) => e.id === "custom:layout")
-        ? entries.map((e) => (e.id === "workbench-layout" ? { ...e, disabled: true } : e))
-        : entries);
-
   const shellHandler = createShellHandler({
     prefix: "/shell",
-    builtInComponents: shellComponents,
+    ...(explicitLayout !== undefined ? { layout: explicitLayout } : {}),
+    ...(explicitPanels !== undefined ? { panels: explicitPanels } : {}),
+    ...(shellComponents !== undefined ? { builtInComponents: shellComponents } : {}),
+    ...(options.shell?.componentsDir ? { componentsDir: options.shell.componentsDir } : {}),
     customComponentsDir: shellCustomDir,
     extraEntries: options.shell?.extraEntries,
+    ...(options.shell?.theme !== undefined || manifest?.shell?.theme !== undefined
+      ? { theme: options.shell?.theme ?? manifest?.shell?.theme }
+      : {}),
+    ...(options.shell?.designMd !== undefined ? { designMd: options.shell.designMd } : {}),
+    ...(options.shell?.brand !== undefined ? { brand: options.shell.brand } : {}),
+    ...(options.shell?.title !== undefined ? { title: options.shell.title } : {}),
+    ...(options.shell?.faviconHref !== undefined ? { faviconHref: options.shell.faviconHref } : {}),
+    ...(options.shell?.bodyClass !== undefined ? { bodyClass: options.shell.bodyClass } : {}),
+    ...(options.shell?.activeClass !== undefined ? { activeClass: options.shell.activeClass } : {}),
+    ...(options.shell?.zeroFlash !== undefined ? { zeroFlash: options.shell.zeroFlash } : {}),
     transpile,
-    transformEntries,
+    ...(options.shell?.transformEntries
+      ? { transformEntries: options.shell.transformEntries }
+      : {}),
+    ...(options.shell?.transformHtml ? { transformHtml: options.shell.transformHtml } : {}),
   });
 
   // Optional managed companion app subprocess

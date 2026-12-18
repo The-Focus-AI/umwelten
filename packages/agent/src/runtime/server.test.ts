@@ -1639,4 +1639,48 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     const liveRes = await fetch(`${srv.url}/api/clf-beats/live`);
     expect(liveRes.status).toBe(200);
   });
+
+  it("passes shell.layout, panels, theme, brand, title, and zeroFlash directly through serveAgent()", async () => {
+    const faux = fauxProvider({
+      provider: "faux-shell-pass",
+      models: [{ id: "m1" }],
+    });
+    const models = createModels();
+    models.setProvider(faux.provider);
+
+    const srv = await serveAgent({
+      id: "shell-passthrough-agent",
+      storage: new MemoryStorage(),
+      models,
+      model: { provider: "faux-shell-pass", modelId: "m1" },
+      port: 0,
+      sandbox: false,
+      shell: {
+        layout: "workbench-layout",
+        panels: ["chat", "workspace"],
+        theme: "habitats-light",
+        brand: "TheFocus.AI",
+        title: "Direct Shell",
+        zeroFlash: true,
+      },
+    });
+    serversToClose.push(srv);
+
+    const htmlRes = await fetch(`${srv.url}/shell/`);
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    expect(html).toContain("<title>Direct Shell — TheFocus.AI</title>");
+    expect(html).toContain('id="umw-zero-flash"');
+
+    const manifest = (await (
+      await fetch(`${srv.url}/shell/manifest.json`)
+    ).json()) as { entries: Array<{ id: string }> };
+    expect(manifest.entries.map((e) => e.id)).toEqual(["workbench-layout", "chat", "workspace"]);
+
+    const themeJson = (await (await fetch(`${srv.url}/shell/theme.json`)).json()) as {
+      theme: { id: string; mode: string };
+    };
+    expect(themeJson.theme.id).toBe("habitats-light");
+    expect(themeJson.theme.mode).toBe("light");
+  });
 });
