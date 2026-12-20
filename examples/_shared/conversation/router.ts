@@ -253,8 +253,10 @@ export function systemOne(backend: JudgmentBackend) {
   };
 }
 
+const leakedCall = /<\s*[|｜]\s*DSML\s*[|｜]|<tool_call\b/i;
+const needsTools = "[NEEDS_TOOLS]";
 const instructions = {
-  quick: "Answer directly in one or two sentences.",
+  quick: `Answer directly in one or two sentences. If the answer requires a lookup or verification you cannot perform from existing evidence, reply only ${needsTools}.`,
   think:
     "Use tools for live facts. Give a concise answer with the relevant comparisons or calculations.",
   delegate:
@@ -308,16 +310,33 @@ export function createRouter(
     };
   }
 
+  function isRetry(turn: Turn) {
+    return turn.routing?.level === "quick" && turn.level === "think";
+  }
+
+  function requestId(turn: Turn) {
+    return isRetry(turn) ? `retry-${turn.id}` : `turn-${turn.id}`;
+  }
+
   async function completedReply(turn: Turn, topic: Topic) {
     const conv = await agent.harness.conversation(topic.conversation, ctx);
     if (!conv) throw new Error("Conversation unavailable");
     const result = await conv.commit(
-      (tx) => tx.submissionByRequest(conv.id, `turn-${turn.id}`),
+      (tx) => tx.submissionByRequest(conv.id, requestId(turn)),
       ctx,
     );
-    if (result?.status !== "done" || result.type !== "input")
+    if (result?.type !== "input" || result.entry === undefined)
       throw new Error("Reply unavailable");
-    return { conv, result };
+    const final =
+      result.reason === "turn_limit"
+        ? await conv.commit(
+            (tx) => tx.submissionByRequest(conv.id, `finish-${turn.id}`),
+            ctx,
+          )
+        : result;
+    if (final?.status !== "done" || final.answer === undefined)
+      throw new Error("Reply unavailable");
+    return { conv, result: { entry: result.entry, answer: final.answer } };
   }
 
   async function views(id: number) {
@@ -361,7 +380,7 @@ export function createRouter(
     return views;
   }
 
-  async function execute(turn: Turn, topic: Topic) {
+  async function execute(turn: Turn, topic: Topic): Promise<void> {
     turn.status = "running";
     const conv = await agent.harness.conversation(topic.conversation, ctx);
     if (!conv) throw new Error("Conversation unavailable");
@@ -386,17 +405,44 @@ export function createRouter(
           ];
       },
       onTextDelta: (_, text) => {
-        turn.answer = text;
+        if (turn.level !== "quick" && !leakedCall.test(text))
+          turn.answer = text;
       },
     });
     try {
       const submission = await conv.submit(
-        { type: "input", content: turn.text, requestId: `turn-${turn.id}` },
+        {
+          type: "input",
+          content: isRetry(turn)
+            ? "Answer my preceding question using the available tools as needed. The previous reply did not perform a lookup. Verify the evidence and cite your sources."
+            : turn.text,
+          requestId: requestId(turn),
+        },
         ctx,
       );
-      const result = await submission.wait(ctx);
+      let result = await submission.wait(ctx);
+      if (result.reason === "turn_limit") {
+        await conv.waitForIdle(ctx);
+        await conv.configure(
+          {
+            tools: [],
+            instructions:
+              "Answer the user's request now from the available results. Cite supporting sources. If the evidence is missing, stale or conflicting, say what you cannot verify and how to check. Do not guess.",
+          },
+          ctx,
+        );
+        const finish = await conv.submit(
+          { type: "continue", requestId: `finish-${turn.id}` },
+          ctx,
+        );
+        result = await finish.wait(ctx);
+      }
       if (result.status !== "done")
-        throw new Error(`No answer: ${result.reason}`);
+        throw new Error(
+          result.reason === "turn_limit"
+            ? "The agent couldn’t summarize the saved results."
+            : `No answer: ${result.reason}`,
+        );
       const page = await conv.entries(
         { order: "descending" },
         20,
@@ -405,14 +451,25 @@ export function createRouter(
       );
       const answer = page.items.find((entry) => entry.id === result.answer)
         ?.model?.[0];
-      if (answer?.role !== "assistant" || !contentText(answer.content).trim())
-        throw new Error("No text returned");
-      turn.answer = contentText(answer.content);
-      turn.status = "done";
-      void summarize(topic);
+      const text =
+        answer?.role === "assistant" ? contentText(answer.content).trim() : "";
+      if (text && !leakedCall.test(text) && !text.includes(needsTools)) {
+        turn.answer = text;
+        turn.status = "done";
+        void summarize(topic);
+        return;
+      }
+      if (turn.level !== "quick")
+        throw new Error("The agent couldn't produce a usable answer.");
     } finally {
       observer.detach();
     }
+    if (!turn.routing)
+      throw new Error("This older request needs a new lookup.");
+    turn.level = "think";
+    delete turn.answer;
+    save();
+    await execute(turn, topic);
   }
 
   // Serialize only within one topic so a new turn cannot reconfigure a busy agent.

@@ -29,7 +29,7 @@ Open port 7540. With `MYCEL_API_KEY`, the lab uses Mycel for speech transcriptio
 2. While it runs, ask “Time in Tokyo vs. Paris?”
 3. Tap the mic, say “Which of those libraries has fewer dependencies?” and tap again. The follow-up should return to the package comparison. If the match is unclear, choose a topic or start a new one.
 
-Quick answers use one model turn without tools. Interactive work gets up to six turns. Delegated work gets up to 30 and a completion button that jumps to the result. Follow-ups wait behind work on the same topic. Other topics run independently.
+Quick starts without tools. If it requests verification, returns an empty answer or prints a tool call as text, the same turn retries once with interactive tools. Inspector keeps the original routing decision. Interactive work gets up to six tool rounds and delegated work up to 30. If an agent uses its last round, it gets a separate pass without tools to answer from the saved results. Follow-ups wait behind work on the same topic. Other topics run independently.
 
 Open **Tools** in the sidebar to try an editable prompt for local time, npm packages, current weather (Open-Meteo), currency conversion (Frankfurter reference rates), or English Wikipedia. Replies show which tools ran. There is no shell or general web search.
 

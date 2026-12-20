@@ -10,7 +10,11 @@ import {
 import { DurableAgent } from "@umwelten/agent";
 import { createJevBackend } from "@umwelten/evaluation";
 import { modelsWithFaux } from "../_shared/lab-harness.js";
-import { createRouter, systemOne, tools } from "../_shared/conversation/router.js";
+import {
+  createRouter,
+  systemOne,
+  tools,
+} from "../_shared/conversation/router.js";
 
 const faux = fauxProvider({
   provider: "faux-lab40",
@@ -24,11 +28,34 @@ const gate = new Promise<void>((resolve) => {
 let started = 0;
 const respond: FauxResponseFactory = async (context) => {
   const last = context.messages.at(-1);
+  if (
+    context.messages.some(
+      (m) =>
+        m.role === "user" && contentText(m.content) === "Time across zones",
+    )
+  ) {
+    const results = context.messages.filter((m) => m.role === "toolResult");
+    if (results.length >= 6)
+      return fauxAssistantMessage(`Compared ${results.length} clocks`);
+    return fauxAssistantMessage(
+      [fauxToolCall("clock", { zone: "Europe/Lisbon" })],
+      { stopReason: "toolUse" },
+    );
+  }
   if (last?.role === "toolResult")
     return fauxAssistantMessage(contentText(last.content));
   const requests = context.messages
     .filter((m) => m.role === "user")
     .map((m) => contentText(m.content));
+  if (requests.at(-1) === "Verify Lisbon")
+    return fauxAssistantMessage(
+      'Checking… <｜DSML｜ calls><｜DSML｜ invoke name="web_search">',
+    );
+  if (requests.includes("Verify Lisbon"))
+    return fauxAssistantMessage(
+      [fauxToolCall("clock", { zone: "Europe/Lisbon" })],
+      { stopReason: "toolUse" },
+    );
   if (requests.at(-1)?.startsWith("Research")) {
     started++;
     await gate;
@@ -52,7 +79,7 @@ const respond: FauxResponseFactory = async (context) => {
   }
   return fauxAssistantMessage(requests.join(" / "));
 };
-faux.setResponses(Array(12).fill(respond));
+faux.setResponses(Array(24).fill(respond));
 const agent = await DurableAgent.open({
   id: "lab40-smoke",
   models: modelsWithFaux(faux),
@@ -110,7 +137,8 @@ const choose = systemOne(
     },
   }),
 );
-const router = createRouter(agent, choose, { topics: [], turns: [] }, () => {});
+const history = { topics: [], turns: [] };
+const router = createRouter(agent, choose, history, () => {});
 const { turns } = router.state();
 async function until(condition: () => boolean) {
   for (let i = 0; i < 300; i++) {
@@ -223,6 +251,39 @@ try {
   assert.equal(turns[11].status, "clarify");
   assert.ok(turns[11].choices?.some((c) => c.id === turns[1].topic));
   assert.equal(turns.length, 12);
+  await router.submit({ text: "Time across zones", voice: false });
+  await until(() => ["done", "error"].includes(turns[12].status));
+  assert.equal(turns[12].answer, "Compared 6 clocks");
+  assert.deepEqual(await router.views(13), []);
+  assert.equal(turns.length, 13);
+  await router.submit({
+    text: "Verify Lisbon",
+    voice: false,
+    scope: { focus: turns[3].topic! },
+  });
+  await until(() => ["done", "error"].includes(turns[13].status));
+  assert.equal(turns[13].routing?.level, "quick");
+  assert.equal(turns[13].level, "think");
+  assert.equal(turns[13].topic, turns[3].topic);
+  assert.deepEqual(turns[13].tools, ["clock"]);
+  assert.match(turns[13].answer!, /\d+:\d+/);
+  assert.deepEqual(await router.views(14), []);
+  assert.equal(turns.length, 14);
+  // Restart after the durable answer landed but before the timeline was saved.
+  turns[12].status = "running";
+  delete turns[12].answer;
+  const verified = turns[13].answer;
+  turns[13].status = "running";
+  delete turns[13].answer;
+  faux.setResponses([]);
+  createRouter(agent, choose, history, () => {});
+  await until(() => ["done", "error"].includes(turns[12].status));
+  assert.equal(turns[12].answer, "Compared 6 clocks");
+  await until(() => ["done", "error"].includes(turns[13].status));
+  assert.equal(turns[13].answer, verified);
+  console.log(
+    "PASS final answer from saved tool rounds and restart without replay",
+  );
   console.log(
     "PASS fork at earlier reply, isolated focused text and voice, invalid targets rejected",
   );

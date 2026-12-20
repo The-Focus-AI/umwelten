@@ -562,6 +562,7 @@
     }
     const destination = route.forkFrom ? `Fork from turn ${route.forkFrom}` : name(route.pinned ?? route.target);
     add(box,'h4',`${route.level} → ${destination}`);
+    if (turn && route.level === 'quick' && turn.level === 'think') note('Quick couldn’t answer directly. Retried with tools in this thread.');
     note(`${route.model ?? 'Fallback'} · ${route.ms} ms${route.pinned?' · Manual scope':''}${route.attempts>1?' · Retried':''}`);
     if (route.request.state.previous) add(box,'p',`Previous · ${route.request.state.previous.message}`);
     if (!route.pinned && route.target==='unclear' && route.answers?.topic.selected!=='unclear') note('No clear match. Choose a thread before work starts.');
