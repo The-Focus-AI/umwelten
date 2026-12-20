@@ -47,6 +47,12 @@
   #filters { overflow-y:auto; scrollbar-width:thin; flex:1 }
   #filters p { padding:10px; font-size:13px }
   .thread { margin-bottom:10px }
+  .thread-head { display:flex; align-items:center }
+  .archive { flex:none; width:34px; padding:9px; color:var(--muted) }
+  .archive:hover { color:var(--ink); background:#e4d9ed }
+  #archived { max-height:30dvh; overflow:auto }
+  #archived button { font-size:13px; justify-content:space-between; white-space:nowrap }
+  #archived .label { color:var(--muted) }
   .thread .topic { max-width:100%; padding:8px 10px; font-size:14px }
   .count { margin-left:auto; color:var(--muted); font-size:11px; flex:none }
   .messages { margin:1px 0 0 14px; border-left:1px solid #d7cddd; padding-left:6px }
@@ -104,6 +110,8 @@
   <button id="stream" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" fill="none" stroke-width="1.5" stroke-linecap="round"><path d="M2 5q3-3 7 0t7 0M2 9q3-3 7 0t7 0M2 13q3-3 7 0t7 0"/></svg>The main stream</button>
   <h2>Threads</h2>
   <nav id="filters" aria-label="Threads"></nav>
+  <details id="archived" hidden><summary></summary><div></div></details>
+  <template id="archive-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1 2h14v3H1zM2.5 5v9h11V5M6 8h4"/></svg></template>
   <details id="toolbox">
     <summary>Tools · 5</summary>
     <button data-prompt="What's the current weather in Detroit?">Weather</button>
@@ -231,9 +239,26 @@
   }
   function render() {
     if (!state) return;
-    const {turns, topics, model} = state;
+    const {model} = state;
+    const archived = state.topics.filter(t => t.archived);
+    const hidden = new Set(archived.map(t => t.id));
+    const topics = state.topics.filter(t => !t.archived);
+    const turns = state.turns.filter(t => !hidden.has(t.topic));
+    if (hidden.has(focused)) focused = fork = highlighted = undefined;
+    const archive = $('#archived');
+    archive.hidden = !archived.length;
+    archive.querySelector('summary').textContent = `Archived · ${archived.length}`;
+    const saved = archive.querySelector('div');
+    saved.replaceChildren();
+    for (const topic of archived) {
+      const restore = add(saved, 'button', '');
+      add(restore, 'span', topic.title, 'label');
+      add(restore, 'span', 'Restore');
+      restore.title = `Restore: ${topic.title}`;
+      restore.onclick = () => post({topic:topic.id, archived:false});
+    }
     const filters = $('#filters'), scope = $('#scope');
-    const topicById = new Map(topics.map((t,i) => [t.id, {...t, color:colors[i % colors.length]}]));
+    const topicById = new Map(state.topics.map((t,i) => [t.id, {...t, color:colors[i % colors.length]}]));
     const active = topicById.get(focused);
     $('#heading').textContent = fork ? 'New fork' : active?.title ?? 'The main stream';
     $('#stream').setAttribute('aria-pressed', !active);
@@ -257,9 +282,15 @@
     for (const [id, messages] of [...groups].sort((a,b) => b[1].at(-1).id - a[1].at(-1).id)) {
       const topic = topicById.get(id);
       const thread = add(filters, 'div', '', 'thread');
-      const button = topicButton(thread, topic);
+      const head = add(thread, 'div', '', 'thread-head');
+      const button = topicButton(head, topic);
       button.setAttribute('aria-pressed', focused === topic.id);
       add(button, 'span', messages.length, 'count');
+      const hide = add(head, 'button', '', 'archive');
+      hide.title = `Archive thread: ${topic.title}`;
+      hide.setAttribute('aria-label', hide.title);
+      hide.append($('#archive-icon').content.cloneNode(true));
+      hide.onclick = () => post({topic:id, archived:true});
       const list = add(thread, 'div', '', 'messages');
       for (const turn of messages) {
         const link = add(list, 'button', '', turn.id === highlighted ? 'current' : '');
@@ -286,6 +317,7 @@
     $('#topics').replaceChildren();
     for (const id of completed) {
       const turn = turns.find(t => t.id === id);
+      if (!turn) { completed.delete(id); continue; }
       const title = topics.find(t => t.id === turn.topic).title;
       add($('#topics'), 'button', `Ready: ${title}`).onclick = () => {
         completed.delete(id);
@@ -321,8 +353,8 @@
             toggleFold(folded.has(turn.id));
           };
         }
-        if (topic.forkFrom && !seen.has(topic.id)) {
-          const original = turns.find(t => t.id === topic.forkFrom);
+        const original = topic.forkFrom && turns.find(t => t.id === topic.forkFrom);
+        if (original && !seen.has(topic.id)) {
           add(article, 'button', `↳ Forked from: ${original.text}`, 'origin label').onclick = () => {
             selectTopic(original.topic, undefined, original.id);
           };
@@ -337,6 +369,7 @@
       if (turn.status === 'clarify') {
         const choices = add(article, 'div', '', 'actions');
         for (const choice of turn.choices || []) {
+          if (hidden.has(choice.id)) continue;
           add(choices, 'button', choice.title).onclick = () => post({resolve:turn.id, topic:choice.id});
         }
       }
@@ -358,6 +391,7 @@
     if (JSON.stringify(state) === JSON.stringify(next)) return;
     const follow = submitted || document.documentElement.scrollHeight - innerHeight - scrollY < 80;
     if (state || submitted) for (const turn of next.turns) {
+      if (next.topics.some(t => t.id === turn.topic && t.archived)) continue;
       const prior = state?.turns.find(t => t.id === turn.id);
       if (!state && turn !== next.turns.at(-1)) continue;
       if (prior?.status === turn.status) continue;
@@ -403,10 +437,10 @@
       const res = await fetch('/api/turn', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
       const next = await res.json();
       if (!res.ok) throw Error(next.error || 'Please try again.');
-      if (fork) { focused = next.routedTopic; fork = undefined; }
+      if (fork && 'text' in payload) { focused = next.routedTopic; fork = undefined; }
       delete next.routedTopic;
       if (clear && input.value.trim() === payload.text) { input.value = ''; resize(); }
-      update(next, true);
+      update(next, !('archived' in payload));
     } catch (error) {
       $('#error').textContent = `Could not send: ${error.message}`;
     } finally {

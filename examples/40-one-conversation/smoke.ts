@@ -151,6 +151,23 @@ try {
   await assert.rejects(
     router.submit({ text: "Lost", voice: false, scope: { focus: "missing" } }),
   );
+  await router.submit({ topic: branch, archived: true });
+  await assert.rejects(
+    router.submit({ text: "Lost", voice: false, scope: { focus: branch } }),
+  );
+  await router.submit({ text: "Change it", voice: false });
+  assert.ok(!turns[8].choices?.some((choice) => choice.id === branch));
+  await router.submit({ topic: branch, archived: false });
+  await router.submit({
+    text: "Quiet",
+    voice: false,
+    scope: { focus: branch },
+  });
+  await until(() => turns[9].status === "done");
+  assert.equal(
+    turns[9].answer,
+    "Research hotels / Try hostels / Near transit / Quiet",
+  );
   console.log(
     "PASS fork at earlier reply, isolated focused text and voice, invalid targets rejected",
   );

@@ -17,7 +17,11 @@ const levels = {
 };
 type Level = keyof typeof levels;
 type Choice = { id: string; title: string };
-type Topic = Choice & { conversation: ConversationId; forkFrom?: number };
+type Topic = Choice & {
+  conversation: ConversationId;
+  forkFrom?: number;
+  archived?: boolean;
+};
 type Turn = {
   id: number;
   text: string;
@@ -44,6 +48,7 @@ export const input = z.union([
       .optional(),
   }),
   z.strictObject({ resolve: z.number().int(), topic: z.string() }),
+  z.strictObject({ topic: z.string(), archived: z.boolean() }),
 ]);
 
 const currency = z
@@ -217,10 +222,11 @@ export function createRouter(
   function state() {
     return {
       turns,
-      topics: topics.map(({ id, title, forkFrom }) => ({
+      topics: topics.map(({ id, title, forkFrom, archived }) => ({
         id,
         title,
         forkFrom,
+        archived,
         status: latest.get(id)?.status,
       })),
     };
@@ -302,6 +308,14 @@ export function createRouter(
   }
 
   async function route(request: z.infer<typeof input>) {
+    if ("archived" in request) {
+      const topic = topics.find((t) => t.id === request.topic);
+      if (!topic) throw new Error("Unknown topic");
+      topic.archived = request.archived;
+      save();
+      return;
+    }
+    const active = topics.filter((t) => !t.archived);
     let turn: Turn;
     let target: string;
     let anchor: Turn | undefined;
@@ -321,10 +335,11 @@ export function createRouter(
         if (!anchor) throw new Error("Choose a completed reply to fork.");
       }
       const pinned = scope && "focus" in scope ? scope.focus : anchor?.topic;
+      const activeIds = new Set(active.map((t) => t.id));
       const recent = Array.from(new Set(turns.map((t) => t.topic).reverse()))
-        .filter(Boolean)
+        .filter((id) => id && activeIds.has(id))
         .slice(0, 10);
-      const candidates = topics.filter((t) =>
+      const candidates = active.filter((t) =>
         pinned ? t.id === pinned : pending.has(t.id) || recent.includes(t.id),
       );
       if (scope && !candidates.length) throw new Error("Topic unavailable");
@@ -360,7 +375,7 @@ export function createRouter(
         return;
       }
     }
-    let topic = topics.find((t) => t.id === target);
+    let topic = active.find((t) => t.id === target);
     if (target === "fresh" || anchor) {
       let conversation;
       if (anchor && topic) {
