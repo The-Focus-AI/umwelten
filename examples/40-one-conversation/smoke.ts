@@ -10,7 +10,7 @@ import {
 import { DurableAgent } from "@umwelten/agent";
 import { createJevBackend } from "@umwelten/evaluation";
 import { modelsWithFaux } from "../_shared/lab-harness.js";
-import { createRouter, systemOne, tools } from "./router.js";
+import { createRouter, systemOne, tools } from "../_shared/conversation/router.js";
 
 const faux = fauxProvider({
   provider: "faux-lab40",

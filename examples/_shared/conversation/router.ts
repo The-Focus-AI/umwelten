@@ -10,7 +10,7 @@ import type { beatAnalyzer } from "./beats.js";
 import { JudgmentError, type JudgmentBackend } from "@umwelten/evaluation";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
-import { cityWeather } from "../_shared/weather.js";
+import { cityWeather } from "../weather.js";
 
 const levels = {
   quick:
