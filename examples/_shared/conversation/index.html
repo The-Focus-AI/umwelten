@@ -260,12 +260,13 @@
     fork = anchor;
     selected = jump ?? anchor?.id;
     render();
-    if (inspecting) previewDraft();
+    if (inspecting || ambient) previewDraft();
     if (fork) input.focus();
     if (jump) $(`#turn-${jump}`).scrollIntoView({block:'start'});
     else window.scrollTo(0, document.body.scrollHeight);
   }
   const completed = new Set();
+  const ambient = '{{lab}}' === '41' ? (await import('/ambient.js')).mount({$, add, input, selectTopic, render}) : null;
   const fallback = !canRecord ? 'Voice input unavailable in this browser. Type instead.' :
     !synth ? 'Spoken replies unavailable. Replies will appear here.' : '';
   $('#hint').textContent = fallback;
@@ -304,6 +305,7 @@
     const topics = state.topics.filter(t => !t.archived);
     const turns = state.turns.filter(t => !hidden.has(t.topic));
     if (hidden.has(focused)) focused = fork = highlighted = undefined;
+    ambient?.activity(turns, focused);
     const archive = $('#archived');
     archive.hidden = !archived.length;
     archive.querySelector('summary').textContent = `Archived · ${archived.length}`;
@@ -373,7 +375,7 @@
     }
     $('#intro').hidden = $('#starters').hidden = turns.length > 0;
     $('#topics').replaceChildren();
-    for (const id of completed) {
+    if (!ambient) for (const id of completed) {
       const turn = turns.find(t => t.id === id);
       if (!turn) { completed.delete(id); continue; }
       const title = topics.find(t => t.id === turn.topic).title;
@@ -382,7 +384,7 @@
         selectTopic(turn.topic, undefined, id);
       };
     }
-    for (const topic of topics.filter(t => ['running','queued'].includes(t.status))) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
+    if (!ambient) for (const topic of topics.filter(t => ['running','queued'].includes(t.status))) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
     const timeline = $('#timeline');
     timeline.replaceChildren();
     const visible = fork ? [fork] : active ? turns.filter(t => t.topic === focused) : turns;
@@ -392,6 +394,7 @@
       article.id = `turn-${turn.id}`;
       if (highlighted === turn.id) article.classList.add('highlight');
       const topic = topicById.get(turn.topic);
+      if (ambient?.compact(article, turn, topic)) continue;
       if (topic) {
         article.style.setProperty('--tone', topic.color);
         const bar = add(article, 'div', '', 'bar');
@@ -440,7 +443,7 @@
       if (!topic) add(article, 'button', 'Inspect routing', 'trace').onclick = () => inspect(true, turn.id);
     }
     if (fork) add(timeline, 'p', 'Your next message starts a separate topic from this reply.', 'divider');
-    if (inspecting) report();
+    if (inspecting || ambient) report();
   }
   let selected, timer, controller, draft, draftStatus;
   const panel = $('#panel');
@@ -460,7 +463,7 @@
     clearTimeout(timer);
     controller?.abort();
     draft = draftStatus = undefined;
-    if (!inspecting) {
+    if (!inspecting && !ambient) {
       for (const button of document.querySelectorAll('.trace')) button.removeAttribute('aria-pressed');
       return;
     }
@@ -492,6 +495,11 @@
   }
   function report() {
     if (!state) return;
+    ambient?.context(state, focused, fork, draft, draftStatus);
+    if (!inspecting) {
+      for (const button of document.querySelectorAll('.trace')) button.removeAttribute('aria-pressed');
+      return;
+    }
     const box = $('#report');
     const opened = new Set([...box.querySelectorAll('details[open] summary')].map(s => s.textContent));
     box.replaceChildren();
@@ -575,8 +583,9 @@
       const prior = state?.turns.find(t => t.id === turn.id);
       if (!state && turn !== next.turns.at(-1)) continue;
       if (prior?.status === turn.status) continue;
+      if (ambient && (ambient.away.has(turn.id) || input.value.trim() || recognition || (focused && turn.topic !== focused))) continue;
       if (turn.level === 'delegate' && turn.status === 'done') {
-        completed.add(turn.id);
+        if (!ambient) completed.add(turn.id);
         if (turn.voice) speak(`Finished: ${next.topics.find(t => t.id === turn.topic).title}. The results are in the conversation.`);
         continue;
       }
@@ -604,6 +613,7 @@
     input.style.height = 'auto';
     input.style.height = input.scrollHeight + 'px';
   }
+  if (ambient) window.addEventListener('resize', resize);
   async function post(payload, clear = false) {
     if (busy || recognition) return;
     interrupt();
