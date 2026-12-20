@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
+import { parallelSearch } from "../_shared/conversation/parallel.ts";
 import { recall, shouldRecede } from "./ambient.mjs";
 
 const train = {
@@ -41,4 +43,46 @@ assert.deepEqual(ids("Tokyo", "travel", train), [1]);
 assert.deepEqual(ids(""), [3, 2, 1]);
 console.log(
   "PASS attention timeout, subject change, focus, recall, archive and fork boundaries",
+);
+
+const search = parallelSearch("test-only");
+const query = {
+  objective: "Find official mission updates",
+  search_queries: ["NASA Artemis"],
+};
+const source = {
+  title: "NASA",
+  url: "https://www.nasa.gov/",
+  publish_date: null,
+  excerpts: ["x".repeat(1500)],
+};
+const request = mock.method(globalThis, "fetch", async (url, options) => {
+  assert.equal(url, "https://api.parallel.ai/v1/search");
+  assert.equal(options.headers["x-api-key"], "test-only");
+  assert.equal(options.method, "POST");
+  assert.deepEqual(JSON.parse(options.body), {
+    ...query,
+    advanced_settings: { max_results: 5 },
+  });
+  return Response.json({ results: Array(6).fill(source) });
+});
+try {
+  const run = () => search.execute(query, { toolCallId: "test" });
+  const results = await run();
+  assert.equal(results.length, 5);
+  assert.equal(results[0].url, source.url);
+  assert.equal(results[0].excerpt.length, 1200);
+  request.mock.mockImplementationOnce(
+    async () => new Response("private details", { status: 429 }),
+  );
+  await assert.rejects(run(), { message: "Parallel Search returned HTTP 429" });
+  request.mock.mockImplementationOnce(async () =>
+    Response.json({ results: [] }),
+  );
+  assert.deepEqual(await run(), []);
+} finally {
+  request.mock.restore();
+}
+console.log(
+  "PASS Parallel v1 request, source limits, rate limit and empty results",
 );

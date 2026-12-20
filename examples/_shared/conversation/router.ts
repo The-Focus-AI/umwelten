@@ -167,7 +167,7 @@ export const tools = {
   }),
 };
 
-export function systemOne(backend: JudgmentBackend) {
+export function systemOne(backend: JudgmentBackend, webSearch = false) {
   return async (
     text: string,
     topics: Record<string, string>,
@@ -182,7 +182,12 @@ export function systemOne(backend: JudgmentBackend) {
           kind: "choice",
           instructions:
             "Choose the work required for the latest message only. A correction or clarification does not inherit a previous task's effort.",
-          options: levels,
+          options: webSearch
+            ? {
+                ...levels,
+                think: `${levels.think} Also use tools for web searches, news, and requests for current sources.`,
+              }
+            : levels,
         },
         topic: {
           kind: "choice",

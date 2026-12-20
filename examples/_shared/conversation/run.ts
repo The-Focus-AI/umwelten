@@ -9,6 +9,7 @@ import { createShellHandler } from "../../../packages/substrate/serve/serve-shel
 import { transcribeAudio } from "../transcribe.js";
 import { DurableAgent } from "@umwelten/agent";
 import { beatAnalyzer } from "./beats.js";
+import { parallelSearch } from "./parallel.js";
 import {
   createJevBackend,
   createLlmJudgmentBackend,
@@ -104,12 +105,15 @@ export async function run(
           name: classifier.modelId,
         })
       : createLlmJudgmentBackend({ provider, name: modelId });
+  const searchKey = lab === 41 && process.env.PARALLEL_API_KEY?.trim();
   const agent = await DurableAgent.open({
     id: `lab${lab}`,
     workDir: values.dir,
     model: { provider, modelId },
     models,
-    tools,
+    tools: searchKey
+      ? { ...tools, web_search: parallelSearch(searchKey) }
+      : tools,
   });
   agent.harness.resume();
   const path = join(values.dir, "timeline.json");
@@ -118,7 +122,7 @@ export async function run(
     : { turns: [], topics: [] };
   const router = createRouter(
     agent,
-    systemOne(backend),
+    systemOne(backend, !!searchKey),
     history,
     () => {
       writeFileSync(`${path}.tmp`, JSON.stringify(history));
@@ -140,6 +144,7 @@ export async function run(
     JSON.stringify({
       ...router.state(),
       routedTopic,
+      webSearch: !!searchKey,
       model: `${provider}:${modelId}`,
     });
   const server = createServer(async (req, res) => {

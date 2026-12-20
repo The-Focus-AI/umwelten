@@ -217,9 +217,10 @@ export function mount({ $, add, input, selectTopic, render }) {
       /wikipedia|biography/i,
       /time|clock/i,
       /npm|package|dependencies/i,
+      /\b(search|web|latest|news|sources|research)\b/i,
     ];
     const tools = [...document.querySelectorAll("#toolbox button")].filter(
-      (_, i) => hints[i].test(text),
+      (button, i) => !button.hidden && hints[i].test(text),
     );
     if (tools.length) {
       heading("Possible tools");

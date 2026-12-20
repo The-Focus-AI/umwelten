@@ -143,6 +143,7 @@
     <button data-prompt="Look up Ada Lovelace on Wikipedia and link to the article.">Wikipedia</button>
     <button data-prompt="What time is it in Tokyo and Paris?">World clock</button>
     <button data-prompt="Compare the latest npm versions and dependencies of zod and yup.">npm packages</button>
+    <button id="search" hidden data-prompt="Search the web for the latest NASA Artemis mission updates and cite the sources.">Parallel Search</button>
   </details>
 </aside>
 <header>
@@ -217,7 +218,7 @@
     else if (event.key === 'Escape' && inspecting) inspect(false);
   });
   $('#stream').onclick = () => selectTopic();
-  const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages', publish_ui_resource:'Published view', tool_search:'Tool search' };
+  const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages', web_search:'Parallel Search', publish_ui_resource:'Published view', tool_search:'Tool search' };
   const views = new Map();
   async function showViews(host, turn) {
     if (!views.has(turn.id)) {
@@ -579,6 +580,8 @@
   function update(next, submitted = false) {
     $('#connection').textContent = '';
     if (JSON.stringify(state) === JSON.stringify(next)) return;
+    $('#search').hidden = !next.webSearch;
+    $('#toolbox summary').textContent = `Tools · ${document.querySelectorAll('#toolbox button:not([hidden])').length}`;
     const follow = submitted || document.documentElement.scrollHeight - innerHeight - scrollY < 80;
     if (state || submitted) for (const turn of next.turns) {
       if (next.topics.some(t => t.id === turn.topic && t.archived)) continue;

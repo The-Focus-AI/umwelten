@@ -20,3 +20,9 @@ Run `pnpm exec tsx examples/41-ambient-agency/run.ts` and open port 7541. Lab 41
 4. Select a related message to focus its thread before sending, or leave routing automatic. **Needs you** lists ambiguous requests. Voice uses the recorded transcript on submission, without partial draft previews.
 
 Run `pnpm exec tsx examples/41-ambient-agency/run.ts --smoke` offline to check the attention rules and recall boundaries.
+
+## Optional web search
+
+Set `PARALLEL_API_KEY` in the server environment and restart Lab 41. In Amp, use a proxy secret for `api.parallel.ai` and the `x-api-key` header. Give the server the proxy placeholder instead of the actual key. Keep credentials out of chat, source files and browser settings.
+
+Choose **Tools → Parallel Search** to draft a sample question. Sending a request lets interactive and background agents use [Parallel Search](https://docs.parallel.ai/search/search-quickstart). Each call sends a research objective and up to three queries and can incur charges. Draft predictions never call Parallel. Without a key, the tool is absent.
