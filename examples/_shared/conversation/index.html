@@ -342,7 +342,8 @@
       if (!groups.has(turn.topic)) groups.set(turn.topic, []);
       groups.get(turn.topic).push(turn);
     }
-    for (const [id, messages] of [...groups].sort((a,b) => b[1].at(-1).id - a[1].at(-1).id)) {
+    const past = id => Number(topicById.get(id)?.attention === 'Past');
+    for (const [id, messages] of [...groups].sort((a,b) => past(a[0])-past(b[0]) || b[1].at(-1).id - a[1].at(-1).id)) {
       const topic = topicById.get(id);
       const thread = add(filters, 'div', '', 'thread');
       const head = add(thread, 'div', '', 'thread-head');
@@ -354,6 +355,8 @@
       hide.setAttribute('aria-label', hide.title);
       hide.append($('#archive-icon').content.cloneNode(true));
       hide.onclick = () => post({topic:id, archived:true});
+      ambient?.describe(button, topic, messages);
+      if (past(id) && focused !== id) continue;
       const list = add(thread, 'div', '', 'messages');
       for (const turn of messages) {
         const link = add(list, 'button', '', turn.id === highlighted ? 'current' : '');
@@ -551,6 +554,19 @@
         add(box,'p',`${beat.turnStatus.replaceAll('_',' ')} · ${beat.quality.replaceAll('_',' ')}`);
         score('Topic shift',beat.topicShift);
         score('Open follow-ups',beat.hasOpenLoops);
+        if (beat.situation) {
+          title('Understanding after this turn');
+          add(box,'strong',beat.situation.goal);
+          add(box,'p',beat.situation.known);
+          if (beat.situation.waitingFor) note(`Waiting for: ${beat.situation.waitingFor}`);
+          if (beat.situation.through) note(`Relevant through ${beat.situation.through}`);
+        }
+        if (beat.openQuestions) {
+          title('Open after this turn');
+          if (beat.questionsUnavailable) note('Couldn’t update questions. Showing the previous set.');
+          else if (!beat.openQuestions.length) note('No outstanding questions identified.');
+          for (const q of beat.openQuestions) add(box,'p',`${q.question} · Turn ${q.source}`);
+        }
         note(`${beat.backend} · Title: ${beat.titleSource}`);
         raw('Beat input',beat.state);
       }

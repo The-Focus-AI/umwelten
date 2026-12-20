@@ -8,7 +8,7 @@ import ts from "typescript";
 import { createShellHandler } from "../../../packages/substrate/serve/serve-shell.js";
 import { transcribeAudio } from "../transcribe.js";
 import { DurableAgent } from "@umwelten/agent";
-import { beatAnalyzer } from "./beats.js";
+import { beatAnalyzer, questionTracker } from "./beats.js";
 import { parallelSearch } from "./parallel.js";
 import {
   createJevBackend,
@@ -129,6 +129,7 @@ export async function run(
       renameSync(`${path}.tmp`, path);
     },
     beatAnalyzer(backend, `${provider}:${modelId}`),
+    lab === 41 ? questionTracker(`${provider}:${modelId}`) : undefined,
   );
   const shell = createShellHandler({
     prefix: "/shell",

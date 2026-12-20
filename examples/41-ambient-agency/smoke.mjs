@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock } from "node:test";
 import { parallelSearch } from "../_shared/conversation/parallel.ts";
+import { createRouter } from "../_shared/conversation/router.ts";
 import { recall, shouldRecede } from "./ambient.mjs";
 
 const train = {
@@ -41,9 +42,69 @@ assert.deepEqual(ids("tra"), [1, 3, 2]);
 assert.deepEqual(ids("Tokyo"), [2, 3, 1]);
 assert.deepEqual(ids("Tokyo", "travel", train), [1]);
 assert.deepEqual(ids(""), [3, 2, 1]);
+const platform = { question: "Which platform at Union Station?", source: 1 };
+train.beat = { openQuestions: [platform] };
+assert.deepEqual(recall(state, "plat")[0].questions, [platform]);
+assert.deepEqual(recall(state, "plat", "clock")[0].questions, []);
+state.turns[2].beat = { openQuestions: [] };
+assert.ok(
+  recall(state, "plat").every((e) => !e.questions.length && !e.matches.length),
+);
+assert.deepEqual(recall(state, "plat", "travel", train)[0].questions, [
+  platform,
+]);
 console.log(
   "PASS attention timeout, subject change, focus, recall, archive and fork boundaries",
 );
+
+const today = new Date().toISOString().slice(0, 10);
+const history = {
+  topics: [
+    { id: "ski", title: "Skiing" },
+    { id: "flight", title: "Atlanta flight" },
+  ],
+  turns: ["ski", "flight"].map((topic, i) => ({
+    topic,
+    id: i + 1,
+    status: "done",
+    text: "Any news?",
+    sentAt: today,
+    beat: {
+      openQuestions: [],
+      situation: {
+        goal: topic,
+        known: "Unconfirmed",
+        waitingFor: i ? "Gate assignments" : "Weather and lift reports",
+        through: i ? "2000-01-01" : today,
+      },
+    },
+  })),
+};
+const router = createRouter(
+  null,
+  async (_, topics, previous) => ({ topics, previous }),
+  history,
+  () => {},
+  undefined,
+  () => {},
+);
+const weather = await router.preview({
+  text: "any update from the recent weather",
+});
+assert.deepEqual(Object.keys(weather.topics), ["ski"]);
+assert.equal(weather.previous.thread, "ski");
+assert.match(weather.topics.ski, /Weather and lift reports/);
+assert.ok((await router.preview({ text: "My Atlanta flight?" })).topics.flight);
+const snapshot = router.state();
+assert.deepEqual(
+  snapshot.topics.map((t) => t.attention),
+  ["Waiting", "Past"],
+);
+assert.deepEqual(
+  recall(snapshot, "weather").map((e) => e.turn.topic),
+  ["ski"],
+);
+assert.equal(recall(snapshot, "gate", "flight")[0].turn.topic, "flight");
 
 const search = parallelSearch("test-only");
 const query = {
