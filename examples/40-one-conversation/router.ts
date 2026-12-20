@@ -232,6 +232,59 @@ export function createRouter(
     };
   }
 
+  async function completedReply(turn: Turn, topic: Topic) {
+    const conv = await agent.harness.conversation(topic.conversation, ctx);
+    if (!conv) throw new Error("Conversation unavailable");
+    const result = await conv.commit(
+      (tx) => tx.submissionByRequest(conv.id, `turn-${turn.id}`),
+      ctx,
+    );
+    if (result?.status !== "done" || result.type !== "input")
+      throw new Error("Reply unavailable");
+    return { conv, result };
+  }
+
+  async function views(id: number) {
+    const turn = turns.find((t) => t.id === id && t.status === "done");
+    const topic = topics.find((t) => t.id === turn?.topic);
+    if (!turn || !topic) throw new Error("Reply unavailable");
+    const { conv, result } = await completedReply(turn, topic);
+    const resource = z.object({
+      uri: z.string().startsWith("ui://"),
+      mimeType: z.string(),
+      text: z.string(),
+    });
+    const views = [];
+    let cursor: Awaited<ReturnType<typeof conv.entries>>["next"];
+    do {
+      const page = await conv.entries(
+        {
+          order: "ascending",
+          minEntryId: result.entry,
+          maxEntryId: result.answer,
+        },
+        500,
+        cursor,
+        ctx,
+      );
+      for (const entry of page.items) {
+        const message = entry.model?.[0];
+        if (message?.role !== "toolResult" || message.isError) continue;
+        const details = message.details as
+          { uiResources?: unknown[] } | undefined;
+        const items = Array.isArray(details?.uiResources)
+          ? details.uiResources
+          : [details];
+        for (const item of items) {
+          const parsed = resource.safeParse(item);
+          if (parsed.success) views.push(parsed.data);
+        }
+      }
+      cursor = page.next;
+    } while (cursor);
+    return views;
+  }
+
   async function execute(turn: Turn, topic: Topic) {
     turn.status = "running";
     const conv = await agent.harness.conversation(topic.conversation, ctx);
@@ -379,15 +432,7 @@ export function createRouter(
     if (target === "fresh" || anchor) {
       let conversation;
       if (anchor && topic) {
-        const from = await agent.harness.conversation(topic.conversation, ctx);
-        if (!from) throw new Error("Original conversation unavailable");
-        const requestId = `turn-${anchor.id}`;
-        const result = await from.commit(
-          (tx) => tx.submissionByRequest(from.id, requestId),
-          ctx,
-        );
-        if (result?.status !== "done" || result.type !== "input")
-          throw new Error("Reply unavailable");
+        const { conv: from, result } = await completedReply(anchor, topic);
         conversation = await agent.fork(result.answer, { from });
       } else {
         const root = await agent.root();
@@ -420,6 +465,7 @@ export function createRouter(
   let routing = Promise.resolve();
   return {
     state,
+    views,
     submit(request: z.infer<typeof input>) {
       const next = routing.then(() => route(request));
       routing = next.then(

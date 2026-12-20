@@ -81,7 +81,8 @@
   .fork { flex:none; color:var(--muted); margin-left:auto }
   .fold { flex:none; border:0; padding:4px; font-size:13px; color:var(--muted); background:transparent }
   .fold:hover,.bar button:hover,.origin:hover { background:#eee6f5 }
-  article.folded .answer { display:none }
+  article.folded .answer, article.folded .views { display:none }
+  .views iframe { display:block; width:100%; height:440px; border:0; border-radius:12px; margin-bottom:16px; background:white }
   article.folded .question { margin-bottom:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .origin { display:block; max-width:100%; margin-bottom:12px; color:var(--muted); text-align:left }
   .divider { text-align:center; font-size:13px; color:var(--ink); margin:18px auto }
@@ -189,7 +190,38 @@
     if (event.key === 'Escape' && document.body.classList.contains('open')) drawer(false);
   });
   $('#stream').onclick = () => selectTopic();
-  const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages' };
+  const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages', publish_ui_resource:'Published view', tool_search:'Tool search' };
+  const views = new Map();
+  async function showViews(host, turn) {
+    if (!views.has(turn.id)) {
+      views.set(turn.id, fetch(`/api/turn/${turn.id}/views`).then(res => {
+        if (!res.ok) throw Error();
+        return res.json();
+      }));
+    }
+    let resources;
+    try { resources = await views.get(turn.id); }
+    catch {
+      views.delete(turn.id);
+      add(host, 'button', 'Could not load view. Retry').onclick = () => showViews(host, turn);
+      return;
+    }
+    if (!host.isConnected) return;
+    const follow = document.documentElement.scrollHeight - innerHeight - scrollY < 80;
+    host.replaceChildren();
+    for (const {uri, mimeType, text} of resources) {
+      const frame = document.createElement('iframe');
+      frame.title = uri;
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.referrerPolicy = 'no-referrer';
+      if (mimeType.startsWith('text/html')) frame.srcdoc = text;
+      else if (mimeType.startsWith('text/uri-list') && /^https?:\/\//i.test(text)) frame.src = text.split(/\r?\n/)[0];
+      else continue;
+      host.append(frame);
+    }
+    if (!host.childElementCount && turn.tools.includes('publish_ui_resource')) add(host, 'p', 'No displayable view was saved.', 'used');
+    if (follow) window.scrollTo(0, document.body.scrollHeight);
+  }
   const folded = new Set();
   const colors = ['#775095','#137569','#a35028','#3265a2','#a33964','#6b7116'];
   function selectTopic(id, anchor, jump) {
@@ -363,6 +395,7 @@
       }
       add(article, 'div', turn.text, 'question');
       if (turn.tools?.length) add(article, 'p', turn.tools.map(name => toolNames[name] ?? name).join(' · '), 'used');
+      if (turn.status === 'done' && turn.tools?.length) showViews(add(article, 'div', '', 'views'), turn);
       const answer = add(article, 'div', '', turn.status === 'error' ? 'answer failed' : 'answer');
       if (turn.answer && ['done','running'].includes(turn.status)) answer.append(renderMarkdown(turn.answer));
       else answer.textContent = reply(turn);

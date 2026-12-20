@@ -93,6 +93,9 @@ if (values.smoke) {
         res.setHeader("content-type", "text/html; charset=utf-8");
         return res.end(readFileSync(new URL("./index.html", import.meta.url)));
       }
+      const views = req.url?.match(/^\/api\/turn\/(\d+)\/views$/);
+      if (views && req.method === "GET")
+        return res.end(JSON.stringify(await router.views(Number(views[1]))));
       const audio = req.url === "/api/audio/transcribe";
       let routedTopic;
       if (

@@ -33,6 +33,17 @@ const respond: FauxResponseFactory = async (context) => {
     started++;
     await gate;
   }
+  if (requests.at(-1) === "Time chart") {
+    return fauxAssistantMessage(
+      [
+        fauxToolCall("publish_ui_resource", {
+          uri: "ui://clock",
+          html: "<b>Lisbon</b>",
+        }),
+      ],
+      { stopReason: "toolUse" },
+    );
+  }
   if (requests.at(-1) === "Time in Lisbon?") {
     return fauxAssistantMessage(
       [fauxToolCall("clock", { zone: "Europe/Lisbon" })],
@@ -41,7 +52,7 @@ const respond: FauxResponseFactory = async (context) => {
   }
   return fauxAssistantMessage(requests.join(" / "));
 };
-faux.setResponses(Array(10).fill(respond));
+faux.setResponses(Array(12).fill(respond));
 const agent = await DurableAgent.open({
   id: "lab40-smoke",
   models: modelsWithFaux(faux),
@@ -168,6 +179,15 @@ try {
     turns[9].answer,
     "Research hotels / Try hostels / Near transit / Quiet",
   );
+  await router.submit({
+    text: "Time chart",
+    voice: false,
+    scope: { focus: turns[3].topic! },
+  });
+  await until(() => turns[10].status === "done");
+  assert.ok(turns[10].tools?.includes("publish_ui_resource"));
+  assert.equal((await router.views(11))[0].text, "<b>Lisbon</b>");
+  assert.deepEqual(await router.views(4), []);
   console.log(
     "PASS fork at earlier reply, isolated focused text and voice, invalid targets rejected",
   );
