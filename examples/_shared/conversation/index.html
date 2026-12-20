@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The main stream · Voice lab {{lab}}</title>
 <style>
@@ -708,6 +709,11 @@
       post({text, voice:true}, true);
     }
   };
-  poll();
+  const initial = $('#initial-state');
+  if (initial) {
+    update(JSON.parse(initial.textContent));
+    initial.remove();
+    setTimeout(poll, 1200);
+  } else poll();
 </script>
 </html>

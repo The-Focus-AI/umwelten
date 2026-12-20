@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { build } from "esbuild";
 import ts from "typescript";
 import { createShellHandler } from "../../../packages/substrate/serve/serve-shell.js";
 import { transcribeAudio } from "../transcribe.js";
@@ -26,6 +28,46 @@ import {
   tools,
   type History,
 } from "./router.js";
+
+async function bundlePage(html: string, ambient: URL, state: string) {
+  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html);
+  if (!script) throw new Error("Missing conversation client");
+  const { outputFiles } = await build({
+    stdin: { contents: script[1], resolveDir: import.meta.dirname },
+    plugins: [
+      {
+        name: "conversation-routes",
+        setup(builder) {
+          builder.onResolve({ filter: /^\/ambient\.js$/ }, () => ({
+            path: fileURLToPath(ambient),
+          }));
+          builder.onResolve(
+            { filter: /^\/shell\/substrate\/\w+\.js$/ },
+            ({ path }) => ({
+              path: join(
+                import.meta.dirname,
+                "../../../packages/substrate/src",
+                path.split("/").at(-1)!.replace(/\.js$/, ".ts"),
+              ),
+            }),
+          );
+        },
+      },
+    ],
+    bundle: true,
+    format: "esm",
+    minify: true,
+    write: false,
+  });
+  // A conversation can contain literal closing script tags, including in tool output.
+  const snapshot = state.replaceAll("<", "\\u003c");
+  return html.replace(
+    script[0],
+    () =>
+      `<script type="application/json" id="initial-state">${snapshot}</script>` +
+      `<script type="module">${outputFiles[0].text}</script>`,
+  );
+}
 
 export async function run(
   lab: 40 | 41,
@@ -94,6 +136,12 @@ export async function run(
         },
       }).outputText,
   });
+  const snapshot = (routedTopic?: string) =>
+    JSON.stringify({
+      ...router.state(),
+      routedTopic,
+      model: `${provider}:${modelId}`,
+    });
   const server = createServer(async (req, res) => {
     res.setHeader("cache-control", "no-store");
     res.setHeader("content-type", "application/json");
@@ -101,17 +149,15 @@ export async function run(
       if (req.url?.startsWith("/shell/substrate/") && (await shell(req, res)))
         return;
       if (req.url === "/" && req.method === "GET") {
+        const html = readFileSync(
+          new URL("./index.html", import.meta.url),
+          "utf8",
+        ).replaceAll("{{lab}}", String(lab));
+        const page = ambient
+          ? await bundlePage(html, ambient, snapshot())
+          : html;
         res.setHeader("content-type", "text/html; charset=utf-8");
-        return res.end(
-          readFileSync(
-            new URL("./index.html", import.meta.url),
-            "utf8",
-          ).replaceAll("{{lab}}", String(lab)),
-        );
-      }
-      if (ambient && req.url === "/ambient.js" && req.method === "GET") {
-        res.setHeader("content-type", "text/javascript");
-        return res.end(readFileSync(ambient));
+        return res.end(page);
       }
       const views = req.url?.match(/^\/api\/turn\/(\d+)\/views$/);
       if (views && req.method === "GET")
@@ -150,13 +196,7 @@ export async function run(
       } else if (req.url !== "/api/state" || req.method !== "GET") {
         return res.writeHead(404).end();
       }
-      res.end(
-        JSON.stringify({
-          ...router.state(),
-          routedTopic,
-          model: `${provider}:${modelId}`,
-        }),
-      );
+      res.end(snapshot(routedTopic));
     } catch (error) {
       res.writeHead(400).end(
         JSON.stringify({
