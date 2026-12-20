@@ -5,12 +5,13 @@ import { DurableAgent, observeLiveGeneration } from "@umwelten/agent";
 import type { JudgmentBackend } from "@umwelten/evaluation";
 import { tool } from "@umwelten/pi";
 import { z } from "zod";
+import { cityWeather } from "../_shared/weather.js";
 
 const levels = {
   quick:
     "Greeting, simple fact, definition or short answer from conversation context without tools.",
   think:
-    "Interactive reasoning, calculation, comparison or lookup needing tools or live data.",
+    "Interactive reasoning, comparisons or tool lookups: current weather, currency conversion, Wikipedia, local time or npm packages.",
   delegate:
     "Long-running research, detailed plans, multiple investigations or explicit background work.",
 };
@@ -28,6 +29,7 @@ type Turn = {
   choices?: Choice[];
   topic?: string;
   answer?: string;
+  tools?: string[];
 };
 export type History = { topics: Topic[]; turns: Turn[] };
 export const input = z.union([
@@ -44,7 +46,82 @@ export const input = z.union([
   z.strictObject({ resolve: z.number().int(), topic: z.string() }),
 ]);
 
+const currency = z
+  .string()
+  .regex(/^[a-zA-Z]{3}$/)
+  .toUpperCase();
 export const tools = {
+  weather: tool({
+    description:
+      "Current local weather from Open-Meteo. Pass a city name without the state or country.",
+    inputSchema: z.object({ city: z.string().trim().min(1).max(100) }),
+    async execute({ city }) {
+      const {
+        place,
+        wx: { current },
+      } = await cityWeather(city);
+      return {
+        place,
+        localTime: current.time,
+        temperatureF: current.temperature_2m,
+        feelsLikeF: current.apparent_temperature,
+        windMph: current.wind_speed_10m,
+        humidityPercent: current.relative_humidity_2m,
+        wmoWeatherCode: current.weather_code,
+      };
+    },
+  }),
+  currency: tool({
+    description:
+      "Convert an amount between ISO currency codes using the latest Frankfurter reference rate. Include the rate date.",
+    inputSchema: z.object({ amount: z.number(), from: currency, to: currency }),
+    async execute({ amount, from: source, to: target }) {
+      const from = currency.parse(source);
+      const to = currency.parse(target);
+      if (from === to) return { amount, from, to, converted: amount, rate: 1 };
+      const response = await fetch(
+        `https://api.frankfurter.dev/v1/latest?base=${from}&symbols=${to}`,
+        { signal: AbortSignal.timeout(8000) },
+      );
+      if (!response.ok)
+        throw new Error(`Exchange rate unavailable: HTTP ${response.status}`);
+      const { date, rates } = z
+        .object({ date: z.string(), rates: z.record(z.string(), z.number()) })
+        .parse(await response.json());
+      const rate = rates[to];
+      if (!rate) throw new Error(`No reference rate for ${to}`);
+      return { amount, from, to, date, rate, converted: amount * rate };
+    },
+  }),
+  wikipedia: tool({
+    description:
+      "Look up an English Wikipedia article by title and return its introduction and source URL.",
+    inputSchema: z.object({ title: z.string().trim().min(1).max(200) }),
+    async execute({ title }) {
+      const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replaceAll(" ", "_"))}`;
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          "User-Agent":
+            "UmweltenLab40/1.0 (https://github.com/The-Focus-AI/umwelten)",
+        },
+      });
+      if (!response.ok)
+        throw new Error(`Wikipedia returned HTTP ${response.status}`);
+      const page = z
+        .object({
+          title: z.string(),
+          extract: z.string(),
+          content_urls: z.object({ desktop: z.object({ page: z.string() }) }),
+        })
+        .parse(await response.json());
+      return {
+        title: page.title,
+        summary: page.extract,
+        source: page.content_urls.desktop.page,
+      };
+    },
+  }),
   clock: tool({
     description:
       "Get current local date and time for an IANA time zone, e.g. Europe/Lisbon.",
@@ -164,6 +241,15 @@ export function createRouter(
       ctx,
     );
     const observer = await observeLiveGeneration(agent.harness, conv.id, {
+      onTools(slots) {
+        if (slots.length)
+          turn.tools = [
+            ...new Set([
+              ...(turn.tools ?? []),
+              ...slots.map((slot) => slot.name),
+            ]),
+          ];
+      },
       onTextDelta: (_, text) => {
         turn.answer = text;
       },

@@ -110,6 +110,7 @@ try {
   await router.submit({ text: "Time in Lisbon?", voice: false });
   await until(() => turns[3].status === "done");
   assert.match(turns[3].answer!, /\d+:\d+/);
+  assert.deepEqual(turns[3].tools, ["clock"]);
   assert.equal(turns[0].status, "running");
   assert.equal(turns[1].status, "running");
   await assert.rejects(
