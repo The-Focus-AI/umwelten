@@ -27,11 +27,13 @@ Open port 7540. With `MYCEL_API_KEY`, the lab uses Mycel for speech transcriptio
 2. While it runs, ask “Time in Tokyo vs. Paris?”
 3. Tap the mic, say “Which of those libraries has fewer dependencies?” and tap again. The follow-up should return to the package comparison. If the match is unclear, choose a topic or start a new one.
 
-Quick answers use one model turn without tools. Interactive work gets up to six turns. Delegated work gets up to 30 and a completion button that jumps to the result. The lab provides a clock and public npm registry lookup, with no shell or general web search. Follow-ups wait behind work on the same topic. Other topics run independently.
+Quick answers use one model turn without tools. Interactive work gets up to six turns. Delegated work gets up to 30 and a completion button that jumps to the result. Follow-ups wait behind work on the same topic. Other topics run independently.
+
+Open **Tools** in the sidebar to try an editable prompt for local time, npm packages, current weather (Open-Meteo), currency conversion (Frankfurter reference rates), or English Wikipedia. Replies show which tools ran. There is no shell or general web search.
 
 ## Focus or fork
 
-Select a colored topic to see just that discussion. Typed and spoken messages now stay there, while System 1 still chooses the work level. **All topics** restores automatic routing. Focus applies only to this tab. Other agents keep running.
+Select a thread in the sidebar to focus that discussion, or select a message preview to jump to that exchange. Typed and spoken messages now stay there, while System 1 still chooses the work level. **The main stream** shows all threads together and restores automatic routing. Focus applies only to this tab. Other agents keep running.
 
 Select **Fork here** on a completed reply, then type or speak the first message for a new topic. The branch inherits the original conversation through that reply only. Its **Forked from** link returns to the source. Cancelling before sending creates nothing.
 

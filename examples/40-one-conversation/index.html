@@ -2,15 +2,14 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>One conversation · Voice lab 40</title>
+<title>The main stream · Voice lab 40</title>
 <style>
   * { box-sizing:border-box }
   :root { color:#302939; background:#faf8f4; font:16px/1.55 system-ui,sans-serif; --ink:#583f73; --muted:#706874; --line:#e4dedb }
   body { margin:0; min-height:100dvh; display:flex; flex-direction:column; background:radial-gradient(ellipse at 50% 32%,#f2ebf7,transparent 60%) }
   header,form,#topics,.actions { display:flex; align-items:center; gap:8px }
-  header { padding:20px clamp(16px,5vw,80px); color:var(--muted); font-size:13px }
-  header { position:sticky; top:0; z-index:1; background:#faf8f4 }
-  header strong { color:var(--ink); margin-right:auto; letter-spacing:.11em; text-transform:uppercase; font-size:11px }
+  header { padding:16px clamp(16px,3vw,48px); color:var(--muted); font-size:13px; position:sticky; top:0; z-index:1; background:#faf8f4; border-bottom:1px solid var(--line) }
+  header strong { margin-right:auto; font:22px Georgia,serif; color:#302939 }
   button { cursor:pointer; color:var(--ink); background:#ffffff80; border:1px solid var(--line); padding:8px 14px; font:500 13px/1.5 system-ui; border-radius:22px; overflow-wrap:anywhere }
   button:hover,button[aria-pressed=true] { background:#eee6f5; border-color:#c9b9d6 }
   button:disabled { cursor:default; opacity:.55 }
@@ -36,11 +35,35 @@
   #model,#hint,#error,#connection { text-align:center; font-size:13px }
   #hint:not(:empty),#error:not(:empty),#connection:not(:empty) { margin-top:10px }
   #error,#connection,.failed { color:#983942 }
-  #filters { position:sticky; top:78px; z-index:1; display:flex; gap:6px; overflow:auto; padding:8px 0 12px; background:#faf8f4; scrollbar-width:thin }
-  #filters button,.topic { display:flex; align-items:center; gap:8px; white-space:nowrap; flex:none; max-width:min(265px,64vw) }
-  #filters button:first-child { position:sticky; left:0; background:#faf8f4; z-index:1; box-shadow:0 0 0 5px #faf8f4 }
-  #filters .topic { padding:8px 12px; border:1px solid var(--line); flex-shrink:1; min-width:min(170px,48vw) }
-  #filters [aria-pressed=true],#filters button:first-child[aria-pressed=true] { background:var(--ink); color:white; border-color:var(--ink) }
+  body { --rail:clamp(276px,24vw,330px); padding-left:var(--rail) }
+  aside { position:fixed; inset:0 auto 0 0; width:var(--rail); z-index:3; display:flex; flex-direction:column; background:#f3eff5; border-right:1px solid #e3dce7; padding:0 16px 14px }
+  .brand { display:flex; gap:10px; align-items:center; height:70px; flex:none; padding:0 10px; font-size:11px; font-weight:700; letter-spacing:.14em; color:var(--ink) }
+  aside button { display:flex; align-items:center; text-align:left; gap:10px; width:100%; border:0; border-radius:10px; background:none; padding:9px 10px; font-size:14px }
+  aside button:hover { background:#eae3ef }
+  aside button[aria-pressed=true] { background:#e4d9ed; color:#4e2e6c }
+  #stream { font-weight:650; margin-top:6px; padding:12px }
+  #stream[aria-pressed=true] { background:var(--ink); color:white }
+  aside h2 { color:var(--muted); font:600 11px system-ui; letter-spacing:.11em; text-transform:uppercase; margin:25px 10px 10px }
+  #filters { overflow-y:auto; scrollbar-width:thin; flex:1 }
+  #filters p { padding:10px; font-size:13px }
+  .thread { margin-bottom:10px }
+  .thread .topic { max-width:100%; padding:8px 10px; font-size:14px }
+  .count { margin-left:auto; color:var(--muted); font-size:11px; flex:none }
+  .messages { margin:1px 0 0 14px; border-left:1px solid #d7cddd; padding-left:6px }
+  .messages button { display:block; font-size:12px; color:var(--muted); padding:5px 9px; font-weight:400 }
+  .messages button:focus-visible { outline-offset:-2px }
+  .messages button.current { background:#fff9; color:var(--ink); font-weight:600 }
+  .messages span { display:block }
+  .messages .prompt { color:#493b55; font-weight:550 }
+  .thread .topic[aria-pressed=true] { background:#e4d9ed }
+  article.highlight { border-color:var(--tone) }
+  #toolbox { border-top:1px solid #ded5e3; margin-top:10px; padding-top:10px; max-height:40dvh; overflow:auto }
+  summary { padding:9px 10px; cursor:pointer; font-size:14px; font-weight:600; color:var(--ink) }
+  #toolbox button { font-size:13px; padding-left:24px; justify-content:space-between }
+  #toolbox button:after { content:'↗' }
+  #toggle,#close,#shade { display:none }
+  .topic { display:flex; align-items:center; gap:8px; white-space:nowrap }
+  .used { font-size:12px; margin:0 0 10px; color:var(--muted) }
   .dot::before { content:''; width:9px; height:9px; flex:none; border-radius:50%; background:var(--tone); box-shadow:0 0 0 2px #ffffff85 }
   .label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   #scope { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink); margin:0 10px 7px }
@@ -64,10 +87,35 @@
   article .actions { justify-content:start; margin-top:12px }
   small { display:block; margin-top:12px; font-family:ui-monospace,monospace }
   [hidden] { display:none!important }
-  @media(max-width:500px) { header { padding:14px 12px } header button { padding:7px 10px } main { padding-bottom:24px } #intro p { font-size:14px } #filters { top:62px } article { padding:13px } }
+  @media(max-width:850px) {
+    body { padding-left:0 }
+    #toggle,#close { display:grid; width:36px; height:36px; place-items:center; padding:0; flex:none }
+    #close { margin-left:auto; font-size:20px }
+    aside { display:none; width:min(320px,90vw) }
+    body.open aside { display:flex }
+    body.open #shade { display:block; position:fixed; inset:0; z-index:2; background:#30293955 }
+    body.open { overflow:hidden }
+  }
+  @media(max-width:500px) { header { padding:14px 12px } header strong { font-size:18px } header button { padding:7px 10px; flex-shrink:0 } main { padding-bottom:24px } #intro p { font-size:14px } article { padding:13px } }
 </style>
+<div id="shade"></div>
+<aside id="sidebar" aria-label="Conversations">
+  <div class="brand"><svg width="26" height="28" viewBox="0 0 26 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2 12v4m5-9v14m6-18v22m6-17v12m5-9v6"/></svg>VOICE LAB / 40<button id="close" aria-label="Close threads">×</button></div>
+  <button id="stream" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" fill="none" stroke-width="1.5" stroke-linecap="round"><path d="M2 5q3-3 7 0t7 0M2 9q3-3 7 0t7 0M2 13q3-3 7 0t7 0"/></svg>The main stream</button>
+  <h2>Threads</h2>
+  <nav id="filters" aria-label="Threads"></nav>
+  <details id="toolbox">
+    <summary>Tools · 5</summary>
+    <button data-prompt="What's the current weather in Detroit?">Weather</button>
+    <button data-prompt="Convert 250 USD to EUR at the latest rate.">Currency conversion</button>
+    <button data-prompt="Look up Ada Lovelace on Wikipedia and link to the article.">Wikipedia</button>
+    <button data-prompt="What time is it in Tokyo and Paris?">World clock</button>
+    <button data-prompt="Compare the latest npm versions and dependencies of zod and yup.">npm packages</button>
+  </details>
+</aside>
 <header>
-  <strong>Voice lab / 40</strong>
+  <button id="toggle" aria-label="Open threads" aria-controls="sidebar" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" fill="none" stroke-width="1.5"><rect x="1" y="2" width="16" height="14" rx="3"/><path d="M7 2v14"/></svg></button>
+  <strong class="label" id="heading">The main stream</strong>
   <button id="stop" hidden>Stop speech</button>
   <button id="inspect" aria-pressed="false">Inspector</button>
 </header>
@@ -77,7 +125,6 @@
     <h1>One conversation</h1>
     <p>Ask a quick question or start a longer task.<br>Keep talking while it runs.</p>
   </section>
-  <nav id="filters" aria-label="Focus a topic" hidden></nav>
   <section id="timeline" aria-label="Conversation" aria-live="polite"></section>
   <div id="dock">
     <div id="topics"></div>
@@ -118,17 +165,37 @@
   }
 
   let state, inspecting = false, busy = false, revision = 0, recognition, speech;
-  let focused, fork, beforeFork;
+  let focused, fork, beforeFork, highlighted;
+  const narrow = matchMedia('(max-width:850px)');
+  function drawer(open) {
+    document.body.classList.toggle('open', open);
+    $('#toggle').setAttribute('aria-expanded', open);
+    $('main').inert = $('header').inert = open;
+    if (open) $('#close').focus();
+    else if (narrow.matches) $('#toggle').focus({preventScroll:true});
+  }
+  $('#toggle').onclick = () => drawer(true);
+  $('#shade').onclick = $('#close').onclick = () => drawer(false);
+  narrow.onchange = () => drawer(false);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('open')) drawer(false);
+  });
+  $('#stream').onclick = () => selectTopic();
+  const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages' };
   const folded = new Set();
   const colors = ['#775095','#137569','#a35028','#3265a2','#a33964','#6b7116'];
-  function selectTopic(id, anchor) {
+  function selectTopic(id, anchor, jump) {
     if (busy || recognition) return;
+    drawer(false);
+    highlighted = jump;
+    if (jump) folded.delete(jump);
     if (anchor) beforeFork = focused;
     focused = id;
     fork = anchor;
     render();
     if (fork) input.focus();
-    window.scrollTo(0, document.body.scrollHeight);
+    if (jump) $(`#turn-${jump}`).scrollIntoView({block:'start'});
+    else window.scrollTo(0, document.body.scrollHeight);
   }
   const completed = new Set();
   const fallback = !canRecord ? 'Voice input unavailable in this browser. Type instead.' :
@@ -168,11 +235,11 @@
     const filters = $('#filters'), scope = $('#scope');
     const topicById = new Map(topics.map((t,i) => [t.id, {...t, color:colors[i % colors.length]}]));
     const active = topicById.get(focused);
-    filters.hidden = !topics.length;
+    $('#heading').textContent = fork ? 'New fork' : active?.title ?? 'The main stream';
+    $('#stream').setAttribute('aria-pressed', !active);
+    const scroll = filters.scrollTop;
     filters.replaceChildren();
-    const all = add(filters, 'button', 'All topics');
-    all.setAttribute('aria-pressed', !active);
-    all.onclick = () => selectTopic();
+    if (!topics.length) add(filters, 'p', 'Your conversations will appear here, grouped by topic.');
     function topicButton(parent, topic, label = topic.title) {
       const button = add(parent, 'button', '', 'topic dot');
       button.style.setProperty('--tone', topic.color);
@@ -181,11 +248,29 @@
       button.onclick = () => selectTopic(topic.id);
       return button;
     }
-    for (const topic of topicById.values()) {
-      const button = topicButton(filters, topic);
-      button.setAttribute('aria-pressed', focused === topic.id);
-      if (focused === topic.id) filters.scrollLeft = button.offsetLeft - all.offsetWidth - 10;
+    const groups = new Map();
+    for (const turn of turns) {
+      if (!turn.topic) continue;
+      if (!groups.has(turn.topic)) groups.set(turn.topic, []);
+      groups.get(turn.topic).push(turn);
     }
+    for (const [id, messages] of [...groups].sort((a,b) => b[1].at(-1).id - a[1].at(-1).id)) {
+      const topic = topicById.get(id);
+      const thread = add(filters, 'div', '', 'thread');
+      const button = topicButton(thread, topic);
+      button.setAttribute('aria-pressed', focused === topic.id);
+      add(button, 'span', messages.length, 'count');
+      const list = add(thread, 'div', '', 'messages');
+      for (const turn of messages) {
+        const link = add(list, 'button', '', turn.id === highlighted ? 'current' : '');
+        link.title = turn.text;
+        if (turn !== messages[0]) add(link, 'span', turn.text, 'label prompt');
+        const preview = turn.status === 'done' ? turn.answer.replace(/[#*`]/g, '').trim() : turn.status;
+        add(link, 'span', preview, 'label');
+        link.onclick = () => selectTopic(id, undefined, turn.id);
+      }
+    }
+    filters.scrollTop = scroll;
     scope.replaceChildren();
     scope.hidden = !active;
     input.placeholder = fork ? 'Start a new branch…' : active ? 'Reply to this topic…' : 'Ask anything…';
@@ -193,7 +278,7 @@
       scope.className = 'dot';
       scope.style.setProperty('--tone', active.color);
       add(scope, 'span', fork ? `Fork from: ${fork.text}` : `Focused: ${active.title}`, 'label');
-      add(scope, 'button', fork ? 'Cancel fork' : 'All topics').onclick = () => selectTopic(fork ? beforeFork : undefined);
+      add(scope, 'button', fork ? 'Cancel fork' : 'The main stream').onclick = () => selectTopic(fork ? beforeFork : undefined);
     }
     $('#intro').hidden = $('#starters').hidden = turns.length > 0;
     $('#model').hidden = !inspecting;
@@ -204,8 +289,7 @@
       const title = topics.find(t => t.id === turn.topic).title;
       add($('#topics'), 'button', `Ready: ${title}`).onclick = () => {
         completed.delete(id);
-        selectTopic(turn.topic);
-        $(`#turn-${id}`)?.scrollIntoView();
+        selectTopic(turn.topic, undefined, id);
       };
     }
     for (const topic of topics.filter(t => t.status !== 'done')) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
@@ -216,6 +300,7 @@
     for (const turn of visible) {
       const article = add(timeline, 'article', '');
       article.id = `turn-${turn.id}`;
+      if (highlighted === turn.id) article.classList.add('highlight');
       const topic = topicById.get(turn.topic);
       if (topic) {
         article.style.setProperty('--tone', topic.color);
@@ -239,14 +324,13 @@
         if (topic.forkFrom && !seen.has(topic.id)) {
           const original = turns.find(t => t.id === topic.forkFrom);
           add(article, 'button', `↳ Forked from: ${original.text}`, 'origin label').onclick = () => {
-            folded.delete(original.id);
-            selectTopic(original.topic);
-            $(`#turn-${original.id}`)?.scrollIntoView();
+            selectTopic(original.topic, undefined, original.id);
           };
         }
         seen.add(topic.id);
       }
       add(article, 'div', turn.text, 'question');
+      if (turn.tools?.length) add(article, 'p', turn.tools.map(name => toolNames[name] ?? name).join(' · '), 'used');
       const answer = add(article, 'div', '', turn.status === 'error' ? 'answer failed' : 'answer');
       if (turn.answer && ['done','running'].includes(turn.status)) answer.append(renderMarkdown(turn.answer));
       else answer.textContent = reply(turn);
@@ -342,8 +426,10 @@
     event.preventDefault();
     if (!recognition && input.value.trim()) post({text:input.value.trim(), voice:false}, true);
   };
-  for (const button of $('#starters').children) button.onclick = () => {
-    input.value = button.textContent;
+  for (const button of document.querySelectorAll('#starters button, #toolbox button')) button.onclick = () => {
+    drawer(false);
+    const prompt = button.dataset.prompt ?? button.textContent;
+    input.value = input.value.trim() ? `${input.value}\n${prompt}` : prompt;
     input.focus();
     resize();
   };
