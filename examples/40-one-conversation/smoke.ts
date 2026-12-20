@@ -112,6 +112,9 @@ try {
   assert.match(turns[3].answer!, /\d+:\d+/);
   assert.equal(turns[0].status, "running");
   assert.equal(turns[1].status, "running");
+  await assert.rejects(
+    router.submit({ text: "Too soon", voice: false, scope: { fork: 1 } }),
+  );
   release();
   await until(() => turns.every((t) => t.status === "done"));
   assert.equal(turns[2].answer, "Research hotels / Under $300 per night");
@@ -121,6 +124,35 @@ try {
   await until(() => turns[4].status === "done");
   assert.equal(turns[4].answer, "Research flights / Change it");
   await assert.rejects(router.submit({ resolve: 5, topic: "fresh" }));
+  const branch = await router.submit({
+    text: "Try hostels",
+    voice: true,
+    scope: { fork: 1 },
+  });
+  assert.ok(branch && branch !== turns[0].topic);
+  assert.equal(router.state().topics.find((t) => t.id === branch)?.forkFrom, 1);
+  await router.submit({
+    text: "Near transit",
+    voice: false,
+    scope: { focus: branch },
+  });
+  await router.submit({
+    text: "With breakfast",
+    voice: true,
+    scope: { focus: turns[0].topic! },
+  });
+  await until(() => turns.every((t) => t.status === "done"));
+  assert.equal(turns[6].answer, "Research hotels / Try hostels / Near transit");
+  assert.equal(
+    turns[7].answer,
+    "Research hotels / Under $300 per night / With breakfast",
+  );
+  await assert.rejects(
+    router.submit({ text: "Lost", voice: false, scope: { focus: "missing" } }),
+  );
+  console.log(
+    "PASS fork at earlier reply, isolated focused text and voice, invalid targets rejected",
+  );
   console.log(
     "PASS concurrent agents, live clock, isolated voice follow-up, clarification and duplicate rejection",
   );

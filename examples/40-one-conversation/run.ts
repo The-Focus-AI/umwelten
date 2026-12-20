@@ -94,6 +94,7 @@ if (values.smoke) {
         return res.end(readFileSync(new URL("./index.html", import.meta.url)));
       }
       const audio = req.url === "/api/audio/transcribe";
+      let routedTopic;
       if (
         (req.url === "/api/turn" || audio) &&
         req.method === "POST" &&
@@ -117,21 +118,23 @@ if (values.smoke) {
         const request = input.safeParse(data);
         if (!request.success)
           throw new Error("Enter a message of up to 8,000 characters.");
-        await router.submit(request.data);
+        routedTopic = await router.submit(request.data);
       } else if (req.url !== "/api/state" || req.method !== "GET") {
         return res.writeHead(404).end();
       }
       res.end(
-        JSON.stringify({ ...router.state(), model: `${provider}:${modelId}` }),
+        JSON.stringify({
+          ...router.state(),
+          routedTopic,
+          model: `${provider}:${modelId}`,
+        }),
       );
     } catch (error) {
-      res
-        .writeHead(400)
-        .end(
-          JSON.stringify({
-            error: error instanceof Error ? error.message : "Routing failed",
-          }),
-        );
+      res.writeHead(400).end(
+        JSON.stringify({
+          error: error instanceof Error ? error.message : "Routing failed",
+        }),
+      );
     }
   });
   server.listen(Number(values.port), "127.0.0.1", () =>

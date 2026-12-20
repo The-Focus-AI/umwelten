@@ -36,16 +36,35 @@
   #model,#hint,#error,#connection { text-align:center; font-size:13px }
   #hint:not(:empty),#error:not(:empty),#connection:not(:empty) { margin-top:10px }
   #error,#connection,.failed { color:#983942 }
-  article { padding:18px 0; border-top:1px solid var(--line); scroll-margin-top:85px }
+  #filters { position:sticky; top:78px; z-index:1; display:flex; gap:6px; overflow:auto; padding:8px 0 12px; background:#faf8f4; scrollbar-width:thin }
+  #filters button,.topic { display:flex; align-items:center; gap:8px; white-space:nowrap; flex:none; max-width:min(265px,64vw) }
+  #filters button:first-child { position:sticky; left:0; background:#faf8f4; z-index:1; box-shadow:0 0 0 5px #faf8f4 }
+  #filters .topic { padding:8px 12px; border:1px solid var(--line); flex-shrink:1; min-width:min(170px,48vw) }
+  #filters [aria-pressed=true],#filters button:first-child[aria-pressed=true] { background:var(--ink); color:white; border-color:var(--ink) }
+  .dot::before { content:''; width:9px; height:9px; flex:none; border-radius:50%; background:var(--tone); box-shadow:0 0 0 2px #ffffff85 }
+  .label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  #scope { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink); margin:0 10px 7px }
+  #scope button { margin-left:auto; flex:none }
+  article { padding:20px; margin:14px 0; background:#ffffffb8; border:1px solid var(--line); border-radius:20px; scroll-margin-top:150px; --tone:#9571b6 }
+  .bar { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:14px }
+  .topic,.fork,.origin { border:0; background:transparent; padding:4px 6px; font-size:13px }
+  .topic { min-width:0; max-width:none; flex:0 1 auto; color:var(--tone); font-weight:600 }
+  .fork { flex:none; color:var(--muted); margin-left:auto }
+  .fold { flex:none; border:0; padding:4px; font-size:13px; color:var(--muted); background:transparent }
+  .fold:hover,.bar button:hover,.origin:hover { background:#eee6f5 }
+  article.folded .answer { display:none }
+  article.folded .question { margin-bottom:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .origin { display:block; max-width:100%; margin-bottom:12px; color:var(--muted); text-align:left }
+  .divider { text-align:center; font-size:13px; color:var(--ink); margin:18px auto }
   .question { white-space:pre-wrap }
   .answer p { color:inherit }
   .answer { overflow:auto }
   .question { background:#ede6f3; width:fit-content; max-width:90%; margin:0 0 16px auto; border-radius:20px 20px 5px 20px; padding:10px 16px }
-  .answer { padding-left:14px; border-left:3px solid #cbb8db }
+  .answer { padding-left:14px; border-left:3px solid var(--tone) }
   article .actions { justify-content:start; margin-top:12px }
   small { display:block; margin-top:12px; font-family:ui-monospace,monospace }
   [hidden] { display:none!important }
-  @media(max-width:500px) { header { padding:14px 12px } header button { padding:7px 10px } main { padding-bottom:24px } #intro p { font-size:14px } }
+  @media(max-width:500px) { header { padding:14px 12px } header button { padding:7px 10px } main { padding-bottom:24px } #intro p { font-size:14px } #filters { top:62px } article { padding:13px } }
 </style>
 <header>
   <strong>Voice lab / 40</strong>
@@ -58,9 +77,11 @@
     <h1>One conversation</h1>
     <p>Ask a quick question or start a longer task.<br>Keep talking while it runs.</p>
   </section>
+  <nav id="filters" aria-label="Focus a topic" hidden></nav>
   <section id="timeline" aria-label="Conversation" aria-live="polite"></section>
   <div id="dock">
     <div id="topics"></div>
+    <div id="scope" hidden></div>
     <form>
       <textarea rows="1" aria-label="Message" placeholder="Ask anything…" required></textarea>
       <button type="button" id="mic" aria-label="Speak" aria-pressed="false" title="Speak">
@@ -97,6 +118,18 @@
   }
 
   let state, inspecting = false, busy = false, revision = 0, recognition, speech;
+  let focused, fork, beforeFork;
+  const folded = new Set();
+  const colors = ['#775095','#137569','#a35028','#3265a2','#a33964','#6b7116'];
+  function selectTopic(id, anchor) {
+    if (busy || recognition) return;
+    if (anchor) beforeFork = focused;
+    focused = id;
+    fork = anchor;
+    render();
+    if (fork) input.focus();
+    window.scrollTo(0, document.body.scrollHeight);
+  }
   const completed = new Set();
   const fallback = !canRecord ? 'Voice input unavailable in this browser. Type instead.' :
     !synth ? 'Spoken replies unavailable. Replies will appear here.' : '';
@@ -132,6 +165,36 @@
   function render() {
     if (!state) return;
     const {turns, topics, model} = state;
+    const filters = $('#filters'), scope = $('#scope');
+    const topicById = new Map(topics.map((t,i) => [t.id, {...t, color:colors[i % colors.length]}]));
+    const active = topicById.get(focused);
+    filters.hidden = !topics.length;
+    filters.replaceChildren();
+    const all = add(filters, 'button', 'All topics');
+    all.setAttribute('aria-pressed', !active);
+    all.onclick = () => selectTopic();
+    function topicButton(parent, topic, label = topic.title) {
+      const button = add(parent, 'button', '', 'topic dot');
+      button.style.setProperty('--tone', topic.color);
+      button.title = `Focus: ${topic.title}`;
+      add(button, 'span', `${topic.forkFrom ? '↳ ' : ''}${label}`, 'label');
+      button.onclick = () => selectTopic(topic.id);
+      return button;
+    }
+    for (const topic of topicById.values()) {
+      const button = topicButton(filters, topic);
+      button.setAttribute('aria-pressed', focused === topic.id);
+      if (focused === topic.id) filters.scrollLeft = button.offsetLeft - all.offsetWidth - 10;
+    }
+    scope.replaceChildren();
+    scope.hidden = !active;
+    input.placeholder = fork ? 'Start a new branch…' : active ? 'Reply to this topic…' : 'Ask anything…';
+    if (active) {
+      scope.className = 'dot';
+      scope.style.setProperty('--tone', active.color);
+      add(scope, 'span', fork ? `Fork from: ${fork.text}` : `Focused: ${active.title}`, 'label');
+      add(scope, 'button', fork ? 'Cancel fork' : 'All topics').onclick = () => selectTopic(fork ? beforeFork : undefined);
+    }
     $('#intro').hidden = $('#starters').hidden = turns.length > 0;
     $('#model').hidden = !inspecting;
     $('#model').textContent = model;
@@ -141,16 +204,48 @@
       const title = topics.find(t => t.id === turn.topic).title;
       add($('#topics'), 'button', `Ready: ${title}`).onclick = () => {
         completed.delete(id);
-        render();
-        $(`#turn-${id}`).scrollIntoView();
+        selectTopic(turn.topic);
+        $(`#turn-${id}`)?.scrollIntoView();
       };
     }
-    for (const topic of topics.filter(t => t.status !== 'done' || inspecting)) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
+    for (const topic of topics.filter(t => t.status !== 'done')) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
     const timeline = $('#timeline');
     timeline.replaceChildren();
-    for (const turn of turns) {
+    const visible = fork ? [fork] : active ? turns.filter(t => t.topic === focused) : turns;
+    const seen = new Set();
+    for (const turn of visible) {
       const article = add(timeline, 'article', '');
       article.id = `turn-${turn.id}`;
+      const topic = topicById.get(turn.topic);
+      if (topic) {
+        article.style.setProperty('--tone', topic.color);
+        const bar = add(article, 'div', '', 'bar');
+        topicButton(bar, topic, turn.text === topic.title ? (active ? 'Focused' : 'Focus topic') : topic.title);
+        if (turn.status === 'done' && !fork) {
+          add(bar, 'button', '⑂ Fork here', 'fork').onclick = () => selectTopic(topic.id, turn);
+          const fold = add(bar, 'button', '', 'fold');
+          function toggleFold(hidden) {
+            article.classList.toggle('folded', hidden);
+            fold.textContent = hidden ? 'Expand' : 'Collapse';
+            fold.setAttribute('aria-expanded', !hidden);
+          }
+          toggleFold(folded.has(turn.id));
+          fold.onclick = () => {
+            if (folded.has(turn.id)) folded.delete(turn.id);
+            else folded.add(turn.id);
+            toggleFold(folded.has(turn.id));
+          };
+        }
+        if (topic.forkFrom && !seen.has(topic.id)) {
+          const original = turns.find(t => t.id === topic.forkFrom);
+          add(article, 'button', `↳ Forked from: ${original.text}`, 'origin label').onclick = () => {
+            folded.delete(original.id);
+            selectTopic(original.topic);
+            $(`#turn-${original.id}`)?.scrollIntoView();
+          };
+        }
+        seen.add(topic.id);
+      }
       add(article, 'div', turn.text, 'question');
       const answer = add(article, 'div', '', turn.status === 'error' ? 'answer failed' : 'answer');
       if (turn.answer && ['done','running'].includes(turn.status)) answer.append(renderMarkdown(turn.answer));
@@ -167,6 +262,7 @@
         add(article, 'small', `${turn.level} · ${topic} · ${Math.round(turn.confidence * 100)}% confidence · ${turn.ms} ms · ${turn.status}`);
       }
     }
+    if (fork) add(timeline, 'p', 'Your next message starts a separate topic from this reply.', 'divider');
   }
   $('#inspect').onclick = () => {
     inspecting = !inspecting;
@@ -219,9 +315,12 @@
     $('#error').textContent = '';
     $('#hint').textContent = 'Sending…';
     try {
+      if (focused && 'text' in payload) payload.scope = fork ? {fork:fork.id} : {focus:focused};
       const res = await fetch('/api/turn', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
       const next = await res.json();
       if (!res.ok) throw Error(next.error || 'Please try again.');
+      if (fork) { focused = next.routedTopic; fork = undefined; }
+      delete next.routedTopic;
       if (clear && input.value.trim() === payload.text) { input.value = ''; resize(); }
       update(next, true);
     } catch (error) {

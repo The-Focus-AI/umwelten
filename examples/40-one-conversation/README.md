@@ -29,6 +29,12 @@ Open port 7540. With `MYCEL_API_KEY`, the lab uses Mycel for speech transcriptio
 
 Quick answers use one model turn without tools. Interactive work gets up to six turns. Delegated work gets up to 30 and a completion button that jumps to the result. The lab provides a clock and public npm registry lookup, with no shell or general web search. Follow-ups wait behind work on the same topic. Other topics run independently.
 
+## Focus or fork
+
+Select a colored topic to see just that discussion. Typed and spoken messages now stay there, while System 1 still chooses the work level. **All topics** restores automatic routing. Focus applies only to this tab. Other agents keep running.
+
+Select **Fork here** on a completed reply, then type or speak the first message for a new topic. The branch inherits the original conversation through that reply only. Its **Forked from** link returns to the source. Cancelling before sending creates nothing.
+
 ## Voice and storage
 
 Use HTTPS or loopback and allow microphone access. The browser records up to two minutes per turn, converts audio to 16 kHz mono WAV and sends it to Mycel. The browser reads replies aloud and announces background completions. **Stop speech** or start recording to interrupt playback without cancelling work.

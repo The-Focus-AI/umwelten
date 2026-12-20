@@ -16,7 +16,7 @@ const levels = {
 };
 type Level = keyof typeof levels;
 type Choice = { id: string; title: string };
-type Topic = Choice & { conversation: ConversationId };
+type Topic = Choice & { conversation: ConversationId; forkFrom?: number };
 type Turn = {
   id: number;
   text: string;
@@ -34,6 +34,12 @@ export const input = z.union([
   z.strictObject({
     text: z.string().trim().min(1).max(8000),
     voice: z.boolean().default(false),
+    scope: z
+      .union([
+        z.strictObject({ focus: z.string().min(1) }),
+        z.strictObject({ fork: z.number().int().positive() }),
+      ])
+      .optional(),
   }),
   z.strictObject({ resolve: z.number().int(), topic: z.string() }),
 ]);
@@ -134,9 +140,10 @@ export function createRouter(
   function state() {
     return {
       turns,
-      topics: topics.map(({ id, title }) => ({
+      topics: topics.map(({ id, title, forkFrom }) => ({
         id,
         title,
+        forkFrom,
         status: latest.get(id)?.status,
       })),
     };
@@ -211,6 +218,7 @@ export function createRouter(
   async function route(request: z.infer<typeof input>) {
     let turn: Turn;
     let target: string;
+    let anchor: Turn | undefined;
     if ("resolve" in request) {
       const original = turns.find((t) => t.id === request.resolve);
       if (
@@ -221,25 +229,33 @@ export function createRouter(
       turn = original;
       target = request.topic;
     } else {
+      const { scope, text, voice } = request;
+      if (scope && "fork" in scope) {
+        anchor = turns.find((t) => t.id === scope.fork && t.status === "done");
+        if (!anchor) throw new Error("Choose a completed reply to fork.");
+      }
+      const pinned = scope && "focus" in scope ? scope.focus : anchor?.topic;
       const recent = Array.from(new Set(turns.map((t) => t.topic).reverse()))
         .filter(Boolean)
         .slice(0, 10);
-      const candidates = topics.filter(
-        (t) => pending.has(t.id) || recent.includes(t.id),
+      const candidates = topics.filter((t) =>
+        pinned ? t.id === pinned : pending.has(t.id) || recent.includes(t.id),
       );
+      if (scope && !candidates.length) throw new Error("Topic unavailable");
       const inventory = Object.fromEntries(
         candidates.map(({ id, title }) => {
-          const last = latest.get(id)!;
+          const last = anchor ?? latest.get(id)!;
           return [
             id,
             `${title} (${last.status}) · ${last.text.slice(0, 140)} · ${last.answer?.slice(0, 120) ?? ""}`,
           ];
         }),
       );
-      const decision = await choose(request.text, inventory);
-      target = decision.target;
+      const decision = await choose(text, inventory);
+      target = pinned ?? decision.target;
       turn = {
-        ...request,
+        text,
+        voice,
         id: turns.length + 1,
         level: decision.level,
         confidence: decision.confidence,
@@ -259,17 +275,32 @@ export function createRouter(
       }
     }
     let topic = topics.find((t) => t.id === target);
-    if (target === "fresh") {
-      const root = await agent.root();
-      const { model } = await root.agent(ctx);
-      const conversation = await agent.harness.createConversation(
-        { ownership: { kind: "ownerless" }, agent: { model } },
-        ctx,
-      );
+    if (target === "fresh" || anchor) {
+      let conversation;
+      if (anchor && topic) {
+        const from = await agent.harness.conversation(topic.conversation, ctx);
+        if (!from) throw new Error("Original conversation unavailable");
+        const requestId = `turn-${anchor.id}`;
+        const result = await from.commit(
+          (tx) => tx.submissionByRequest(from.id, requestId),
+          ctx,
+        );
+        if (result?.status !== "done" || result.type !== "input")
+          throw new Error("Reply unavailable");
+        conversation = await agent.fork(result.answer, { from });
+      } else {
+        const root = await agent.root();
+        const { model } = await root.agent(ctx);
+        conversation = await agent.harness.createConversation(
+          { ownership: { kind: "ownerless" }, agent: { model } },
+          ctx,
+        );
+      }
       const title = turn.text.replace(/\s+/g, " ");
       topic = {
         id: `t${conversation.id}`,
         conversation: conversation.id,
+        forkFrom: anchor?.id,
         title: title.length > 64 ? `${title.slice(0, 63)}…` : title,
       };
       topics.push(topic);
@@ -283,13 +314,17 @@ export function createRouter(
     latest.set(topic.id, turn);
     save();
     enqueue(turn, topic);
+    return topic.id;
   }
   let routing = Promise.resolve();
   return {
     state,
     submit(request: z.infer<typeof input>) {
       const next = routing.then(() => route(request));
-      routing = next.catch(() => {});
+      routing = next.then(
+        () => {},
+        () => {},
+      );
       return next;
     },
   };
