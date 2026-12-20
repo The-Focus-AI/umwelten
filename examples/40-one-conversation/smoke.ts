@@ -59,11 +59,16 @@ const agent = await DurableAgent.open({
   model: { provider: "faux-lab40", modelId: "test" },
   tools,
 });
+let invalidResponses = 0;
 const choose = systemOne(
   createJevBackend({
     apiKey: "offline",
     endUser: "smoke",
     async fetch(_, init) {
+      if (invalidResponses > 0) {
+        invalidResponses--;
+        return Response.json({ model: "offline", answers: {} });
+      }
       const { state, questions } = JSON.parse(String(init?.body));
       const options = Object.keys(questions.topic.criteria);
       const hotels = options.find((k) => state.topics[k]?.includes("hotels"));
@@ -115,6 +120,7 @@ try {
     ),
   );
   await until(() => started === 2);
+  invalidResponses = 1;
   await router.submit({ text: "Under $300 per night", voice: true });
   assert.equal(turns[2].topic, turns[0].topic);
   assert.equal(turns[2].status, "queued");
@@ -188,6 +194,11 @@ try {
   assert.ok(turns[10].tools?.includes("publish_ui_resource"));
   assert.equal((await router.views(11))[0].text, "<b>Lisbon</b>");
   assert.deepEqual(await router.views(4), []);
+  invalidResponses = 2;
+  await router.submit({ text: "What about a train instead?", voice: false });
+  assert.equal(turns[11].status, "clarify");
+  assert.ok(turns[11].choices?.some((c) => c.id === turns[1].topic));
+  assert.equal(turns.length, 12);
   console.log(
     "PASS fork at earlier reply, isolated focused text and voice, invalid targets rejected",
   );
