@@ -12,6 +12,8 @@ smoke: pnpm exec tsx examples/40-one-conversation/run.ts --smoke
 
 Type or speak into one box. Open **Inspector** to see which topic and work level System 1 picked, the lower of the two confidence scores, and the routing time.
 
+[Findings](./FINDINGS.md): why a train correction went to a WebGPU agent, what fixed the replay, and when a new topic belongs in the same thread.
+
 ![One conversation with three starter questions](./preview.png)
 
 ```bash
@@ -30,6 +32,12 @@ Open port 7540. With `MYCEL_API_KEY`, the lab uses Mycel for speech transcriptio
 Quick answers use one model turn without tools. Interactive work gets up to six turns. Delegated work gets up to 30 and a completion button that jumps to the result. Follow-ups wait behind work on the same topic. Other topics run independently.
 
 Open **Tools** in the sidebar to try an editable prompt for local time, npm packages, current weather (Open-Meteo), currency conversion (Frankfurter reference rates), or English Wikipedia. Replies show which tools ran. There is no shell or general web search.
+
+## Inspect a decision
+
+Open **Inspector** to preview routing while you type. After a 600 ms pause the lab sends your draft to the classifier, without saving a turn or starting an agent. Closing Inspector stops draft previews. Sending runs a fresh classification. Select a turn's work label to see its saved input and scores. Earlier turns without a snapshot say so.
+
+System 1 includes the previous user request so short corrections have context. An automatic match needs at least 55% and a lead of 20 percentage points. After a reply, the lab uses Beats Explorer's title generator and status, quality and open-loop questions. It marks a **New angle** at a 65% probability of a shift within the thread. The new title follows that angle while the chooser retains the original intent.
 
 ## Focus or fork
 

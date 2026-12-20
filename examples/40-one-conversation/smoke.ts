@@ -90,6 +90,12 @@ const choose = systemOne(
         ),
       });
       const topic = choice(options, follow ? hotels! : "fresh");
+      if (state.message === "no no lets go direct") {
+        topic.choice = hotels!;
+        topic.probabilities[hotels!] = 0.5612;
+        topic.probabilities[state.previous.thread] = 0.3887;
+        topic.probabilities.fresh = 0.0501;
+      }
       if (state.message === "Change it") {
         topic.probabilities.fresh = 0.51;
         topic.probabilities[hotels!] = 0.49;
@@ -120,8 +126,21 @@ try {
     ),
   );
   await until(() => started === 2);
+  const preview = await router.preview({
+    text: "no no lets go direct",
+    voice: false,
+  });
+  assert.equal(preview.request.state.previous?.thread, turns[1].topic);
+  assert.equal(preview.answers?.topic.selected, turns[0].topic);
+  assert.equal(preview.target, "unclear");
+  assert.equal(turns.length, 2);
   invalidResponses = 1;
   await router.submit({ text: "Under $300 per night", voice: true });
+  assert.equal(turns[2].routing?.attempts, 2);
+  assert.deepEqual(
+    turns[2].routing?.request.state.topics,
+    preview.request.state.topics,
+  );
   assert.equal(turns[2].topic, turns[0].topic);
   assert.equal(turns[2].status, "queued");
   await router.submit({ text: "Time in Lisbon?", voice: false });
@@ -169,6 +188,11 @@ try {
     router.submit({ text: "Lost", voice: false, scope: { focus: "missing" } }),
   );
   await router.submit({ topic: branch, archived: true });
+  const afterArchive = await router.preview({
+    text: "Change it",
+    voice: false,
+  });
+  assert.ok(!(branch in afterArchive.request.state.topics));
   await assert.rejects(
     router.submit({ text: "Lost", voice: false, scope: { focus: branch } }),
   );

@@ -29,10 +29,10 @@
   #send { background:var(--ink); color:white }
   #mic[aria-pressed=true] { background:#a04350; color:white }
   .actions,#topics { flex-wrap:wrap; justify-content:center }
-  #topics,small,#model { color:var(--muted); font-size:12px }
+  #topics { color:var(--muted); font-size:12px }
   #topics { gap:6px 18px; margin-bottom:8px; max-height:16dvh; overflow:auto }
   #topics span:before { content:'• '; color:#9571b6 }
-  #model,#hint,#error,#connection { text-align:center; font-size:13px }
+  #hint,#error,#connection { text-align:center; font-size:13px }
   #hint:not(:empty),#error:not(:empty),#connection:not(:empty) { margin-top:10px }
   #error,#connection,.failed { color:#983942 }
   body { --rail:clamp(276px,24vw,330px); padding-left:var(--rail) }
@@ -62,6 +62,28 @@
   .messages span { display:block }
   .messages .prompt { color:#493b55; font-weight:550 }
   .thread .topic[aria-pressed=true] { background:#e4d9ed }
+  .thread .topic .label { white-space:normal; line-height:1.35 }
+  .messages .shift { color:var(--ink); font-weight:600; font-size:11px }
+  .angle { color:var(--tone); font-size:12px; margin:0 0 10px; font-weight:600 }
+  .bar .trace { flex:none; padding:3px 8px; font-size:11px; color:var(--ink); background:#f4eff7; border:0 }
+  .bar .trace:hover,.bar .trace[aria-pressed=true] { color:white; background:var(--ink) }
+  #panel { position:fixed; inset:0 0 0 auto; width:340px; background:#fffdfa; border-left:1px solid var(--line); z-index:2; overflow:auto; padding:0 20px 30px; font-size:13px; overflow-wrap:anywhere }
+  #panel .cap { position:sticky; top:0; background:#fffdfa; display:flex; align-items:center; justify-content:space-between; height:70px; border-bottom:1px solid var(--line); font:20px Georgia,serif }
+  #panel h3 { font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--muted); margin:22px 0 8px }
+  #panel h4 { font-size:16px; line-height:1.35; margin:6px 0 }
+  #panel details { margin-top:12px; border-top:1px solid var(--line) }
+  #panel summary { padding:10px 0; font-size:13px }
+  #panel pre { white-space:pre-wrap; font:12px/1.55 monospace; background:#f5f1f7; padding:12px; border-radius:10px }
+  #panel .metric { display:flex; gap:8px; justify-content:space-between; margin:7px 0; align-items:baseline }
+  #panel .metric b { color:var(--ink); flex:none; font-variant-numeric:tabular-nums }
+  #panel .track { height:4px; background:#eee7f1; border-radius:4px; overflow:hidden }
+  .track div { height:100%; background:#906aaa }
+  #panel .step { display:block; width:100%; text-align:left; border-radius:9px; padding:8px; border:0; margin:3px 0 }
+  #panel .step[aria-pressed=true] { background:#eee6f5 }
+  #panel .note { margin:12px 0; color:var(--muted); font-size:12px }
+  @media(min-width:1051px) { body.debug { padding-right:340px } }
+  @media(max-width:1050px) { #panel { width:min(100%,360px); bottom:auto; max-height:55dvh; box-shadow:0 8px 25px #30293920; border-bottom:1px solid var(--line) } }
+  @media(max-width:550px) { .bar { gap:5px; flex-wrap:wrap } .bar .topic { flex-basis:100% } #panel { width:100% } }
   article.highlight { border-color:var(--tone) }
   #toolbox { border-top:1px solid #ded5e3; margin-top:10px; padding-top:10px; max-height:40dvh; overflow:auto }
   summary { padding:9px 10px; cursor:pointer; font-size:14px; font-weight:600; color:var(--ink) }
@@ -89,10 +111,10 @@
   .question { white-space:pre-wrap }
   .answer p { color:inherit }
   .answer { overflow:auto }
+  .answer th,.answer td { overflow-wrap:normal }
   .question { background:#ede6f3; width:fit-content; max-width:90%; margin:0 0 16px auto; border-radius:20px 20px 5px 20px; padding:10px 16px }
   .answer { padding-left:14px; border-left:3px solid var(--tone) }
   article .actions { justify-content:start; margin-top:12px }
-  small { display:block; margin-top:12px; font-family:ui-monospace,monospace }
   [hidden] { display:none!important }
   @media(max-width:850px) {
     body { padding-left:0 }
@@ -154,8 +176,11 @@
     <button>Time in Tokyo vs. Paris?</button>
     <button>Compare npm packages zod and yup in the background</button>
   </div>
-  <p id="model" hidden></p>
 </main>
+<section id="panel" hidden aria-label="Inspector">
+  <div class="cap">Inspector<button id="dismiss" aria-label="Close inspector">×</button></div>
+  <div id="report"></div>
+</section>
 <script type="module">
   import { blobTo16kMonoWavBase64 } from '/shell/substrate/attachments.js';
   import { renderMarkdown } from '/shell/substrate/markdown.js';
@@ -188,6 +213,7 @@
   narrow.onchange = () => drawer(false);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && document.body.classList.contains('open')) drawer(false);
+    else if (event.key === 'Escape' && inspecting) inspect(false);
   });
   $('#stream').onclick = () => selectTopic();
   const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages', publish_ui_resource:'Published view', tool_search:'Tool search' };
@@ -232,7 +258,9 @@
     if (anchor) beforeFork = focused;
     focused = id;
     fork = anchor;
+    selected = jump ?? anchor?.id;
     render();
+    if (inspecting) previewDraft();
     if (fork) input.focus();
     if (jump) $(`#turn-${jump}`).scrollIntoView({block:'start'});
     else window.scrollTo(0, document.body.scrollHeight);
@@ -271,7 +299,6 @@
   }
   function render() {
     if (!state) return;
-    const {model} = state;
     const archived = state.topics.filter(t => t.archived);
     const hidden = new Set(archived.map(t => t.id));
     const topics = state.topics.filter(t => !t.archived);
@@ -327,7 +354,8 @@
       for (const turn of messages) {
         const link = add(list, 'button', '', turn.id === highlighted ? 'current' : '');
         link.title = turn.text;
-        if (turn !== messages[0]) add(link, 'span', turn.text, 'label prompt');
+        if (turn.beat?.shift) add(link, 'span', '↳ New angle', 'shift');
+        if (messages.length > 1 || !turn.beat) add(link, 'span', turn.beat?.intent ?? turn.text, 'label prompt');
         const preview = turn.status === 'done' ? turn.answer.replace(/[#*`]/g, '').trim() : turn.status;
         add(link, 'span', preview, 'label');
         link.onclick = () => selectTopic(id, undefined, turn.id);
@@ -344,8 +372,6 @@
       add(scope, 'button', fork ? 'Cancel fork' : 'The main stream').onclick = () => selectTopic(fork ? beforeFork : undefined);
     }
     $('#intro').hidden = $('#starters').hidden = turns.length > 0;
-    $('#model').hidden = !inspecting;
-    $('#model').textContent = model;
     $('#topics').replaceChildren();
     for (const id of completed) {
       const turn = turns.find(t => t.id === id);
@@ -356,7 +382,7 @@
         selectTopic(turn.topic, undefined, id);
       };
     }
-    for (const topic of topics.filter(t => t.status !== 'done')) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
+    for (const topic of topics.filter(t => ['running','queued'].includes(t.status))) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
     const timeline = $('#timeline');
     timeline.replaceChildren();
     const visible = fork ? [fork] : active ? turns.filter(t => t.topic === focused) : turns;
@@ -369,7 +395,11 @@
       if (topic) {
         article.style.setProperty('--tone', topic.color);
         const bar = add(article, 'div', '', 'bar');
-        topicButton(bar, topic, turn.text === topic.title ? (active ? 'Focused' : 'Focus topic') : topic.title);
+        topicButton(bar, topic, turn.beat?.intent ?? topic.title);
+        const trace = add(bar, 'button', `${turn.level} ↗`, 'trace');
+        trace.title = 'Inspect this turn';
+        trace.onclick = () => inspect(true, turn.id);
+        if (turn.beat?.shift) add(article, 'div', `↳ New angle · Previously: ${turn.beat.state.previousIntent}`, 'angle');
         if (turn.status === 'done' && !fork) {
           add(bar, 'button', '⑂ Fork here', 'fork').onclick = () => selectTopic(topic.id, turn);
           const fold = add(bar, 'button', '', 'fold');
@@ -407,18 +437,135 @@
         }
       }
       if (turn.status === 'error') add(article, 'button', 'Retry').onclick = () => post({text:turn.text, voice:turn.voice});
-      if (inspecting) {
-        const topic = topics.find(t => t.id === turn.topic)?.title || turn.topic || '—';
-        add(article, 'small', `${turn.level} · ${topic} · ${Math.round(turn.confidence * 100)}% confidence · ${turn.ms} ms · ${turn.status}`);
-      }
+      if (!topic) add(article, 'button', 'Inspect routing', 'trace').onclick = () => inspect(true, turn.id);
     }
     if (fork) add(timeline, 'p', 'Your next message starts a separate topic from this reply.', 'divider');
+    if (inspecting) report();
   }
-  $('#inspect').onclick = () => {
-    inspecting = !inspecting;
-    $('#inspect').setAttribute('aria-pressed', inspecting);
-    render();
-  };
+  let selected, timer, controller, draft, draftStatus;
+  const panel = $('#panel');
+  function inspect(open, id) {
+    inspecting = open;
+    selected = id ?? highlighted;
+    panel.hidden = !open;
+    document.body.classList.toggle('debug', open);
+    $('#inspect').setAttribute('aria-pressed', open);
+    panel.scrollTop = 0;
+    previewDraft(!id);
+  }
+  $('#inspect').onclick = () => inspect(!inspecting);
+  $('#dismiss').onclick = () => inspect(false);
+  const scopeForSend = () => fork ? {fork:fork.id} : focused ? {focus:focused} : undefined;
+  function previewDraft(show = true) {
+    clearTimeout(timer);
+    controller?.abort();
+    draft = draftStatus = undefined;
+    if (!inspecting) {
+      for (const button of document.querySelectorAll('.trace')) button.removeAttribute('aria-pressed');
+      return;
+    }
+    const text = input.value.trim();
+    if (show && text) {
+      panel.scrollTop = 0;
+      draftStatus = 'Waiting for a pause…';
+      const body = JSON.stringify({text, scope:scopeForSend()});
+      timer = setTimeout(async () => {
+        controller = new AbortController();
+        const {signal} = controller;
+        draftStatus = 'Classifying…';
+        report();
+        try {
+          const res = await fetch('/api/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body, signal});
+          if (!res.ok) throw Error();
+          const result = await res.json();
+          if (signal.aborted) return;
+          draft = result;
+          draftStatus = undefined;
+        } catch {
+          if (signal.aborted) return;
+          draftStatus = 'Preview unavailable. You can still send.';
+        }
+        report();
+      }, 600);
+    }
+    report();
+  }
+  function report() {
+    if (!state) return;
+    const box = $('#report');
+    const opened = new Set([...box.querySelectorAll('details[open] summary')].map(s => s.textContent));
+    box.replaceChildren();
+    const title = text => add(box,'h3',text);
+    const note = text => add(box,'p',text,'note');
+    function raw(label, value) {
+      const section = add(box,'details','');
+      section.open = opened.has(label);
+      add(section,'summary',label);
+      add(section,'pre',JSON.stringify(value,null,2));
+    }
+    const percent = n => `${Math.round(n*100)}%`;
+    function score(label, value) {
+      const row = add(box,'div','','metric');
+      add(row,'span',label);
+      add(row,'b',percent(value));
+      add(add(box,'div','','track'),'div','').style.width = percent(value);
+    }
+    const name = id => state.topics.find(t=>t.id===id)?.title ?? ({fresh:'New thread',unclear:'Ask which thread'})[id] ?? id;
+    const live = draft || draftStatus;
+    const visible = state.turns.filter(t => $(`#turn-${t.id}`));
+    const turn = live ? null : visible.find(t=>t.id===selected) ?? visible.at(-1);
+    const route = draft ?? turn?.routing;
+    for (const button of document.querySelectorAll('.trace')) button.setAttribute('aria-pressed',button.closest('article').id===`turn-${turn?.id}`);
+    title(live ? 'Live draft · not sent' : turn ? `Turn ${turn.id} · ${turn.voice?'Voice':'Text'} · ${turn.status}` : 'Live preview');
+    note('While open, Inspector sends drafts to the classifier after a pause. Previews don’t start work.');
+    if (live) {
+      add(box,'h4',input.value.trim());
+      if (draftStatus) note(draftStatus);
+    } else if (turn) {
+      add(box,'h4',turn.beat?.intent ?? turn.text);
+      if (turn.beat) add(box,'p',turn.text);
+      if (input.value.trim()) add(box,'button','Back to draft').onclick = previewDraft;
+      if (turn.topic) {
+        const thread = visible.filter(t=>t.topic===turn.topic);
+        title(`Thread · ${turn.topic}`);
+        add(box,'strong',name(turn.topic));
+        for (const [i,t] of thread.entries()) {
+          const step = add(box,'button',`${i+1}  ${t.beat?.shift?'↳ New angle · ':''}${t.beat?.intent ?? t.text}`,'step');
+          step.setAttribute('aria-pressed',t.id===turn.id);
+          step.onclick = () => { inspect(true,t.id); $(`#turn-${t.id}`)?.scrollIntoView({block:'start'}); };
+        }
+      }
+      const beat = turn.beat;
+      if (beat) {
+        title('Beat · '+(beat.shift?'New angle':beat.state.previousIntent==='(first beat)'?'Thread started':'Continued'));
+        add(box,'p',`${beat.turnStatus.replaceAll('_',' ')} · ${beat.quality.replaceAll('_',' ')}`);
+        score('Topic shift',beat.topicShift);
+        score('Open follow-ups',beat.hasOpenLoops);
+        note(`${beat.backend} · Title: ${beat.titleSource}`);
+        raw('Beat input',beat.state);
+      }
+    }
+    if (!turn && !draft) return;
+    title(live?'Predicted route':'Routing at send');
+    if (!route) {
+      add(box,'strong',`${turn.level} · ${percent(turn.confidence)} · ${turn.ms} ms`);
+      note('This turn predates input capture. Its original classifier request is unavailable.');
+      return;
+    }
+    const destination = route.forkFrom ? `Fork from turn ${route.forkFrom}` : name(route.pinned ?? route.target);
+    add(box,'h4',`${route.level} → ${destination}`);
+    note(`${route.model ?? 'Fallback'} · ${route.ms} ms${route.pinned?' · Manual scope':''}${route.attempts>1?' · Retried':''}`);
+    if (route.request.state.previous) add(box,'p',`Previous · ${route.request.state.previous.message}`);
+    if (!route.pinned && route.target==='unclear' && route.answers?.topic.selected!=='unclear') note('No clear match. Choose a thread before work starts.');
+    if (route.answers?.level.selected==='delegate' && route.level!=='delegate') note('Below 50% for background work. Using interactive tools instead.');
+    raw('Classifier input',route.request);
+    if (!route.answers) { note('No valid decision after two attempts.'); return; }
+    for (const key of ['topic','level']) {
+      title(key==='topic'?'Thread match':'Work level');
+      for (const [id,n] of Object.entries(route.answers[key].probabilities).sort((a,b)=>b[1]-a[1])) score(key==='topic'?name(id):id,n);
+    }
+    raw('Classifier output',route.answers);
+  }
   function update(next, submitted = false) {
     $('#connection').textContent = '';
     if (JSON.stringify(state) === JSON.stringify(next)) return;
@@ -466,13 +613,14 @@
     $('#error').textContent = '';
     $('#hint').textContent = 'Sending…';
     try {
-      if (focused && 'text' in payload) payload.scope = fork ? {fork:fork.id} : {focus:focused};
+      if ('text' in payload) payload.scope = scopeForSend();
       const res = await fetch('/api/turn', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
       const next = await res.json();
       if (!res.ok) throw Error(next.error || 'Please try again.');
       if (fork && 'text' in payload) { focused = next.routedTopic; fork = undefined; }
       delete next.routedTopic;
       if (clear && input.value.trim() === payload.text) { input.value = ''; resize(); }
+      if ('text' in payload) { selected = undefined; previewDraft(); }
       update(next, !('archived' in payload));
     } catch (error) {
       $('#error').textContent = `Could not send: ${error.message}`;
@@ -482,7 +630,7 @@
       $('#hint').textContent = fallback;
     }
   }
-  input.oninput = resize;
+  input.oninput = () => { resize(); previewDraft(); };
   input.onkeydown = event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -499,6 +647,7 @@
     input.value = input.value.trim() ? `${input.value}\n${prompt}` : prompt;
     input.focus();
     resize();
+    previewDraft();
   };
   mic.disabled = !canRecord;
   mic.onclick = async () => {

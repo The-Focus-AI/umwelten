@@ -6,6 +6,7 @@ import ts from "typescript";
 import { createShellHandler } from "../../packages/substrate/serve/serve-shell.js";
 import { transcribeAudio } from "../_shared/transcribe.js";
 import { DurableAgent } from "@umwelten/agent";
+import { beatAnalyzer } from "./beats.js";
 import {
   createJevBackend,
   createLlmJudgmentBackend,
@@ -20,6 +21,7 @@ import {
 import {
   createRouter,
   input,
+  message,
   systemOne,
   tools,
   type History,
@@ -69,10 +71,16 @@ if (values.smoke) {
   const history: History = existsSync(path)
     ? JSON.parse(readFileSync(path, "utf8"))
     : { turns: [], topics: [] };
-  const router = createRouter(agent, systemOne(backend), history, () => {
-    writeFileSync(`${path}.tmp`, JSON.stringify(history));
-    renameSync(`${path}.tmp`, path);
-  });
+  const router = createRouter(
+    agent,
+    systemOne(backend),
+    history,
+    () => {
+      writeFileSync(`${path}.tmp`, JSON.stringify(history));
+      renameSync(`${path}.tmp`, path);
+    },
+    beatAnalyzer(backend, `${provider}:${modelId}`),
+  );
   const shell = createShellHandler({
     prefix: "/shell",
     transpile: async (source) =>
@@ -97,9 +105,10 @@ if (values.smoke) {
       if (views && req.method === "GET")
         return res.end(JSON.stringify(await router.views(Number(views[1]))));
       const audio = req.url === "/api/audio/transcribe";
+      const preview = req.url === "/api/preview";
       let routedTopic;
       if (
-        (req.url === "/api/turn" || audio) &&
+        (req.url === "/api/turn" || audio || preview) &&
         req.method === "POST" &&
         req.headers["content-type"]?.startsWith("application/json")
       ) {
@@ -118,6 +127,10 @@ if (values.smoke) {
           const { status, payload } = await transcribeAudio(data.audioBase64);
           return res.writeHead(status).end(JSON.stringify(payload));
         }
+        if (preview)
+          return res.end(
+            JSON.stringify(await router.preview(message.parse(data))),
+          );
         const request = input.safeParse(data);
         if (!request.success)
           throw new Error("Enter a message of up to 8,000 characters.");
