@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  contentText,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type FauxResponseFactory,
+} from "@earendil-works/pi-ai";
+import { DurableAgent } from "@umwelten/agent";
+import { createJevBackend } from "@umwelten/evaluation";
+import { modelsWithFaux } from "../_shared/lab-harness.js";
+import { createRouter, systemOne, tools } from "./router.js";
+
+const faux = fauxProvider({
+  provider: "faux-lab40",
+  models: [{ id: "test" }],
+  tokensPerSecond: 1000,
+});
+let release!: () => void;
+const gate = new Promise<void>((resolve) => {
+  release = resolve;
+});
+let started = 0;
+const respond: FauxResponseFactory = async (context) => {
+  const last = context.messages.at(-1);
+  if (last?.role === "toolResult")
+    return fauxAssistantMessage(contentText(last.content));
+  const requests = context.messages
+    .filter((m) => m.role === "user")
+    .map((m) => contentText(m.content));
+  if (requests.at(-1)?.startsWith("Research")) {
+    started++;
+    await gate;
+  }
+  if (requests.at(-1) === "Time in Lisbon?") {
+    return fauxAssistantMessage(
+      [fauxToolCall("clock", { zone: "Europe/Lisbon" })],
+      { stopReason: "toolUse" },
+    );
+  }
+  return fauxAssistantMessage(requests.join(" / "));
+};
+faux.setResponses(Array(10).fill(respond));
+const agent = await DurableAgent.open({
+  id: "lab40-smoke",
+  models: modelsWithFaux(faux),
+  model: { provider: "faux-lab40", modelId: "test" },
+  tools,
+});
+const choose = systemOne(
+  createJevBackend({
+    apiKey: "offline",
+    endUser: "smoke",
+    async fetch(_, init) {
+      const { state, questions } = JSON.parse(String(init?.body));
+      const options = Object.keys(questions.topic.criteria);
+      const hotels = options.find((k) => state.topics[k]?.includes("hotels"));
+      const follow = state.message.includes("night");
+      if (follow) {
+        assert.ok(hotels);
+        assert.match(JSON.stringify(state.topics), /flights/);
+      }
+      const level = state.message.startsWith("Research")
+        ? "delegate"
+        : state.message.startsWith("Time")
+          ? "think"
+          : "quick";
+      const choice = (keys: string[], selected: string) => ({
+        type: "choice",
+        choice: selected,
+        probabilities: Object.fromEntries(
+          keys.map((k) => [k, Number(k === selected)]),
+        ),
+      });
+      const topic = choice(options, follow ? hotels! : "fresh");
+      if (state.message === "Change it") {
+        topic.probabilities.fresh = 0.51;
+        topic.probabilities[hotels!] = 0.49;
+      }
+      return Response.json({
+        model: "offline",
+        answers: {
+          level: choice(Object.keys(questions.level.criteria), level),
+          topic,
+        },
+      });
+    },
+  }),
+);
+const router = createRouter(agent, choose, { topics: [], turns: [] }, () => {});
+const { turns } = router.state();
+async function until(condition: () => boolean) {
+  for (let i = 0; i < 300; i++) {
+    if (condition()) return;
+    await delay(10);
+  }
+  assert.fail(JSON.stringify(turns));
+}
+try {
+  await Promise.all(
+    ["Research hotels", "Research flights"].map((text) =>
+      router.submit({ text, voice: false }),
+    ),
+  );
+  await until(() => started === 2);
+  await router.submit({ text: "Under $300 per night", voice: true });
+  assert.equal(turns[2].topic, turns[0].topic);
+  assert.equal(turns[2].status, "queued");
+  await router.submit({ text: "Time in Lisbon?", voice: false });
+  await until(() => turns[3].status === "done");
+  assert.match(turns[3].answer!, /\d+:\d+/);
+  assert.equal(turns[0].status, "running");
+  assert.equal(turns[1].status, "running");
+  release();
+  await until(() => turns.every((t) => t.status === "done"));
+  assert.equal(turns[2].answer, "Research hotels / Under $300 per night");
+  await router.submit({ text: "Change it", voice: false });
+  assert.equal(turns[4].status, "clarify");
+  await router.submit({ resolve: 5, topic: turns[1].topic! });
+  await until(() => turns[4].status === "done");
+  assert.equal(turns[4].answer, "Research flights / Change it");
+  await assert.rejects(router.submit({ resolve: 5, topic: "fresh" }));
+  console.log(
+    "PASS concurrent agents, live clock, isolated voice follow-up, clarification and duplicate rejection",
+  );
+} finally {
+  release();
+  await agent.close();
+}

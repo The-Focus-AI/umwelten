@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One conversation · Voice lab 40</title>
+<style>
+  * { box-sizing:border-box }
+  :root { color:#302939; background:#faf8f4; font:16px/1.55 system-ui,sans-serif; --ink:#583f73; --muted:#706874; --line:#e4dedb }
+  body { margin:0; min-height:100dvh; display:flex; flex-direction:column; background:radial-gradient(ellipse at 50% 32%,#f2ebf7,transparent 60%) }
+  header,form,#topics,.actions { display:flex; align-items:center; gap:8px }
+  header { padding:20px clamp(16px,5vw,80px); color:var(--muted); font-size:13px }
+  header { position:sticky; top:0; z-index:1; background:#faf8f4 }
+  header strong { color:var(--ink); margin-right:auto; letter-spacing:.11em; text-transform:uppercase; font-size:11px }
+  button { cursor:pointer; color:var(--ink); background:#ffffff80; border:1px solid var(--line); padding:8px 14px; font:500 13px/1.5 system-ui; border-radius:22px; overflow-wrap:anywhere }
+  button:hover,button[aria-pressed=true] { background:#eee6f5; border-color:#c9b9d6 }
+  button:disabled { cursor:default; opacity:.55 }
+  :focus-visible { outline:2px solid #9571b6; outline-offset:3px }
+  main { width:min(680px,100% - 32px); margin:auto; padding:24px 0 10dvh; overflow-wrap:anywhere }
+  #intro { text-align:center; margin-bottom:30px }
+  h1 { font:normal clamp(34px,7vw,58px)/1.15 Georgia,serif; letter-spacing:-.045em; margin:15px 0 10px }
+  p { margin:0; color:var(--muted) }
+  #wave { display:flex; gap:4px; justify-content:center; align-items:center; height:52px }
+  #wave i { width:4px; border-radius:4px; background:linear-gradient(#aa82b6,#704f90) }
+  #dock { position:sticky; bottom:0; padding:16px 0; background:linear-gradient(transparent,#faf8f4 35%) }
+  #intro[hidden] ~ #dock { background:linear-gradient(transparent,#faf8f4 16px) }
+  form { background:white; border:1px solid var(--line); padding:10px; border-radius:32px; box-shadow:0 10px 32px #543c6910,0 2px 5px #543c6908 }
+  form:focus-within { border-color:#b8a3ca }
+  textarea { color:inherit; font:inherit; padding:6px 3px 6px 10px; border:0; outline:none!important; resize:none; flex:1; min-width:0; max-height:140px }
+  form button { width:44px; height:44px; display:grid; place-items:center; padding:0; background:#f2ecf7; border:0 }
+  #send { background:var(--ink); color:white }
+  #mic[aria-pressed=true] { background:#a04350; color:white }
+  .actions,#topics { flex-wrap:wrap; justify-content:center }
+  #topics,small,#model { color:var(--muted); font-size:12px }
+  #topics { gap:6px 18px; margin-bottom:8px; max-height:16dvh; overflow:auto }
+  #topics span:before { content:'• '; color:#9571b6 }
+  #model,#hint,#error,#connection { text-align:center; font-size:13px }
+  #hint:not(:empty),#error:not(:empty),#connection:not(:empty) { margin-top:10px }
+  #error,#connection,.failed { color:#983942 }
+  article { padding:18px 0; border-top:1px solid var(--line); scroll-margin-top:85px }
+  .question { white-space:pre-wrap }
+  .answer p { color:inherit }
+  .answer { overflow:auto }
+  .question { background:#ede6f3; width:fit-content; max-width:90%; margin:0 0 16px auto; border-radius:20px 20px 5px 20px; padding:10px 16px }
+  .answer { padding-left:14px; border-left:3px solid #cbb8db }
+  article .actions { justify-content:start; margin-top:12px }
+  small { display:block; margin-top:12px; font-family:ui-monospace,monospace }
+  [hidden] { display:none!important }
+  @media(max-width:500px) { header { padding:14px 12px } header button { padding:7px 10px } main { padding-bottom:24px } #intro p { font-size:14px } }
+</style>
+<header>
+  <strong>Voice lab / 40</strong>
+  <button id="stop" hidden>Stop speech</button>
+  <button id="inspect" aria-pressed="false">Inspector</button>
+</header>
+<main>
+  <section id="intro">
+    <div id="wave" aria-hidden="true"></div>
+    <h1>One conversation</h1>
+    <p>Ask a quick question or start a longer task.<br>Keep talking while it runs.</p>
+  </section>
+  <section id="timeline" aria-label="Conversation" aria-live="polite"></section>
+  <div id="dock">
+    <div id="topics"></div>
+    <form>
+      <textarea rows="1" aria-label="Message" placeholder="Ask anything…" required></textarea>
+      <button type="button" id="mic" aria-label="Speak" aria-pressed="false" title="Speak">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+      </button>
+      <button id="send" aria-label="Send" title="Send"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+    </form>
+    <p id="hint" role="status"></p>
+    <p id="error" role="alert"></p>
+    <p id="connection" role="status"></p>
+  </div>
+  <div id="starters" class="actions">
+    <button>Why is the sky blue?</button>
+    <button>Time in Tokyo vs. Paris?</button>
+    <button>Compare npm packages zod and yup in the background</button>
+  </div>
+  <p id="model" hidden></p>
+</main>
+<script type="module">
+  import { blobTo16kMonoWavBase64 } from '/shell/substrate/attachments.js';
+  import { renderMarkdown } from '/shell/substrate/markdown.js';
+  const $ = selector => document.querySelector(selector);
+  const input = $('textarea'), mic = $('#mic'), synth = window.speechSynthesis;
+  const canRecord = navigator.mediaDevices?.getUserMedia && window.MediaRecorder;
+  function add(parent, tag, text, className = '') {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+  for (const height of [5,12,8,20,31,14,24,46,32,16,27,52,36,21,12,24,15,8,5]) {
+    add($('#wave'), 'i', '').style.height = height + 'px';
+  }
+
+  let state, inspecting = false, busy = false, revision = 0, recognition, speech;
+  const completed = new Set();
+  const fallback = !canRecord ? 'Voice input unavailable in this browser. Type instead.' :
+    !synth ? 'Spoken replies unavailable. Replies will appear here.' : '';
+  $('#hint').textContent = fallback;
+  function interrupt() {
+    speech = null;
+    synth?.cancel();
+    $('#stop').hidden = true;
+  }
+  $('#stop').onclick = interrupt;
+  const deferred = [];
+  function speak(text) {
+    if (!synth || !text) return;
+    if (recognition) { deferred.push(text); return; }
+    const line = new SpeechSynthesisUtterance(text);
+    speech = line;
+    $('#stop').hidden = false;
+    line.onend = line.onerror = event => {
+      if (speech !== line) return;
+      speech = null;
+      $('#stop').hidden = true;
+      if (event.error) $('#hint').textContent = 'Could not play speech. Read the reply above.';
+    };
+    synth.speak(line);
+  }
+  function reply(turn) {
+    if (turn.status === 'clarify') return turn.answer || 'Which topic did you mean?';
+    if (turn.status === 'error') return turn.answer || 'Something went wrong.';
+    if (turn.status === 'done') return turn.answer || 'Done.';
+    if (turn.status === 'queued') return 'Queued behind the current task on this topic.';
+    return turn.level === 'delegate' ? 'Working on that in the background.' : 'Thinking…';
+  }
+  function render() {
+    if (!state) return;
+    const {turns, topics, model} = state;
+    $('#intro').hidden = $('#starters').hidden = turns.length > 0;
+    $('#model').hidden = !inspecting;
+    $('#model').textContent = model;
+    $('#topics').replaceChildren();
+    for (const id of completed) {
+      const turn = turns.find(t => t.id === id);
+      const title = topics.find(t => t.id === turn.topic).title;
+      add($('#topics'), 'button', `Ready: ${title}`).onclick = () => {
+        completed.delete(id);
+        render();
+        $(`#turn-${id}`).scrollIntoView();
+      };
+    }
+    for (const topic of topics.filter(t => t.status !== 'done' || inspecting)) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
+    const timeline = $('#timeline');
+    timeline.replaceChildren();
+    for (const turn of turns) {
+      const article = add(timeline, 'article', '');
+      article.id = `turn-${turn.id}`;
+      add(article, 'div', turn.text, 'question');
+      const answer = add(article, 'div', '', turn.status === 'error' ? 'answer failed' : 'answer');
+      if (turn.answer && ['done','running'].includes(turn.status)) answer.append(renderMarkdown(turn.answer));
+      else answer.textContent = reply(turn);
+      if (turn.status === 'clarify') {
+        const choices = add(article, 'div', '', 'actions');
+        for (const choice of turn.choices || []) {
+          add(choices, 'button', choice.title).onclick = () => post({resolve:turn.id, topic:choice.id});
+        }
+      }
+      if (turn.status === 'error') add(article, 'button', 'Retry').onclick = () => post({text:turn.text, voice:turn.voice});
+      if (inspecting) {
+        const topic = topics.find(t => t.id === turn.topic)?.title || turn.topic || '—';
+        add(article, 'small', `${turn.level} · ${topic} · ${Math.round(turn.confidence * 100)}% confidence · ${turn.ms} ms · ${turn.status}`);
+      }
+    }
+  }
+  $('#inspect').onclick = () => {
+    inspecting = !inspecting;
+    $('#inspect').setAttribute('aria-pressed', inspecting);
+    render();
+  };
+  function update(next, submitted = false) {
+    $('#connection').textContent = '';
+    if (JSON.stringify(state) === JSON.stringify(next)) return;
+    const follow = submitted || document.documentElement.scrollHeight - innerHeight - scrollY < 80;
+    if (state || submitted) for (const turn of next.turns) {
+      const prior = state?.turns.find(t => t.id === turn.id);
+      if (!state && turn !== next.turns.at(-1)) continue;
+      if (prior?.status === turn.status) continue;
+      if (turn.level === 'delegate' && turn.status === 'done') {
+        completed.add(turn.id);
+        if (turn.voice) speak(`Finished: ${next.topics.find(t => t.id === turn.topic).title}. The results are in the conversation.`);
+        continue;
+      }
+      if (!turn.voice) continue;
+      const pending = status => status === 'running' || status === 'queued';
+      if (!pending(turn.status) || (turn.level === 'delegate' && !pending(prior?.status))) speak(reply(turn));
+    }
+    state = next;
+    render();
+    if (follow) window.scrollTo(0, document.body.scrollHeight);
+  }
+  async function poll() {
+    const start = revision;
+    try {
+      if (busy) return;
+      const res = await fetch('/api/state', {cache:'no-store'});
+      if (!res.ok) throw Error();
+      const next = await res.json();
+      if (start === revision) update(next);
+    } catch {
+      if (start === revision) $('#connection').textContent = 'Connection lost. Reconnecting…';
+    } finally { setTimeout(poll, 1200); }
+  }
+  function resize() {
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  }
+  async function post(payload, clear = false) {
+    if (busy || recognition) return;
+    interrupt();
+    revision++;
+    busy = true;
+    $('#send').disabled = mic.disabled = true;
+    $('#error').textContent = '';
+    $('#hint').textContent = 'Sending…';
+    try {
+      const res = await fetch('/api/turn', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+      const next = await res.json();
+      if (!res.ok) throw Error(next.error || 'Please try again.');
+      if (clear && input.value.trim() === payload.text) { input.value = ''; resize(); }
+      update(next, true);
+    } catch (error) {
+      $('#error').textContent = `Could not send: ${error.message}`;
+    } finally {
+      busy = $('#send').disabled = false;
+      mic.disabled = !canRecord;
+      $('#hint').textContent = fallback;
+    }
+  }
+  input.oninput = resize;
+  input.onkeydown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $('form').requestSubmit();
+    }
+  };
+  $('form').onsubmit = event => {
+    event.preventDefault();
+    if (!recognition && input.value.trim()) post({text:input.value.trim(), voice:false}, true);
+  };
+  for (const button of $('#starters').children) button.onclick = () => {
+    input.value = button.textContent;
+    input.focus();
+    resize();
+  };
+  mic.disabled = !canRecord;
+  mic.onclick = async () => {
+    if (recognition) { mic.disabled = true; recognition.stop(); return; }
+    interrupt();
+    $('#error').textContent = '';
+    mic.disabled = $('#send').disabled = true;
+    let stream, timer, text;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      const recorder = new MediaRecorder(stream);
+      recognition = recorder;
+      const chunks = [];
+      await new Promise((resolve, reject) => {
+        recorder.ondataavailable = e => chunks.push(e.data);
+        recorder.onstop = resolve;
+        recorder.onerror = () => reject(Error('Recording failed'));
+        recorder.start();
+        mic.disabled = false;
+        mic.setAttribute('aria-pressed', 'true');
+        mic.setAttribute('aria-label', 'Stop listening');
+        $('#hint').textContent = 'Listening… Tap the mic to finish.';
+        timer = setTimeout(() => mic.click(), 120000);
+      });
+      stream.getTracks().forEach(t => t.stop());
+      $('#hint').textContent = 'Transcribing…';
+      const {wavBase64} = await blobTo16kMonoWavBase64(new Blob(chunks, {type:recorder.mimeType}));
+      const res = await fetch('/api/audio/transcribe', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({audioBase64:wavBase64})});
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || 'Transcription failed');
+      text = data.text?.trim();
+      if (!text) throw Error('No speech detected');
+    } catch (error) {
+      $('#error').textContent = `Voice input failed (${error.message}). Try again or type instead.`;
+    } finally {
+      clearTimeout(timer);
+      stream?.getTracks().forEach(t => t.stop());
+      recognition = null;
+      mic.disabled = $('#send').disabled = false;
+      mic.setAttribute('aria-pressed', 'false');
+      mic.setAttribute('aria-label', 'Speak');
+      $('#hint').textContent = fallback;
+      queueMicrotask(() => deferred.splice(0).forEach(speak));
+    }
+    if (text) {
+      if (!input.value) { input.value = text; resize(); }
+      post({text, voice:true}, true);
+    }
+  };
+  poll();
+</script>
+</html>
