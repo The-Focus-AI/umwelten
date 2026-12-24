@@ -1963,7 +1963,27 @@ function buildModelsPage(
       <p class="body-text">
         ${
           localLabs
-            ? `Includes <strong>${localLabs.machines.reduce((s, m) => s + m.recipes.length, 0)}</strong> live local hardware recipes synced from <code>local-model-labs-m4-max</code> (up to <strong>80.6 tok/s</strong> decode) and <code>local-model-labs-thor</code> (up to <strong>3,306 tok/s</strong> prefill @ 223K context), alongside our M4 Max concurrency benchmarks.`
+            ? (() => {
+                const totalRecipes = localLabs.machines.reduce(
+                  (s, m) => s + m.recipes.length,
+                  0,
+                );
+                const m4Recipes =
+                  localLabs.machines.find((m) => m.id === "m4-max")?.recipes ?? [];
+                const thorRecipes =
+                  localLabs.machines.find((m) => m.id === "thor")?.recipes ?? [];
+                const m4BestDec = Math.max(
+                  0,
+                  ...m4Recipes.map((r) => r.decodePrimary ?? 0),
+                );
+                const thorBestPre = Math.max(
+                  0,
+                  ...thorRecipes.map((r) =>
+                    Math.max(r.prefill4k ?? 0, r.prefill32k ?? 0),
+                  ),
+                );
+                return `Includes <strong>${totalRecipes}</strong> live local hardware recipes synced from <code>local-model-labs-m4-max</code> (up to <strong>${m4BestDec.toFixed(1)} tok/s</strong> decode) and <code>local-model-labs-thor</code> (up to <strong>${thorBestPre.toLocaleString()} tok/s</strong> prefill), alongside our M4 Max concurrency benchmarks.`;
+              })()
             : "Extracted directly by <code>scripts/extract-historical-reports.ts</code>."
         }
         Explore the full matrix on <a href="./local.html#hardware-labs">Local Models &amp; Hardware Labs &rarr;</a>
@@ -3405,9 +3425,9 @@ function buildModelsPage(
 
 function statusBadgeCls(status: string): string {
   const s = status.toLowerCase();
-  if (s === "qualified") return "badge-green";
-  if (s === "tuned") return "badge-pareto";
-  if (s === "gated" || s === "new") return "badge-cluster";
+  if (s.startsWith("qualified")) return "badge-green";
+  if (s.startsWith("tuned")) return "badge-pareto";
+  if (s.startsWith("gated") || s.startsWith("new")) return "badge-cluster";
   return "badge-neutral";
 }
 
@@ -3428,33 +3448,63 @@ function buildLocalPage(
   const combinedRecipes = (localLabs?.machines ?? []).flatMap((m) =>
     m.recipes.map((r) => ({ machine: m, recipe: r })),
   );
-  const m4TopDecode =
-    m4Machine && m4Machine.recipes.length > 0
-      ? Math.max(...m4Machine.recipes.map((r) => r.decodePrimary ?? 0))
-      : 80.6;
-  const thorTopPrefill =
-    thorMachine && thorMachine.recipes.length > 0
-      ? Math.max(
-          ...thorMachine.recipes.map((r) => Math.max(r.prefill4k ?? 0, r.prefill32k ?? 0)),
-        )
-      : 3306;
+  const m4Recipes = m4Machine?.recipes ?? [];
+  const thorRecipes = thorMachine?.recipes ?? [];
+  const bestBy = <T,>(items: T[], score: (item: T) => number): T | undefined =>
+    items.reduce<T | undefined>(
+      (best, cur) => (!best || score(cur) > score(best) ? cur : best),
+      undefined,
+    );
+
+  const m4TopDecodeRecipe = bestBy(m4Recipes, (r) => r.decodePrimary ?? 0);
+  const m4TopQualifiedRecipe = bestBy(
+    m4Recipes.filter((r) => r.status.toLowerCase().startsWith("qualified")),
+    (r) => r.decodePrimary ?? 0,
+  );
+  const thorTopPrefillRecipe = bestBy(thorRecipes, (r) =>
+    Math.max(r.prefill4k ?? 0, r.prefill32k ?? 0),
+  );
+  const thorTopTunedRecipe = bestBy(
+    thorRecipes.filter((r) => r.status.toLowerCase().startsWith("tuned")),
+    (r) => r.decodePrimary ?? 0,
+  );
+
+  const m4TopDecode = m4TopDecodeRecipe?.decodePrimary ?? 0;
+  const thorTopPrefill = thorTopPrefillRecipe
+    ? Math.max(thorTopPrefillRecipe.prefill4k ?? 0, thorTopPrefillRecipe.prefill32k ?? 0)
+    : 0;
+
+  const fmtRecipeNote = (r: LocalLabMachineSnapshot["recipes"][number], label: string) =>
+    `${r.decodeDisplay} tok/s decode, ${r.prefillDisplay} prefill, ${r.longRetrieval}, ${r.peakRamDisplay} peak RAM in ${label}.`;
 
   const localPicks: ExamplePick[] = [
-    {
-      role: "M4 Max Decode",
-      name: "inkling-2-mini-mtplx-bare-speed",
-      note: "80.6 tok/s median decode, 721/700 prefill, 3/3 @ 30.5K (61.6 tok/s), 24.9 GiB peak RAM in local-model-labs-m4-max.",
-    },
-    {
-      role: "Thor Prefill",
-      name: "inkling-2-mini-nvfp4-vllm",
-      note: "43.0 tok/s decode, 3,216 / 3,306 tok/s prefill, and 3/3 @ 221.7K (lossy DSpark variant hits 50.0 / 85.3 tok/s c=4).",
-    },
-    {
-      role: "Dense 27B M4",
-      name: "bonsai-2.5-27b-llamacpp",
-      note: "PrismML PQ2_0-mtp reaches 39.5 tok/s short and holds 39.4 tok/s @ 10.8K (21.4 GiB peak, 87.1% MTP acceptance).",
-    },
+    ...(m4TopDecodeRecipe
+      ? [
+          {
+            role: "M4 Max Decode",
+            name: m4TopDecodeRecipe.slug,
+            note: fmtRecipeNote(m4TopDecodeRecipe, "local-model-labs-m4-max"),
+          },
+        ]
+      : []),
+    ...(m4TopQualifiedRecipe
+      ? [
+          {
+            role: "M4 Max Qualified",
+            name: m4TopQualifiedRecipe.slug,
+            note: fmtRecipeNote(m4TopQualifiedRecipe, "local-model-labs-m4-max"),
+          },
+        ]
+      : []),
+    ...(thorTopTunedRecipe
+      ? [
+          {
+            role: "Thor Top Tuned",
+            name: thorTopTunedRecipe.slug,
+            note: fmtRecipeNote(thorTopTunedRecipe, "local-model-labs-thor"),
+          },
+        ]
+      : []),
     {
       role: "Batching 6.8×",
       name: "gemma-4-E2B on llama-swap",
@@ -3463,7 +3513,10 @@ function buildLocalPage(
   ];
 
   const maxTok = 1050;
-  const maxDecodeChart = 85;
+  const maxDecodeChart = Math.max(
+    85,
+    Math.ceil(Math.max(...combinedRecipes.map(({ recipe }) => recipe.decodePrimary ?? 0), 85) / 10) * 10,
+  );
   const maxPrefillChart = Math.max(3400, thorTopPrefill);
 
   const hardwareSectionHtml = localLabs
@@ -3474,7 +3527,7 @@ function buildLocalPage(
       <p class="body-text">
         Synced directly from the two machine-specific <code>The-Focus-AI/local-model-labs-*</code> repositories built on our reusable
         <code>local-model-lab</code> harness. M4 Max leads single-stream decode via 546 GB/s unified Metal bandwidth, while Jetson AGX Thor
-        delivers 4.5&times; faster cold prefill and fits full 223K contexts in 122.8 GB unified memory.
+        leads cold prefill throughput and fits full 223K contexts in 122.8 GB unified memory.
       </p>
 
       <div class="hardware-grid">
@@ -3591,8 +3644,18 @@ function buildLocalPage(
       </div>
 
       <div class="hw-footnotes">
-        <div><strong>M4 Max notes:</strong> Ollama hit 65.4 tok/s with <code>reasoning_effort: "none"</code> (failed long retrieval 0/3) vs. 28.6 tok/s with thinking on (3/3).</div>
-        <div><strong>Jetson AGX Thor notes:</strong> Lossy int8 Inkling DSpark reached <strong>50.0 tok/s</strong> single-stream (85.3 c=4); DGX Spark images (<code>sm_120</code>) do not run on Thor (<code>sm_110</code>).</div>
+        ${localLabs.machines
+          .flatMap((m) =>
+            m.footnotes.map((fn) => ({
+              label: m.id === "m4-max" ? "M4 Max" : "Jetson AGX Thor",
+              fn: fn.replace(/`/g, ""),
+            })),
+          )
+          .map(
+            (item) =>
+              `<div><strong>${esc(item.label)}:</strong> ${esc(item.fn)}</div>`,
+          )
+          .join("\n        ")}
       </div>
 
       <h3 class="sub-title">Cross-Machine Engineering Takeaways</h3>
@@ -3680,12 +3743,12 @@ function buildLocalPage(
       <div class="stat-card s-local">
         <div class="stat-num">${m4TopDecode.toFixed(1)}</div>
         <div class="stat-label">Peak M4 Max Decode</div>
-        <div class="stat-sub">tok/s (inkling-2-mini mtplx)</div>
+        <div class="stat-sub">tok/s (${esc(m4TopDecodeRecipe?.slug ?? "m4-max")})</div>
       </div>
       <div class="stat-card s-green">
         <div class="stat-num">${thorTopPrefill.toLocaleString()}</div>
         <div class="stat-label">Peak Thor 32K Prefill</div>
-        <div class="stat-sub">tok/s (inkling-2-mini vLLM @ 221.7K)</div>
+        <div class="stat-sub">tok/s (${esc(thorTopPrefillRecipe?.slug ?? "thor")})</div>
       </div>
       <div class="stat-card s-accent">
         <div class="stat-num">${combinedRecipes.length || localShowdown.length}</div>
@@ -3853,7 +3916,7 @@ function buildLocalPage(
   return renderShell({
     title: "Local Models & Hardware Labs · Umwelten",
     description:
-      "Live Apple M4 Max (80.6 tok/s) and NVIDIA Jetson AGX Thor (122.8 GB, 3,306 tok/s prefill) hardware lab benchmarks, generic local-model-lab harness, and concurrency physics.",
+      `Live Apple M4 Max (${m4TopDecode.toFixed(1)} tok/s) and NVIDIA Jetson AGX Thor (122.8 GB, ${thorTopPrefill.toLocaleString()} tok/s prefill) hardware lab benchmarks, generic local-model-lab harness, and concurrency physics.`,
     activeNav: "local",
     prefix: ".",
     labCount,

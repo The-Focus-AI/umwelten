@@ -1,10 +1,10 @@
 {
-  "syncedAt": "2026-11-26T11:26:45.380Z",
+  "syncedAt": "2026-12-24T11:32:12.527Z",
   "template": {
     "repo": "The-Focus-AI/local-model-lab",
     "url": "https://github.com/The-Focus-AI/local-model-lab",
     "isPrivate": true,
-    "pushedAt": "2026-11-25T17:31:31Z",
+    "pushedAt": "2026-12-08T12:01:27Z",
     "description": "Reproducible workbench for finding, running, benchmarking, and publishing local LLM recipes — one checkout per machine",
     "stages": [
       "Preflight: Confirms AC power, a quiet GPU, and `LAB_MEM_CAP_GIB` from `mise run init`.",
@@ -39,8 +39,8 @@
       "repo": "The-Focus-AI/local-model-labs-m4-max",
       "url": "https://github.com/The-Focus-AI/local-model-labs-m4-max",
       "isPrivate": true,
-      "pushedAt": "2026-11-25T15:18:17Z",
-      "description": "Apple M4 Max (64 GB) local LLM benchmarks & reproducible recipes: Inkling-2-Mini (80.6 tok/s), Ternary Bonsai 2.5 27B (39.5 tok/s), Qwen3.8-27B (32.5 tok/s)",
+      "pushedAt": "2026-12-24T11:32:04Z",
+      "description": "Apple M4 Max (64 GB) local LLM benchmarks: LFM3-VL-2B (161.9 tok/s), Qwen4-35B-A3B mlx-serve (134.2 tok/s) & llama.cpp (84.7/94.2 tok/s), LFM2.5-24B (127.2 tok/s), NemoChonk-Nano 95B (45.6 tok/s)",
       "specs": {
         "gpu": "Apple M4 Max — 48.0 GB shared (546 GB/s spec)",
         "cpu": "Apple M4 Max (16 cores)",
@@ -48,6 +48,70 @@
         "os": "darwin"
       },
       "recipes": [
+        {
+          "slug": "lfm3-vl-2b-mlx-8bit",
+          "planPath": "models/lfm3-vl-2b-mlx-8bit/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-m4-max/blob/main/models/lfm3-vl-2b-mlx-8bit/PLAN.md",
+          "engine": "`mlx-vlm` 0.8.1 / `mlx` 0.32.5",
+          "status": "gated (battery)",
+          "decodePrimary": 161.9,
+          "decodeDisplay": "161.9",
+          "prefill4k": 3054,
+          "prefill32k": 2619,
+          "prefillDisplay": "3054 / 2619",
+          "longRetrieval": "3/3 @ 11.3K (143.3 tok/s)",
+          "peakRamGib": 13.7,
+          "peakRamDisplay": "13.7 GiB",
+          "recipeSummary": "Ultra-fast edge vision & text: 161.9 tok/s decode, 3,054 / 2,619 tok/s prefill, `29.7 ms` TTFT, `13.7 GiB` peak (battery run)"
+        },
+        {
+          "slug": "qwen4-35b-a3b-mlx-serve",
+          "planPath": "models/qwen4-35b-a3b-mlx-serve/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-m4-max/blob/main/models/qwen4-35b-a3b-mlx-serve/PLAN.md",
+          "engine": "`mlx-serve` 26.12.4 (oQ4e + MTP)",
+          "status": "baselined",
+          "decodePrimary": 134.2,
+          "decodeDisplay": "134.2",
+          "prefill4k": 1447,
+          "prefill32k": 1309,
+          "prefillDisplay": "1447 / 1309",
+          "longRetrieval": "3/3 @ 16.4K (144.0 tok/s)",
+          "peakRamGib": 38.9,
+          "peakRamDisplay": "38.9 GiB",
+          "recipeSummary": "Shared coding context. Four agents finished the replay in 16.6 s including the initial read, vs 77.5 and 100.8 s with independent prefixes."
+        },
+        {
+          "slug": "lfm2.5-24b-a2b-mlx-4bit",
+          "planPath": "models/lfm2.5-24b-a2b-mlx-4bit/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-m4-max/blob/main/models/lfm2.5-24b-a2b-mlx-4bit/PLAN.md",
+          "engine": "`mlx-lm` 0.32.2 / `mlx` 0.32.5",
+          "status": "qualified",
+          "decodePrimary": 127.2,
+          "decodeDisplay": "127.2",
+          "prefill4k": 1394,
+          "prefill32k": 1433,
+          "prefillDisplay": "1394 / 1433",
+          "longRetrieval": "3/3 @ 26.8K (88.2 tok/s)",
+          "peakRamGib": 23.4,
+          "peakRamDisplay": "23.4 GiB",
+          "recipeSummary": "Fastest overall raw text throughput: 127.2 tok/s decode, 1,394 / 1,433 tok/s prefill, 3/3 @ 26.8K (`88.2 tok/s`), `23.4 GiB` peak (`1.2 s` startup)"
+        },
+        {
+          "slug": "qwen4-35b-a3b-llamacpp",
+          "planPath": "models/qwen4-35b-a3b-llamacpp/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-m4-max/blob/main/models/qwen4-35b-a3b-llamacpp/PLAN.md",
+          "engine": "`llama.cpp` 1.1.1 (`Q4_K_M` + `mtp-Q4`)",
+          "status": "qualified",
+          "decodePrimary": 84.7,
+          "decodeDisplay": "84.7 peak / 94.2 opt-in‡",
+          "prefill4k": 939,
+          "prefill32k": 902,
+          "prefillDisplay": "939 / 902",
+          "longRetrieval": "3/3 @ 30.3K (102.2 tok/s)",
+          "peakRamGib": 33.1,
+          "peakRamDisplay": "33.1 GiB",
+          "recipeSummary": "Default multimodal flagship with tools and vision. 7/7 gates and 3/3 retrieval at 30.3K. One draft speeds up short answers and can change greedy output."
+        },
         {
           "slug": "inkling-2-mini-mtplx-bare-speed",
           "planPath": "models/inkling-2-mini-mtplx-bare-speed/PLAN.md",
@@ -62,7 +126,7 @@
           "longRetrieval": "3/3 @ 30.5K (61.6 tok/s)",
           "peakRamGib": 24.9,
           "peakRamDisplay": "24.9 GiB",
-          "recipeSummary": "Default fastest model (`mise run serve -- start`): 80.6 tok/s decode, 61.6 tok/s @ 30.5K, `24.9 GiB` peak"
+          "recipeSummary": "Fastest MTPLX Inkling: 80.6 tok/s decode, 61.6 tok/s @ 30.5K, `24.9 GiB` peak"
         },
         {
           "slug": "inkling-2-mini-mtplx-quality",
@@ -143,17 +207,53 @@
           "peakRamGib": 16.4,
           "peakRamDisplay": "16.4 GiB",
           "recipeSummary": "Lowest-RAM 27B & ultra-long 4-bit KV: 32.5 tok/s decode, 16.4 GiB peak, previously tested to `157K` @ `20.9 GiB`"
+        },
+        {
+          "slug": "nemochonk-nano-95b-llamacpp",
+          "planPath": "models/nemochonk-nano-95b-llamacpp/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-m4-max/blob/main/models/nemochonk-nano-95b-llamacpp/PLAN.md",
+          "engine": "`llama.cpp` 1.2.0-dev (`UD-IQ2_XXS` + MTP)",
+          "status": "gated (battery)",
+          "decodePrimary": 43.6,
+          "decodeDisplay": "43.6 / 45.6 nodraft¶",
+          "prefill4k": 413,
+          "prefill32k": 372,
+          "prefillDisplay": "413 / 372",
+          "longRetrieval": "3/3 @ 10.8K (53.8 tok/s)",
+          "peakRamGib": 36.1,
+          "peakRamDisplay": "36.1 GiB",
+          "recipeSummary": "Mistral 5 Nano 95B MoE: 7/7 gates, 43.6 / 45.6 tok/s decode, 413 / 372 tok/s prefill, 3/3 @ 10.8K (`53.8 tok/s`), `36.1 GiB` peak (battery)"
+        },
+        {
+          "slug": "muse-glimmer-1.5-30b-llamacpp",
+          "planPath": "models/muse-glimmer-1.5-30b-llamacpp/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-m4-max/blob/main/models/muse-glimmer-1.5-30b-llamacpp/PLAN.md",
+          "engine": "`llama.cpp` 1.2.0-dev (`INT4-Q4_K` + DFlash-2)",
+          "status": "gated (battery)",
+          "decodePrimary": 16,
+          "decodeDisplay": "16.0 / 16.6 nodraft§",
+          "prefill4k": 154,
+          "prefill32k": 131,
+          "prefillDisplay": "154 / 131",
+          "longRetrieval": "3/3 @ 11.0K (36.5 tok/s)",
+          "peakRamGib": 25.1,
+          "peakRamDisplay": "25.1 GiB",
+          "recipeSummary": "1M-ctx dense 30B agent/vision: 6/7 gates, 3/3 @ 11.0K (`36.5 tok/s`), `25.1 GiB` peak (battery run; `29.45 tok/s` burst nodraft)"
         }
       ],
       "footnotes": [
-        "* Ollama hit 65.4 tok/s with `reasoning_effort: \"none\"` (`long` `0/3`) vs 28.6 tok/s with thinking on (`long` `3/3`); `mtplx` runs have thinking on; `mlx-vlm` and `llama.cpp` runs disable thinking.",
-        "† Prior `base` (`434a1bed`) also passed `3/3 @ 30.5K` (`20.4 tok/s`, `24.4 GiB`); `mtplx` 2.13.2 was also benchmarked (`61.1` / `60.0` short decode, `78.4` / `41.4` 16K decode). Full details in each `models/<slug>/PLAN.md`."
+        "* Ollama hit 65.4 tok/s with `reasoning_effort: \"none\"` (`long` `0/3`) vs 28.6 tok/s with thinking on (`long` `3/3`); `mtplx` and `lfm2.5` runs have thinking on; `mlx-vlm` and `llama.cpp` runs disable thinking (`reasoning_effort: \"off\"` on Qwen 4).",
+        "† Prior `base` (`434a1bed`) also passed `3/3 @ 30.5K` (`20.4 tok/s`, `24.4 GiB`); `mtplx` 2.13.2 was also benchmarked (`61.1` / `60.0` short decode, `78.4` / `41.4` 16K decode). Full details in each `models/<slug>/PLAN.md`.",
+        "‡ Qwen4 llama.cpp charts use the fastest six-prompt median for the default, its cold prefill, the original 30.3K retrieval result, and the highest default memory reading. The one-draft option reached 94.15 tok/s against 83.28 in paired tests with thinking off. Long prompts showed no consistent benefit.",
+        "The Qwen4 mlx-serve baseline uses thinking off for speed, chat and vision. Reasoning and tool gates keep thinking on. The nominal 4K and 32K prefill prompts measured 2,810 and 21,544 tokens. Both 32K and 64K passed all seven gates with these settings. The 64K checks peaked at 39.18 GiB.",
+        "§ Muse Glimmer 1.5 ran on battery with `--reasoning-effort low` (no thinking-off switch). Both `base` (`16.01` median, `[9.80..28.69]`) and `nodraft` (`16.57` median, `29.45` tok/s burst for ~8 s before battery throttling) hit thermal/battery clamping; `base` reached `36.52 tok/s` on `3/3` needle retrieval (`mean len = 7.40`) and `47.7–61.6 tok/s` on short math probes. Gates: 6/7 pass (`speed` failed at `11.86 tok/s` on `temp=0.8` prose).",
+        "¶ NemoChonk-Nano 95B (Mistral 5 Nano, `UD-IQ2_XXS` 2.06 bpw) passed 7/7 gates on battery with `--reasoning-effort low` (`420.6 tok/s` 27.8K gate prefill). `nodraft` (`45.56` median, `33.28 GiB`) slightly edged `base` MTP `n_max=3` (`43.62` median, `36.07 GiB`) on short prompts, while MTP won by +24% on `10.8K` needle retrieval (`53.75` vs `43.42 tok/s`)."
       ],
       "keyFindings": [
-        "Fastest overall — inkling-2-mini-mtplx-bare-speed: `mtplx` `2.13.1` with 4-bit dense/unembed + L20–23 weights (`Youssofal/Inkling-2-Mini-MTPLX-Bare-Speed`) and adaptive DSpark reached 80.6 tok/s short decode (`81.1 tok/s` speed gate @ `0.433` acceptance), 721 / 700 tok/s prefill, 3/3 @ 30.5K (`61.6 tok/s`), and 24.9 GiB peak RAM (`-3.8 GiB` vs lossless quality). This is the default server launched by `mise run serve`.",
-        "Lossless Inkling — inkling-2-mini-mtplx-quality: Native NVFP4/MXFP8 weights on `mtplx` `2.13.1` reached 64.2 tok/s decode (`84%` of the 4K no-draft bandwidth ceiling) and 3/3 @ 30.5K (`43.1 tok/s`) at 28.7 GiB. Upgrading to `mtplx` `2.13.2` boosted 16K long-context decode on both packs (`78.4` and `41.4 tok/s`) while regressing short-context `c1_decode` (`61.1` and `60.0 tok/s`), so `best-config.json` remains on `2.13.1`.",
-        "Inkling on `mlx-vlm` — inkling-2-mini-mlx-nvfp4: Upgrading to `mlx-vlm` `36565bc1` (PR #2798 grouped-expert matvec) lifted decode from `33.0` → 34.0 tok/s short and `27.3` → 31.3 tok/s @ 12.8K (`24.1 GiB` peak). Pure autoregressive decode beat DSpark (`7.4` @ block 8, `28.6` @ block 2, `29.5` adaptive) because multi-token verification widens top-8/128 MoE expert union faster than acceptance amortizes.",
-        "Inkling on Ollama — inkling-2-mini-ollama: Reached 65.4 tok/s with `reasoning_effort: \"none\"` (but failed `0/3` on 12.8K retrieval with empty SSE chunks) vs 28.6 tok/s with thinking on (`3/3` retrieval, `28.0 GiB`).",
+        "Best all-around multimodal & agentic flagship — qwen4-35b-a3b-llamacpp: Day-0 `Qwen4-35B-A3B` (`Q4_K_M` + `mmproj-BF16`) on `llama.cpp` `1.1.1-dev` passed all 7/7 Stage 1 gates (`--reasoning-effort low`), prefilled at 1,107 / 995 tok/s (`4K / 32K`), and hill-climbed from `79.9` → 84.4 tok/s short decode and 102.2 tok/s @ 30.3K (`3/3`) at 32.3 GiB (`--lazy-mode auto` PLE paging). Switching the MTP sidecar from `Q8_0` (`1.9G`) to `Q4_K_M` (`1.2G`) and trimming `--spec-draft-n-max` from `3` → `2` narrowed `8/256` MoE expert-union widening (`11.9% → 9.1%`) while cutting per-draft bandwidth. This is the default server launched by `mise run serve`.",
+        "Fastest text-only MoE — lfm2.5-24b-a2b-mlx-4bit & edge VLM — lfm3-vl-2b-mlx-8bit: Removing an unused per-token `logprobs` GPU→CPU sync in `mlx_lm.server` lifted `LFM2.5-24B-A2B` (`2B` active, 30 conv + 10 attn layers) from `109.0` → 127.2 tok/s `c1` (259.6 tok/s `c4`, 1,394 / 1,433 tok/s prefill, 3/3 @ 26.8K at `88.2 tok/s`, `23.4 GiB`). `LFM3-VL-2B` (`2.1G` 8-bit) hit 161.9 tok/s decode and 3,054 / 2,619 tok/s prefill on battery (`13.7 GiB`).",
+        "Fastest MTPLX Inkling — inkling-2-mini-mtplx-bare-speed & lossless inkling-2-mini-mtplx-quality: `mtplx` `2.13.1` with 4-bit dense/unembed + L20–23 weights and adaptive DSpark reached 80.6 tok/s short decode (61.6 tok/s @ 30.5K, `24.9 GiB`), vs 64.2 tok/s (43.1 tok/s @ 30.5K, `28.7 GiB`) on lossless NVFP4/MXFP8 weights.",
+        "Inkling on `mlx-vlm` & Ollama — inkling-2-mini-mlx-nvfp4 / inkling-2-mini-ollama: `mlx-vlm` `36565bc1` (grouped-expert matvec) reached 34.0 tok/s short / 31.3 tok/s @ 12.8K (`24.1 GiB`) with pure autoregressive decode beating unadaptive DSpark; Ollama `0.40.17` reached 65.4 tok/s with `reasoning_effort: \"none\"` (`0/3` long) vs 28.6 tok/s with thinking on (`3/3`, `28.0 GiB`).",
         "Ternary 27B vs 4-bit 27B — bonsai-2.5-27b-llamacpp vs qwen3.8-27b-mlx-4bit: PrismML's rotated `PQ2_0-mtp` Ternary Bonsai 2.5 (`7.0 GiB` + `600M` vision projector, `87.1%` MTP acceptance) reached 39.5 tok/s decode and held 39.4 tok/s @ 10.8K (`3/3` retrieval, `21.4 GiB`, `2.0 s` startup) — beating upgraded `qwen3.8-27b-mlx-4bit` (`mlx 0.32.4` / `mlx-vlm 0.8.0`: 32.5 tok/s decode, `206 / 171` prefill, `16.4 GiB`, `157K` prior context ceiling).",
         "macOS memory cap (scripts/init-box): Updated Darwin unified-memory capping to derive from Apple Silicon's Metal wired limit (`48 GiB - 4 GiB = 44 GiB`) rather than idle-free `vm_stat` pages (`29–32 GiB`), since macOS compresses and swaps idle desktop pages."
       ]
@@ -164,7 +264,7 @@
       "repo": "The-Focus-AI/local-model-labs-thor",
       "url": "https://github.com/The-Focus-AI/local-model-labs-thor",
       "isPrivate": true,
-      "pushedAt": "2026-11-25T17:31:49Z",
+      "pushedAt": "2026-12-08T12:04:49Z",
       "description": "NVIDIA Jetson AGX Thor (122.8 GB unified) local LLM benchmarks and reproducible recipes: Inkling-2-Mini (43.0 tok/s exact, 50.0 lossy), Qwen3.8-27B (35.0 tok/s), DeepSeek-V4.1-Flash (17.4 tok/s)",
       "specs": {
         "gpu": "NVIDIA Jetson AGX Thor (compute capability 11.0, `sm_110`), memory shared with the CPU; measured 256 GB/s read bandwidth and 110 TFLOPS BF16",
@@ -174,6 +274,38 @@
         "note": "Written by hand from measurements on the machine: the pinned `whichllm` does not detect this GPU yet (it reports CPU-only)."
       },
       "recipes": [
+        {
+          "slug": "qwen4-35b-a3b-fp8-vllm",
+          "planPath": "models/qwen4-35b-a3b-fp8-vllm/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-thor/blob/main/models/qwen4-35b-a3b-fp8-vllm/PLAN.md",
+          "engine": "`vllm` (qwen4 image)",
+          "status": "tuned",
+          "decodePrimary": 46.6,
+          "decodeDisplay": "46.6 (8-bit variant: 70.6†)",
+          "prefill4k": 4198,
+          "prefill32k": 4296,
+          "prefillDisplay": "4198 / 4296",
+          "longRetrieval": "3/3 @ 86.1K (31.1 tok/s, baseline)",
+          "peakRamGib": 47,
+          "peakRamDisplay": "~47 GiB‡",
+          "recipeSummary": "Fastest here: 46.6 tok/s exact (served by default) / 70.6 with the 8-bit variant. Only fast recipe that passes the context gate at 222K"
+        },
+        {
+          "slug": "lfm2.5-24b-a2b-fp8-vllm",
+          "planPath": "models/lfm2.5-24b-a2b-fp8-vllm/PLAN.md",
+          "planUrl": "https://github.com/The-Focus-AI/local-model-labs-thor/blob/main/models/lfm2.5-24b-a2b-fp8-vllm/PLAN.md",
+          "engine": "`vllm`",
+          "status": "new (context gate fails)",
+          "decodePrimary": 49.7,
+          "decodeDisplay": "49.7§",
+          "prefill4k": 5646,
+          "prefill32k": 6534,
+          "prefillDisplay": "5646 / 6534",
+          "longRetrieval": "3/3 @ 45.0K (40.8 tok/s)",
+          "peakRamGib": 63.4,
+          "peakRamDisplay": "63.4 GiB",
+          "recipeSummary": "49.7 tok/s with thinking on (cannot be turned off); long-context recall unreliable above ~85K"
+        },
         {
           "slug": "inkling-2-mini-nvfp4-vllm",
           "planPath": "models/inkling-2-mini-nvfp4-vllm/PLAN.md",
@@ -188,7 +320,7 @@
           "longRetrieval": "3/3 @ 221.7K (37.5 tok/s)",
           "peakRamGib": 77.4,
           "peakRamDisplay": "77.4 GiB",
-          "recipeSummary": "Fastest here: 43.0 tok/s, bit-identical to the no-draft server. The default for `mise run serve`"
+          "recipeSummary": "43.0 tok/s, bit-identical to the no-draft server (50.0 lossy)"
         },
         {
           "slug": "qwen3.8-27b-awq-int4-full-vllm",
@@ -355,6 +487,9 @@
         "Bold is the best config of each recipe. Where two numbers are shown (`a / b*`), the recipe has no chosen best: `a` is its fastest clean run and `b` its plain baseline.",
         "Long Retrieval is one request with a document of that many tokens and three needles. Its decode figure is a single request and is not repeatable: the same Inkling config gave 37.5, 21.1 and 42.6 tok/s on three runs.",
         "No recipe is `qualified`. Stage 5 (documents at 50% and 100% of the window, and a soak) has not been run on any of them.",
+        "† Qwen4-35B-A3B is what `mise run serve` serves, in its exact config (`spec-mtp1-vocab-kv16`, 46.6 tok/s). Its 8-bit variant (`spec-mtp1-vocab-w8-kv16`, int8 copies of the BF16 projections for decode only) gives 70.6 tok/s single stream and 123.3 with four streams. It passes all six gates (context at 222K) and gives the same answer text as the exact config on 130 of 130 quiz items, but its long-form output is not the checkpoint's output. The exact config uses the built-in MTP draft with a reduced draft vocabulary and gives byte-identical greedy output to the no-draft-vocabulary config. BF16 weights (about 114 GB with the n-gram table) do not fit the 111 GiB cap, so the official FP8 checkpoint is the highest-quality build that runs here.",
+        "‡ Qwen4's memory probe undercounts on this box: the host-resident n-gram table (20 GB) and vLLM's reserved pool are not in it. System-wide use with the server up is about 97 GiB, under the 111 GiB cap.",
+        "§ LFM2.5-24B-A2B always thinks (no switch), so its decode is measured with thinking on. Needle retrieval is reliable to ~65K tokens and fails above ~85K, so its context gate at 85% of the 131K window fails.",
         "Inkling has a faster lossy variant that is not in the table: 50.0 tok/s single stream and 85.3 with four streams (`spec-dspark7-prob-avplan1-topk64-vocab-w8`, int8 copies of the BF16 decode weights). It passes the gates and scored 127 of 130 on a small exact-answer quiz against 129 for the exact config, but its output is not the checkpoint's output.",
         "`deepseek-v4-flash-0731-exl3-3.0bpw-vllm` has no row: its engine image is built for DGX Spark (`sm_120`) and cannot run on this GPU.",
         "`qwen3.8-27b-awq-int4-vllm`'s weights were deleted after it was superseded by `qwen3.8-27b-awq-int4-full-vllm`; the recipe remains."
@@ -366,7 +501,10 @@
         "Fewer loop passes is not an option for Inkling. Two passes instead of the trained three is fast and produces repetitive garbage.",
         "Recipes built for DGX Spark do not transfer by default. This GPU is `sm_110`; Spark images carry kernels compiled only for `sm_120`.",
         "For Qwen3.8-27B, NVFP4 and AWQ INT4 decode at the same speed (about 35 tok/s with a DFlash draft), but NVFP4 prefills 2.6× faster.",
-        "Greedy output is not batch-invariant on the Inkling engine. The same prompt at temperature 0 gives different text when batched with other requests, with or without a draft, so \"lossless\" can only be shown single-stream."
+        "Greedy output is not batch-invariant on the Inkling engine. The same prompt at temperature 0 gives different text when batched with other requests, with or without a draft, so \"lossless\" can only be shown single-stream.",
+        "Qwen4-35B-A3B went from 31.2 to 46.6 tok/s exact and 70.6 with 8-bit decode copies. Its built-in MTP draft with 1 token (+33%; 2 and 3 tokens lose on four streams), then a 63,672-token draft vocabulary (+12%, greedy output identical). \"3B active\" undersells its reads: 4.7 GB of each token is BF16 projections, which vLLM runs on generic cuBLAS here because its Qwen4 decode-GEMM plans skip `sm_110`. An int8 Triton kernel halves those bytes and runs closer to bandwidth (23.7 → 12.0 ms per step).",
+        "On unified memory vLLM's automatic KV sizing drifts. It counts page cache and host-resident tensors as consumed, so the derived pool shrank from 36 GiB to 1 GiB over one run queue and a launch failed. Size the pool with `--kv-cache-memory` instead.",
+        "A model's shipped sampling defaults can break it. LFM2.5's `repetition_penalty 1.05` garbles codes copied from the prompt (0/2 exact at 85K) until it is set to 1.0."
       ]
     }
   ]
