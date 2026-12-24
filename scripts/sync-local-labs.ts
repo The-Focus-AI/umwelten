@@ -11,10 +11,13 @@
  *
  * Usage:
  *   pnpm run site:sync-local-labs
+ *   pnpm run site:sync-local-labs -- --m4-dir ../local-model-labs-m4-max
+ *   pnpm run site:sync-local-labs -- --m4-dir ../local-model-labs-m4-max --thor-dir ../local-model-labs-thor
  */
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseArgs } from "node:util";
 
 export interface LocalLabRecipeRow {
   slug: string;
@@ -84,11 +87,21 @@ function ghJson<T>(endpoint: string): T {
   return JSON.parse(out) as T;
 }
 
-function fetchRepoAndReadme(ownerRepo: string): {
+function fetchRepoAndReadme(
+  ownerRepo: string,
+  localDir?: string,
+): {
   meta: RepoApiResponse;
   readme: string;
 } {
   const meta = ghJson<RepoApiResponse>(`repos/${ownerRepo}`);
+  if (localDir) {
+    const readmePath = path.resolve(localDir, "README.md");
+    const readme = fs.readFileSync(readmePath, "utf8");
+    const mtimeIso = fs.statSync(readmePath).mtime.toISOString();
+    const pushedAt = mtimeIso > meta.pushed_at ? mtimeIso : meta.pushed_at;
+    return { meta: { ...meta, pushed_at: pushedAt }, readme };
+  }
   const readmeObj = ghJson<{ content: string; encoding: string }>(
     `repos/${ownerRepo}/readme`,
   );
@@ -178,8 +191,9 @@ function parseMachineSnapshot(
   id: "m4-max" | "thor",
   label: string,
   ownerRepo: string,
+  localDir?: string,
 ): LocalLabMachineSnapshot {
-  const { meta, readme } = fetchRepoAndReadme(ownerRepo);
+  const { meta, readme } = fetchRepoAndReadme(ownerRepo, localDir);
   const specs = parseMachineSpecs(readme);
   const summaries = parseRecipeSummaries(readme);
 
@@ -187,10 +201,12 @@ function parseMachineSnapshot(
   const lines = currentSection.split(/\r?\n/);
   const recipes: LocalLabRecipeRow[] = [];
   const footnotes: string[] = [];
+  let sawTable = false;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (line.startsWith("|")) {
+      sawTable = true;
       if (/^\|[\s:-]+\|/.test(line)) continue;
       const cells = splitRow(line);
       if (cells.length < 7 || cells[0].toLowerCase() === "model") continue;
@@ -235,7 +251,7 @@ function parseMachineSnapshot(
         peakRamDisplay,
         recipeSummary: summaries.get(slug) ?? "",
       });
-    } else if (/^(\\\*|[*†-])\s+/.test(line)) {
+    } else if (sawTable && line.length > 0) {
       footnotes.push(cleanMarkdownText(line.replace(/^-\s+/, "")));
     }
   }
@@ -304,16 +320,26 @@ function parseTemplateRepo(ownerRepo: string): LocalLabTemplateMeta {
 }
 
 function main(): void {
+  const { values } = parseArgs({
+    args: process.argv.slice(2).filter((a) => a !== "--"),
+    options: {
+      "m4-dir": { type: "string" },
+      "thor-dir": { type: "string" },
+    },
+  });
+
   const template = parseTemplateRepo("The-Focus-AI/local-model-lab");
   const m4Max = parseMachineSnapshot(
     "m4-max",
     "Apple M4 Max (64 GB Unified)",
     "The-Focus-AI/local-model-labs-m4-max",
+    values["m4-dir"],
   );
   const thor = parseMachineSnapshot(
     "thor",
     "NVIDIA Jetson AGX Thor (122.8 GB Unified)",
     "The-Focus-AI/local-model-labs-thor",
+    values["thor-dir"],
   );
 
   const artifact: LocalModelLabsArtifact = {
