@@ -82,6 +82,8 @@ Full-duplex cascaded WebSocket voice, OpenAI SSE BYO-LLM edge bridges for Eleven
 | [Managed voice edge BYO-LLM bridge](./30-voice-byo-llm-bridge/) | OpenAI-compatible streaming `POST /api/v1/chat/completions` fronts `DurableAgent` for ElevenLabs Agents, Deepgram Voice Agent API, or Vapi; durable tools execute normally; disconnect preserves running tools or aborts text generation. | Folded back |
 | [Dual-brain Gemini Live + `DurableAgent`](./31-voice-live-dual-brain/) | Fast S2S Talker (`gemini-3.8-live`) answers chitchat directly (mirrored to `agent.sqlite` + `VoiceMetaEntry`), delegates heavy tasks to `DurableAgent` via `NON_BLOCKING` tools with bidirectional SQLite memory sync, self-updatable voice selector, and GoAway session resumption. | Folded back |
 | [Multi-thread voice workbench](./36-threads-voice-workbench/) | Custom workbench pane pairing SQLite-backed multi-thread persistence (`thread_create`, `thread_switch`, `thread_list`) with live voice transport. | Learned |
+| [One conversation, many agents](./40-one-conversation/) | One text and voice composer routes each turn by effort and topic while independent agents work in parallel. | Learned |
+| [Ambient agency](./41-ambient-agency/) | Recall related exchanges as you type and let slow work move aside without restarting it. | Built |
 
 ### 05 · Evals, Specs & Verification (`evals-specs`)
 

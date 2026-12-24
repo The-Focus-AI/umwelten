@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The main stream · Voice lab {{lab}}</title>
+<style>
+  * { box-sizing:border-box }
+  :root { color:#302939; background:#faf8f4; font:16px/1.55 system-ui,sans-serif; --ink:#583f73; --muted:#706874; --line:#e4dedb }
+  body { margin:0; min-height:100dvh; display:flex; flex-direction:column; background:radial-gradient(ellipse at 50% 32%,#f2ebf7,transparent 60%) }
+  header,form,#topics,.actions { display:flex; align-items:center; gap:8px }
+  header { padding:16px clamp(16px,3vw,48px); color:var(--muted); font-size:13px; position:sticky; top:0; z-index:1; background:#faf8f4; border-bottom:1px solid var(--line) }
+  header strong { margin-right:auto; font:22px Georgia,serif; color:#302939 }
+  button { cursor:pointer; color:var(--ink); background:#ffffff80; border:1px solid var(--line); padding:8px 14px; font:500 13px/1.5 system-ui; border-radius:22px; overflow-wrap:anywhere }
+  button:hover,button[aria-pressed=true] { background:#eee6f5; border-color:#c9b9d6 }
+  button:disabled { cursor:default; opacity:.55 }
+  :focus-visible { outline:2px solid #9571b6; outline-offset:3px }
+  main { width:min(680px,100% - 32px); margin:auto; padding:24px 0 10dvh; overflow-wrap:anywhere }
+  #intro { text-align:center; margin-bottom:30px }
+  h1 { font:normal clamp(34px,7vw,58px)/1.15 Georgia,serif; letter-spacing:-.045em; margin:15px 0 10px }
+  p { margin:0; color:var(--muted) }
+  #wave { display:flex; gap:4px; justify-content:center; align-items:center; height:52px }
+  #wave i { width:4px; border-radius:4px; background:linear-gradient(#aa82b6,#704f90) }
+  #dock { position:sticky; bottom:0; padding:16px 0; background:linear-gradient(transparent,#faf8f4 35%) }
+  #intro[hidden] ~ #dock { background:linear-gradient(transparent,#faf8f4 16px) }
+  form { background:white; border:1px solid var(--line); padding:10px; border-radius:32px; box-shadow:0 10px 32px #543c6910,0 2px 5px #543c6908 }
+  form:focus-within { border-color:#b8a3ca }
+  textarea { color:inherit; font:inherit; padding:6px 3px 6px 10px; border:0; outline:none!important; resize:none; flex:1; min-width:0; max-height:140px }
+  form button { width:44px; height:44px; display:grid; place-items:center; padding:0; background:#f2ecf7; border:0 }
+  #send { background:var(--ink); color:white }
+  #mic[aria-pressed=true] { background:#a04350; color:white }
+  .actions,#topics { flex-wrap:wrap; justify-content:center }
+  #topics { color:var(--muted); font-size:12px }
+  #topics { gap:6px 18px; margin-bottom:8px; max-height:16dvh; overflow:auto }
+  #topics span:before { content:'• '; color:#9571b6 }
+  #hint,#error,#connection { text-align:center; font-size:13px }
+  #hint:not(:empty),#error:not(:empty),#connection:not(:empty) { margin-top:10px }
+  #error,#connection,.failed { color:#983942 }
+  body { --rail:clamp(276px,24vw,330px); padding-left:var(--rail) }
+  aside { position:fixed; inset:0 auto 0 0; width:var(--rail); z-index:3; display:flex; flex-direction:column; background:#f3eff5; border-right:1px solid #e3dce7; padding:0 16px 14px }
+  .brand { display:flex; gap:10px; align-items:center; height:70px; flex:none; padding:0 10px; font-size:11px; font-weight:700; letter-spacing:.14em; color:var(--ink) }
+  aside button { display:flex; align-items:center; text-align:left; gap:10px; width:100%; border:0; border-radius:10px; background:none; padding:9px 10px; font-size:14px }
+  aside button:hover { background:#eae3ef }
+  aside button[aria-pressed=true] { background:#e4d9ed; color:#4e2e6c }
+  #stream { font-weight:650; margin-top:6px; padding:12px }
+  #stream[aria-pressed=true] { background:var(--ink); color:white }
+  aside h2 { color:var(--muted); font:600 11px system-ui; letter-spacing:.11em; text-transform:uppercase; margin:25px 10px 10px }
+  #filters { overflow-y:auto; scrollbar-width:thin; flex:1 }
+  #filters p { padding:10px; font-size:13px }
+  .thread { margin-bottom:10px }
+  .thread-head { display:flex; align-items:center }
+  .archive { flex:none; width:34px; padding:9px; color:var(--muted) }
+  .archive:hover { color:var(--ink); background:#e4d9ed }
+  #archived { max-height:30dvh; overflow:auto }
+  #archived button { font-size:13px; justify-content:space-between; white-space:nowrap }
+  #archived .label { color:var(--muted) }
+  .thread .topic { max-width:100%; padding:8px 10px; font-size:14px }
+  .count { margin-left:auto; color:var(--muted); font-size:11px; flex:none }
+  .messages { margin:1px 0 0 14px; border-left:1px solid #d7cddd; padding-left:6px }
+  .messages button { display:block; font-size:12px; color:var(--muted); padding:5px 9px; font-weight:400 }
+  .messages button:focus-visible { outline-offset:-2px }
+  .messages button.current { background:#fff9; color:var(--ink); font-weight:600 }
+  .messages span { display:block }
+  .messages .prompt { color:#493b55; font-weight:550 }
+  .thread .topic[aria-pressed=true] { background:#e4d9ed }
+  .thread .topic .label { white-space:normal; line-height:1.35 }
+  .messages .shift { color:var(--ink); font-weight:600; font-size:11px }
+  .angle { color:var(--tone); font-size:12px; margin:0 0 10px; font-weight:600 }
+  .bar .trace { flex:none; padding:3px 8px; font-size:11px; color:var(--ink); background:#f4eff7; border:0 }
+  .bar .trace:hover,.bar .trace[aria-pressed=true] { color:white; background:var(--ink) }
+  #panel { position:fixed; inset:0 0 0 auto; width:340px; background:#fffdfa; border-left:1px solid var(--line); z-index:2; overflow:auto; padding:0 20px 30px; font-size:13px; overflow-wrap:anywhere }
+  #panel .cap { position:sticky; top:0; background:#fffdfa; display:flex; align-items:center; justify-content:space-between; height:70px; border-bottom:1px solid var(--line); font:20px Georgia,serif }
+  #panel h3 { font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--muted); margin:22px 0 8px }
+  #panel h4 { font-size:16px; line-height:1.35; margin:6px 0 }
+  #panel details { margin-top:12px; border-top:1px solid var(--line) }
+  #panel summary { padding:10px 0; font-size:13px }
+  #panel pre { white-space:pre-wrap; font:12px/1.55 monospace; background:#f5f1f7; padding:12px; border-radius:10px }
+  #panel .metric { display:flex; gap:8px; justify-content:space-between; margin:7px 0; align-items:baseline }
+  #panel .metric b { color:var(--ink); flex:none; font-variant-numeric:tabular-nums }
+  #panel .track { height:4px; background:#eee7f1; border-radius:4px; overflow:hidden }
+  .track div { height:100%; background:#906aaa }
+  #panel .step { display:block; width:100%; text-align:left; border-radius:9px; padding:8px; border:0; margin:3px 0 }
+  #panel .step[aria-pressed=true] { background:#eee6f5 }
+  #panel .note { margin:12px 0; color:var(--muted); font-size:12px }
+  @media(min-width:1051px) { body.debug { padding-right:340px } }
+  @media(max-width:1050px) { #panel { width:min(100%,360px); bottom:auto; max-height:55dvh; box-shadow:0 8px 25px #30293920; border-bottom:1px solid var(--line) } }
+  @media(max-width:550px) { .bar { gap:5px; flex-wrap:wrap } .bar .topic { flex-basis:100% } #panel { width:100% } }
+  article.highlight { border-color:var(--tone) }
+  #toolbox { border-top:1px solid #ded5e3; margin-top:10px; padding-top:10px; max-height:40dvh; overflow:auto }
+  summary { padding:9px 10px; cursor:pointer; font-size:14px; font-weight:600; color:var(--ink) }
+  #toolbox button { font-size:13px; padding-left:24px; justify-content:space-between }
+  #toolbox button:after { content:'↗' }
+  #toggle,#close,#shade { display:none }
+  .topic { display:flex; align-items:center; gap:8px; white-space:nowrap }
+  .used { font-size:12px; margin:0 0 10px; color:var(--muted) }
+  .dot::before { content:''; width:9px; height:9px; flex:none; border-radius:50%; background:var(--tone); box-shadow:0 0 0 2px #ffffff85 }
+  .label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  #scope { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink); margin:0 10px 7px }
+  #scope button { margin-left:auto; flex:none }
+  article { padding:20px; margin:14px 0; background:#ffffffb8; border:1px solid var(--line); border-radius:20px; scroll-margin-top:150px; --tone:#9571b6 }
+  .bar { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:14px }
+  .topic,.fork,.origin { border:0; background:transparent; padding:4px 6px; font-size:13px }
+  .topic { min-width:0; max-width:none; flex:0 1 auto; color:var(--tone); font-weight:600 }
+  .fork { flex:none; color:var(--muted); margin-left:auto }
+  .fold { flex:none; border:0; padding:4px; font-size:13px; color:var(--muted); background:transparent }
+  .fold:hover,.bar button:hover,.origin:hover { background:#eee6f5 }
+  article.folded .answer, article.folded .views { display:none }
+  .views iframe { display:block; width:100%; height:440px; border:0; border-radius:12px; margin-bottom:16px; background:white }
+  article.folded .question { margin-bottom:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .origin { display:block; max-width:100%; margin-bottom:12px; color:var(--muted); text-align:left }
+  .divider { text-align:center; font-size:13px; color:var(--ink); margin:18px auto }
+  .question { white-space:pre-wrap }
+  .answer p { color:inherit }
+  .answer { overflow:auto }
+  .answer th,.answer td { overflow-wrap:normal }
+  .question { background:#ede6f3; width:fit-content; max-width:90%; margin:0 0 16px auto; border-radius:20px 20px 5px 20px; padding:10px 16px }
+  .answer { padding-left:14px; border-left:3px solid var(--tone) }
+  article .actions { justify-content:start; margin-top:12px }
+  [hidden] { display:none!important }
+  @media(max-width:850px) {
+    body { padding-left:0 }
+    #toggle,#close { display:grid; width:36px; height:36px; place-items:center; padding:0; flex:none }
+    #close { margin-left:auto; font-size:20px }
+    aside { display:none; width:min(320px,90vw) }
+    body.open aside { display:flex }
+    body.open #shade { display:block; position:fixed; inset:0; z-index:2; background:#30293955 }
+    body.open { overflow:hidden }
+  }
+  @media(max-width:500px) { header { padding:14px 12px } header strong { font-size:18px } header button { padding:7px 10px; flex-shrink:0 } main { padding-bottom:24px } #intro p { font-size:14px } article { padding:13px } }
+</style>
+<div id="shade"></div>
+<aside id="sidebar" aria-label="Conversations">
+  <div class="brand"><svg width="26" height="28" viewBox="0 0 26 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2 12v4m5-9v14m6-18v22m6-17v12m5-9v6"/></svg>VOICE LAB / {{lab}}<button id="close" aria-label="Close threads">×</button></div>
+  <button id="stream" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" fill="none" stroke-width="1.5" stroke-linecap="round"><path d="M2 5q3-3 7 0t7 0M2 9q3-3 7 0t7 0M2 13q3-3 7 0t7 0"/></svg>The main stream</button>
+  <h2>Threads</h2>
+  <nav id="filters" aria-label="Threads"></nav>
+  <details id="archived" hidden><summary></summary><div></div></details>
+  <template id="archive-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1 2h14v3H1zM2.5 5v9h11V5M6 8h4"/></svg></template>
+  <details id="toolbox">
+    <summary>Tools · 5</summary>
+    <button data-prompt="What's the current weather in Detroit?">Weather</button>
+    <button data-prompt="Convert 250 USD to EUR at the latest rate.">Currency conversion</button>
+    <button data-prompt="Look up Ada Lovelace on Wikipedia and link to the article.">Wikipedia</button>
+    <button data-prompt="What time is it in Tokyo and Paris?">World clock</button>
+    <button data-prompt="Compare the latest npm versions and dependencies of zod and yup.">npm packages</button>
+    <button id="search" hidden data-prompt="Search the web for the latest NASA Artemis mission updates and cite the sources.">Parallel Search</button>
+  </details>
+</aside>
+<header>
+  <button id="toggle" aria-label="Open threads" aria-controls="sidebar" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" fill="none" stroke-width="1.5"><rect x="1" y="2" width="16" height="14" rx="3"/><path d="M7 2v14"/></svg></button>
+  <strong class="label" id="heading">The main stream</strong>
+  <button id="stop" hidden>Stop speech</button>
+  <button id="inspect" aria-pressed="false">Inspector</button>
+</header>
+<main>
+  <section id="intro">
+    <div id="wave" aria-hidden="true"></div>
+    <h1>One conversation</h1>
+    <p>Ask a quick question or start a longer task.<br>Keep talking while it runs.</p>
+  </section>
+  <section id="timeline" aria-label="Conversation" aria-live="polite"></section>
+  <div id="dock">
+    <div id="topics"></div>
+    <div id="scope" hidden></div>
+    <form>
+      <textarea rows="1" aria-label="Message" placeholder="Ask anything…" required></textarea>
+      <button type="button" id="mic" aria-label="Speak" aria-pressed="false" title="Speak">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+      </button>
+      <button id="send" aria-label="Send" title="Send"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+    </form>
+    <p id="hint" role="status"></p>
+    <p id="error" role="alert"></p>
+    <p id="connection" role="status"></p>
+  </div>
+  <div id="starters" class="actions">
+    <button>Why is the sky blue?</button>
+    <button>Time in Tokyo vs. Paris?</button>
+    <button>Compare npm packages zod and yup in the background</button>
+  </div>
+</main>
+<section id="panel" hidden aria-label="Inspector">
+  <div class="cap">Inspector<button id="dismiss" aria-label="Close inspector">×</button></div>
+  <div id="report"></div>
+</section>
+<script type="module">
+  import { blobTo16kMonoWavBase64 } from '/shell/substrate/attachments.js';
+  import { renderMarkdown } from '/shell/substrate/markdown.js';
+  const $ = selector => document.querySelector(selector);
+  const input = $('textarea'), mic = $('#mic'), synth = window.speechSynthesis;
+  const canRecord = navigator.mediaDevices?.getUserMedia && window.MediaRecorder;
+  function add(parent, tag, text, className = '') {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+  for (const height of [5,12,8,20,31,14,24,46,32,16,27,52,36,21,12,24,15,8,5]) {
+    add($('#wave'), 'i', '').style.height = height + 'px';
+  }
+
+  let state, inspecting = false, busy = false, revision = 0, recognition, speech;
+  let focused, fork, beforeFork, highlighted;
+  const narrow = matchMedia('(max-width:850px)');
+  function drawer(open) {
+    document.body.classList.toggle('open', open);
+    $('#toggle').setAttribute('aria-expanded', open);
+    $('main').inert = $('header').inert = open;
+    if (open) $('#close').focus();
+    else if (narrow.matches) $('#toggle').focus({preventScroll:true});
+  }
+  $('#toggle').onclick = () => drawer(true);
+  $('#shade').onclick = $('#close').onclick = () => drawer(false);
+  narrow.onchange = () => drawer(false);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('open')) drawer(false);
+    else if (event.key === 'Escape' && inspecting) inspect(false);
+  });
+  $('#stream').onclick = () => selectTopic();
+  const toolNames = { weather:'Weather', currency:'Currency conversion', wikipedia:'Wikipedia', clock:'World clock', npm_package:'npm packages', web_search:'Parallel Search', publish_ui_resource:'Published view', tool_search:'Tool search' };
+  const views = new Map();
+  async function showViews(host, turn) {
+    if (!views.has(turn.id)) {
+      views.set(turn.id, fetch(`/api/turn/${turn.id}/views`).then(res => {
+        if (!res.ok) throw Error();
+        return res.json();
+      }));
+    }
+    let resources;
+    try { resources = await views.get(turn.id); }
+    catch {
+      views.delete(turn.id);
+      add(host, 'button', 'Could not load view. Retry').onclick = () => showViews(host, turn);
+      return;
+    }
+    if (!host.isConnected) return;
+    const follow = document.documentElement.scrollHeight - innerHeight - scrollY < 80;
+    host.replaceChildren();
+    for (const {uri, mimeType, text} of resources) {
+      const frame = document.createElement('iframe');
+      frame.title = uri;
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.referrerPolicy = 'no-referrer';
+      if (mimeType.startsWith('text/html')) frame.srcdoc = text;
+      else if (mimeType.startsWith('text/uri-list') && /^https?:\/\//i.test(text)) frame.src = text.split(/\r?\n/)[0];
+      else continue;
+      host.append(frame);
+    }
+    if (!host.childElementCount && turn.tools.includes('publish_ui_resource')) add(host, 'p', 'No displayable view was saved.', 'used');
+    if (follow) window.scrollTo(0, document.body.scrollHeight);
+  }
+  const folded = new Set();
+  const colors = ['#775095','#137569','#a35028','#3265a2','#a33964','#6b7116'];
+  function selectTopic(id, anchor, jump) {
+    if (busy || recognition) return;
+    drawer(false);
+    highlighted = jump;
+    if (jump) folded.delete(jump);
+    if (anchor) beforeFork = focused;
+    focused = id;
+    fork = anchor;
+    selected = jump ?? anchor?.id;
+    render();
+    if (inspecting || ambient) previewDraft();
+    if (fork) input.focus();
+    if (jump) $(`#turn-${jump}`).scrollIntoView({block:'start'});
+    else window.scrollTo(0, document.body.scrollHeight);
+  }
+  const completed = new Set();
+  const ambient = '{{lab}}' === '41' ? (await import('/ambient.js')).mount({$, add, input, selectTopic, render}) : null;
+  const fallback = !canRecord ? 'Voice input unavailable in this browser. Type instead.' :
+    !synth ? 'Spoken replies unavailable. Replies will appear here.' : '';
+  $('#hint').textContent = fallback;
+  function interrupt() {
+    speech = null;
+    synth?.cancel();
+    $('#stop').hidden = true;
+  }
+  $('#stop').onclick = interrupt;
+  const deferred = [];
+  function speak(text) {
+    if (!synth || !text) return;
+    if (recognition) { deferred.push(text); return; }
+    const line = new SpeechSynthesisUtterance(text);
+    speech = line;
+    $('#stop').hidden = false;
+    line.onend = line.onerror = event => {
+      if (speech !== line) return;
+      speech = null;
+      $('#stop').hidden = true;
+      if (event.error) $('#hint').textContent = 'Could not play speech. Read the reply above.';
+    };
+    synth.speak(line);
+  }
+  function reply(turn) {
+    if (turn.status === 'clarify') return turn.answer || 'Which topic did you mean?';
+    if (turn.status === 'error') return turn.answer || 'Something went wrong.';
+    if (turn.status === 'done') return turn.answer || 'Done.';
+    if (turn.status === 'queued') return 'Queued behind the current task on this topic.';
+    return turn.level === 'delegate' ? 'Working on that in the background.' : 'Thinking…';
+  }
+  function render() {
+    if (!state) return;
+    const archived = state.topics.filter(t => t.archived);
+    const hidden = new Set(archived.map(t => t.id));
+    const topics = state.topics.filter(t => !t.archived);
+    const turns = state.turns.filter(t => !hidden.has(t.topic));
+    if (hidden.has(focused)) focused = fork = highlighted = undefined;
+    ambient?.activity(turns, focused);
+    const archive = $('#archived');
+    archive.hidden = !archived.length;
+    archive.querySelector('summary').textContent = `Archived · ${archived.length}`;
+    const saved = archive.querySelector('div');
+    saved.replaceChildren();
+    for (const topic of archived) {
+      const restore = add(saved, 'button', '');
+      add(restore, 'span', topic.title, 'label');
+      add(restore, 'span', 'Restore');
+      restore.title = `Restore: ${topic.title}`;
+      restore.onclick = () => post({topic:topic.id, archived:false});
+    }
+    const filters = $('#filters'), scope = $('#scope');
+    const topicById = new Map(state.topics.map((t,i) => [t.id, {...t, color:colors[i % colors.length]}]));
+    const active = topicById.get(focused);
+    $('#heading').textContent = fork ? 'New fork' : active?.title ?? 'The main stream';
+    $('#stream').setAttribute('aria-pressed', !active);
+    const scroll = filters.scrollTop;
+    filters.replaceChildren();
+    if (!topics.length) add(filters, 'p', 'Your conversations will appear here, grouped by topic.');
+    function topicButton(parent, topic, label = topic.title) {
+      const button = add(parent, 'button', '', 'topic dot');
+      button.style.setProperty('--tone', topic.color);
+      button.title = `Focus: ${topic.title}`;
+      add(button, 'span', `${topic.forkFrom ? '↳ ' : ''}${label}`, 'label');
+      button.onclick = () => selectTopic(topic.id);
+      return button;
+    }
+    const groups = new Map();
+    for (const turn of turns) {
+      if (!turn.topic) continue;
+      if (!groups.has(turn.topic)) groups.set(turn.topic, []);
+      groups.get(turn.topic).push(turn);
+    }
+    const past = id => Number(topicById.get(id)?.attention === 'Past');
+    for (const [id, messages] of [...groups].sort((a,b) => past(a[0])-past(b[0]) || b[1].at(-1).id - a[1].at(-1).id)) {
+      const topic = topicById.get(id);
+      const thread = add(filters, 'div', '', 'thread');
+      const head = add(thread, 'div', '', 'thread-head');
+      const button = topicButton(head, topic);
+      button.setAttribute('aria-pressed', focused === topic.id);
+      add(button, 'span', messages.length, 'count');
+      const hide = add(head, 'button', '', 'archive');
+      hide.title = `Archive thread: ${topic.title}`;
+      hide.setAttribute('aria-label', hide.title);
+      hide.append($('#archive-icon').content.cloneNode(true));
+      hide.onclick = () => post({topic:id, archived:true});
+      ambient?.describe(button, topic, messages);
+      if (past(id) && focused !== id) continue;
+      const list = add(thread, 'div', '', 'messages');
+      for (const turn of messages) {
+        const link = add(list, 'button', '', turn.id === highlighted ? 'current' : '');
+        link.title = turn.text;
+        if (turn.beat?.shift) add(link, 'span', '↳ New angle', 'shift');
+        if (messages.length > 1 || !turn.beat) add(link, 'span', turn.beat?.intent ?? turn.text, 'label prompt');
+        const preview = turn.status === 'done' ? turn.answer.replace(/[#*`]/g, '').trim() : turn.status;
+        add(link, 'span', preview, 'label');
+        link.onclick = () => selectTopic(id, undefined, turn.id);
+      }
+    }
+    filters.scrollTop = scroll;
+    scope.replaceChildren();
+    scope.hidden = !active;
+    input.placeholder = fork ? 'Start a new branch…' : active ? 'Reply to this topic…' : 'Ask anything…';
+    if (active) {
+      scope.className = 'dot';
+      scope.style.setProperty('--tone', active.color);
+      add(scope, 'span', fork ? `Fork from: ${fork.text}` : `Focused: ${active.title}`, 'label');
+      add(scope, 'button', fork ? 'Cancel fork' : 'The main stream').onclick = () => selectTopic(fork ? beforeFork : undefined);
+    }
+    $('#intro').hidden = $('#starters').hidden = turns.length > 0;
+    $('#topics').replaceChildren();
+    if (!ambient) for (const id of completed) {
+      const turn = turns.find(t => t.id === id);
+      if (!turn) { completed.delete(id); continue; }
+      const title = topics.find(t => t.id === turn.topic).title;
+      add($('#topics'), 'button', `Ready: ${title}`).onclick = () => {
+        completed.delete(id);
+        selectTopic(turn.topic, undefined, id);
+      };
+    }
+    if (!ambient) for (const topic of topics.filter(t => ['running','queued'].includes(t.status))) add($('#topics'), 'span', `${topic.title} · ${topic.status}`);
+    const timeline = $('#timeline');
+    timeline.replaceChildren();
+    const visible = fork ? [fork] : active ? turns.filter(t => t.topic === focused) : turns;
+    const seen = new Set();
+    for (const turn of visible) {
+      const article = add(timeline, 'article', '');
+      article.id = `turn-${turn.id}`;
+      if (highlighted === turn.id) article.classList.add('highlight');
+      const topic = topicById.get(turn.topic);
+      if (ambient?.compact(article, turn, topic)) continue;
+      if (topic) {
+        article.style.setProperty('--tone', topic.color);
+        const bar = add(article, 'div', '', 'bar');
+        topicButton(bar, topic, turn.beat?.intent ?? topic.title);
+        const trace = add(bar, 'button', `${turn.level} ↗`, 'trace');
+        trace.title = 'Inspect this turn';
+        trace.onclick = () => inspect(true, turn.id);
+        if (turn.beat?.shift) add(article, 'div', `↳ New angle · Previously: ${turn.beat.state.previousIntent}`, 'angle');
+        if (turn.status === 'done' && !fork) {
+          add(bar, 'button', '⑂ Fork here', 'fork').onclick = () => selectTopic(topic.id, turn);
+          const fold = add(bar, 'button', '', 'fold');
+          function toggleFold(hidden) {
+            article.classList.toggle('folded', hidden);
+            fold.textContent = hidden ? 'Expand' : 'Collapse';
+            fold.setAttribute('aria-expanded', !hidden);
+          }
+          toggleFold(folded.has(turn.id));
+          fold.onclick = () => {
+            if (folded.has(turn.id)) folded.delete(turn.id);
+            else folded.add(turn.id);
+            toggleFold(folded.has(turn.id));
+          };
+        }
+        const original = topic.forkFrom && turns.find(t => t.id === topic.forkFrom);
+        if (original && !seen.has(topic.id)) {
+          add(article, 'button', `↳ Forked from: ${original.text}`, 'origin label').onclick = () => {
+            selectTopic(original.topic, undefined, original.id);
+          };
+        }
+        seen.add(topic.id);
+      }
+      add(article, 'div', turn.text, 'question');
+      if (turn.tools?.length) add(article, 'p', turn.tools.map(name => toolNames[name] ?? name).join(' · '), 'used');
+      if (turn.status === 'done' && turn.tools?.length) showViews(add(article, 'div', '', 'views'), turn);
+      const answer = add(article, 'div', '', turn.status === 'error' ? 'answer failed' : 'answer');
+      if (turn.answer && ['done','running'].includes(turn.status)) answer.append(renderMarkdown(turn.answer));
+      else answer.textContent = reply(turn);
+      if (turn.status === 'clarify') {
+        const choices = add(article, 'div', '', 'actions');
+        for (const choice of turn.choices || []) {
+          if (hidden.has(choice.id)) continue;
+          add(choices, 'button', choice.title).onclick = () => post({resolve:turn.id, topic:choice.id});
+        }
+      }
+      if (turn.status === 'error') add(article, 'button', 'Retry').onclick = () => post({text:turn.text, voice:turn.voice});
+      if (!topic) add(article, 'button', 'Inspect routing', 'trace').onclick = () => inspect(true, turn.id);
+    }
+    if (fork) add(timeline, 'p', 'Your next message starts a separate topic from this reply.', 'divider');
+    if (inspecting || ambient) report();
+  }
+  let selected, timer, controller, draft, draftStatus;
+  const panel = $('#panel');
+  function inspect(open, id) {
+    inspecting = open;
+    selected = id ?? highlighted;
+    panel.hidden = !open;
+    document.body.classList.toggle('debug', open);
+    $('#inspect').setAttribute('aria-pressed', open);
+    panel.scrollTop = 0;
+    previewDraft(!id);
+  }
+  $('#inspect').onclick = () => inspect(!inspecting);
+  $('#dismiss').onclick = () => inspect(false);
+  const scopeForSend = () => fork ? {fork:fork.id} : focused ? {focus:focused} : undefined;
+  function previewDraft(show = true) {
+    clearTimeout(timer);
+    controller?.abort();
+    draft = draftStatus = undefined;
+    if (!inspecting && !ambient) {
+      for (const button of document.querySelectorAll('.trace')) button.removeAttribute('aria-pressed');
+      return;
+    }
+    const text = input.value.trim();
+    if (show && text) {
+      panel.scrollTop = 0;
+      draftStatus = 'Waiting for a pause…';
+      const body = JSON.stringify({text, scope:scopeForSend()});
+      timer = setTimeout(async () => {
+        controller = new AbortController();
+        const {signal} = controller;
+        draftStatus = 'Classifying…';
+        report();
+        try {
+          const res = await fetch('/api/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body, signal});
+          if (!res.ok) throw Error();
+          const result = await res.json();
+          if (signal.aborted) return;
+          draft = result;
+          draftStatus = undefined;
+        } catch {
+          if (signal.aborted) return;
+          draftStatus = 'Preview unavailable. You can still send.';
+        }
+        report();
+      }, 600);
+    }
+    report();
+  }
+  function report() {
+    if (!state) return;
+    ambient?.context(state, focused, fork, draft, draftStatus);
+    if (!inspecting) {
+      for (const button of document.querySelectorAll('.trace')) button.removeAttribute('aria-pressed');
+      return;
+    }
+    const box = $('#report');
+    const opened = new Set([...box.querySelectorAll('details[open] summary')].map(s => s.textContent));
+    box.replaceChildren();
+    const title = text => add(box,'h3',text);
+    const note = text => add(box,'p',text,'note');
+    function raw(label, value) {
+      const section = add(box,'details','');
+      section.open = opened.has(label);
+      add(section,'summary',label);
+      add(section,'pre',JSON.stringify(value,null,2));
+    }
+    const percent = n => `${Math.round(n*100)}%`;
+    function score(label, value) {
+      const row = add(box,'div','','metric');
+      add(row,'span',label);
+      add(row,'b',percent(value));
+      add(add(box,'div','','track'),'div','').style.width = percent(value);
+    }
+    const name = id => state.topics.find(t=>t.id===id)?.title ?? ({fresh:'New thread',unclear:'Ask which thread'})[id] ?? id;
+    const live = draft || draftStatus;
+    const visible = state.turns.filter(t => $(`#turn-${t.id}`));
+    const turn = live ? null : visible.find(t=>t.id===selected) ?? visible.at(-1);
+    const route = draft ?? turn?.routing;
+    for (const button of document.querySelectorAll('.trace')) button.setAttribute('aria-pressed',button.closest('article').id===`turn-${turn?.id}`);
+    title(live ? 'Live draft · not sent' : turn ? `Turn ${turn.id} · ${turn.voice?'Voice':'Text'} · ${turn.status}` : 'Live preview');
+    note('While open, Inspector sends drafts to the classifier after a pause. Previews don’t start work.');
+    if (live) {
+      add(box,'h4',input.value.trim());
+      if (draftStatus) note(draftStatus);
+    } else if (turn) {
+      add(box,'h4',turn.beat?.intent ?? turn.text);
+      if (turn.beat) add(box,'p',turn.text);
+      if (input.value.trim()) add(box,'button','Back to draft').onclick = previewDraft;
+      if (turn.topic) {
+        const thread = visible.filter(t=>t.topic===turn.topic);
+        title(`Thread · ${turn.topic}`);
+        add(box,'strong',name(turn.topic));
+        for (const [i,t] of thread.entries()) {
+          const step = add(box,'button',`${i+1}  ${t.beat?.shift?'↳ New angle · ':''}${t.beat?.intent ?? t.text}`,'step');
+          step.setAttribute('aria-pressed',t.id===turn.id);
+          step.onclick = () => { inspect(true,t.id); $(`#turn-${t.id}`)?.scrollIntoView({block:'start'}); };
+        }
+      }
+      const beat = turn.beat;
+      if (beat) {
+        title('Beat · '+(beat.shift?'New angle':beat.state.previousIntent==='(first beat)'?'Thread started':'Continued'));
+        add(box,'p',`${beat.turnStatus.replaceAll('_',' ')} · ${beat.quality.replaceAll('_',' ')}`);
+        score('Topic shift',beat.topicShift);
+        score('Open follow-ups',beat.hasOpenLoops);
+        if (beat.situation) {
+          title('Understanding after this turn');
+          add(box,'strong',beat.situation.goal);
+          add(box,'p',beat.situation.known);
+          if (beat.situation.waitingFor) note(`Waiting for: ${beat.situation.waitingFor}`);
+          if (beat.situation.through) note(`Relevant through ${beat.situation.through}`);
+        }
+        if (beat.openQuestions) {
+          title('Open after this turn');
+          if (beat.questionsUnavailable) note('Couldn’t update questions. Showing the previous set.');
+          else if (!beat.openQuestions.length) note('No outstanding questions identified.');
+          for (const q of beat.openQuestions) add(box,'p',`${q.question} · Turn ${q.source}`);
+        }
+        note(`${beat.backend} · Title: ${beat.titleSource}`);
+        raw('Beat input',beat.state);
+      }
+    }
+    if (!turn && !draft) return;
+    title(live?'Predicted route':'Routing at send');
+    if (!route) {
+      add(box,'strong',`${turn.level} · ${percent(turn.confidence)} · ${turn.ms} ms`);
+      note('This turn predates input capture. Its original classifier request is unavailable.');
+      return;
+    }
+    const destination = route.forkFrom ? `Fork from turn ${route.forkFrom}` : name(route.pinned ?? route.target);
+    add(box,'h4',`${route.level} → ${destination}`);
+    if (turn && route.level === 'quick' && turn.level === 'think') note('Quick couldn’t answer directly. Retried with tools in this thread.');
+    note(`${route.model ?? 'Fallback'} · ${route.ms} ms${route.pinned?' · Manual scope':''}${route.attempts>1?' · Retried':''}`);
+    if (route.request.state.previous) add(box,'p',`Previous · ${route.request.state.previous.message}`);
+    if (!route.pinned && route.target==='unclear' && route.answers?.topic.selected!=='unclear') note('No clear match. Choose a thread before work starts.');
+    if (route.answers?.level.selected==='delegate' && route.level!=='delegate') note('Below 50% for background work. Using interactive tools instead.');
+    raw('Classifier input',route.request);
+    if (!route.answers) { note('No valid decision after two attempts.'); return; }
+    for (const key of ['topic','level']) {
+      title(key==='topic'?'Thread match':'Work level');
+      for (const [id,n] of Object.entries(route.answers[key].probabilities).sort((a,b)=>b[1]-a[1])) score(key==='topic'?name(id):id,n);
+    }
+    raw('Classifier output',route.answers);
+  }
+  function update(next, submitted = false) {
+    $('#connection').textContent = '';
+    if (JSON.stringify(state) === JSON.stringify(next)) return;
+    $('#search').hidden = !next.webSearch;
+    $('#toolbox summary').textContent = `Tools · ${document.querySelectorAll('#toolbox button:not([hidden])').length}`;
+    const follow = submitted || document.documentElement.scrollHeight - innerHeight - scrollY < 80;
+    if (state || submitted) for (const turn of next.turns) {
+      if (next.topics.some(t => t.id === turn.topic && t.archived)) continue;
+      const prior = state?.turns.find(t => t.id === turn.id);
+      if (!state && turn !== next.turns.at(-1)) continue;
+      if (prior?.status === turn.status) continue;
+      if (ambient && (ambient.away.has(turn.id) || input.value.trim() || recognition || (focused && turn.topic !== focused))) continue;
+      if (turn.level === 'delegate' && turn.status === 'done') {
+        if (!ambient) completed.add(turn.id);
+        if (turn.voice) speak(`Finished: ${next.topics.find(t => t.id === turn.topic).title}. The results are in the conversation.`);
+        continue;
+      }
+      if (!turn.voice) continue;
+      const pending = status => status === 'running' || status === 'queued';
+      if (!pending(turn.status) || (turn.level === 'delegate' && !pending(prior?.status))) speak(reply(turn));
+    }
+    state = next;
+    render();
+    if (follow) window.scrollTo(0, document.body.scrollHeight);
+  }
+  async function poll() {
+    const start = revision;
+    try {
+      if (busy) return;
+      const res = await fetch('/api/state', {cache:'no-store'});
+      if (!res.ok) throw Error();
+      const next = await res.json();
+      if (start === revision) update(next);
+    } catch {
+      if (start === revision) $('#connection').textContent = 'Connection lost. Reconnecting…';
+    } finally { setTimeout(poll, 1200); }
+  }
+  function resize() {
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  }
+  if (ambient) window.addEventListener('resize', resize);
+  async function post(payload, clear = false) {
+    if (busy || recognition) return;
+    interrupt();
+    revision++;
+    busy = true;
+    $('#send').disabled = mic.disabled = true;
+    $('#error').textContent = '';
+    $('#hint').textContent = 'Sending…';
+    try {
+      if ('text' in payload) payload.scope = scopeForSend();
+      const res = await fetch('/api/turn', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+      const next = await res.json();
+      if (!res.ok) throw Error(next.error || 'Please try again.');
+      if (fork && 'text' in payload) { focused = next.routedTopic; fork = undefined; }
+      delete next.routedTopic;
+      if (clear && input.value.trim() === payload.text) { input.value = ''; resize(); }
+      if ('text' in payload) { selected = undefined; previewDraft(); }
+      update(next, !('archived' in payload));
+    } catch (error) {
+      $('#error').textContent = `Could not send: ${error.message}`;
+    } finally {
+      busy = $('#send').disabled = false;
+      mic.disabled = !canRecord;
+      $('#hint').textContent = fallback;
+    }
+  }
+  input.oninput = () => { resize(); previewDraft(); };
+  input.onkeydown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $('form').requestSubmit();
+    }
+  };
+  $('form').onsubmit = event => {
+    event.preventDefault();
+    if (!recognition && input.value.trim()) post({text:input.value.trim(), voice:false}, true);
+  };
+  for (const button of document.querySelectorAll('#starters button, #toolbox button')) button.onclick = () => {
+    drawer(false);
+    const prompt = button.dataset.prompt ?? button.textContent;
+    input.value = input.value.trim() ? `${input.value}\n${prompt}` : prompt;
+    input.focus();
+    resize();
+    previewDraft();
+  };
+  mic.disabled = !canRecord;
+  mic.onclick = async () => {
+    if (recognition) { mic.disabled = true; recognition.stop(); return; }
+    interrupt();
+    $('#error').textContent = '';
+    mic.disabled = $('#send').disabled = true;
+    let stream, timer, text;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      const recorder = new MediaRecorder(stream);
+      recognition = recorder;
+      const chunks = [];
+      await new Promise((resolve, reject) => {
+        recorder.ondataavailable = e => chunks.push(e.data);
+        recorder.onstop = resolve;
+        recorder.onerror = () => reject(Error('Recording failed'));
+        recorder.start();
+        mic.disabled = false;
+        mic.setAttribute('aria-pressed', 'true');
+        mic.setAttribute('aria-label', 'Stop listening');
+        $('#hint').textContent = 'Listening… Tap the mic to finish.';
+        timer = setTimeout(() => mic.click(), 120000);
+      });
+      stream.getTracks().forEach(t => t.stop());
+      $('#hint').textContent = 'Transcribing…';
+      const {wavBase64} = await blobTo16kMonoWavBase64(new Blob(chunks, {type:recorder.mimeType}));
+      const res = await fetch('/api/audio/transcribe', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({audioBase64:wavBase64})});
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || 'Transcription failed');
+      text = data.text?.trim();
+      if (!text) throw Error('No speech detected');
+    } catch (error) {
+      $('#error').textContent = `Voice input failed (${error.message}). Try again or type instead.`;
+    } finally {
+      clearTimeout(timer);
+      stream?.getTracks().forEach(t => t.stop());
+      recognition = null;
+      mic.disabled = $('#send').disabled = false;
+      mic.setAttribute('aria-pressed', 'false');
+      mic.setAttribute('aria-label', 'Speak');
+      $('#hint').textContent = fallback;
+      queueMicrotask(() => deferred.splice(0).forEach(speak));
+    }
+    if (text) {
+      if (!input.value) { input.value = text; resize(); }
+      post({text, voice:true}, true);
+    }
+  };
+  const initial = $('#initial-state');
+  if (initial) {
+    update(JSON.parse(initial.textContent));
+    initial.remove();
+    setTimeout(poll, 1200);
+  } else poll();
+</script>
+</html>

@@ -40,6 +40,7 @@ import {
   type ModelSpec,
 } from "@umwelten/pi";
 import ts from "typescript";
+import { cityWeather } from "../_shared/weather.js";
 import {
   createShellHandler,
   validateShellComponentSource,
@@ -433,39 +434,9 @@ async function fetchWeatherWidget(queryText: string, smoke?: boolean): Promise<W
   }
 
   try {
-    const geoRes = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`,
-      { signal: AbortSignal.timeout(3500) },
-    );
-    if (!geoRes.ok) throw new Error(`Geocoding HTTP ${geoRes.status}`);
-    const geo = (await geoRes.json()) as {
-      results?: Array<{ name: string; country_code?: string; latitude: number; longitude: number }>;
-    };
-    const place = geo.results?.[0];
-    if (!place) throw new Error(`No location match for ${city}`);
-
-    const wxRes = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&hourly=temperature_2m&temperature_unit=fahrenheit&wind_speed_unit=mph&forecast_days=1&timezone=auto`,
-      { signal: AbortSignal.timeout(3500) },
-    );
-    if (!wxRes.ok) throw new Error(`Forecast HTTP ${wxRes.status}`);
-    const wx = (await wxRes.json()) as {
-      current?: {
-        time?: string;
-        temperature_2m?: number;
-        apparent_temperature?: number;
-        relative_humidity_2m?: number;
-        weather_code?: number;
-        wind_speed_10m?: number;
-      };
-      hourly?: {
-        time?: string[];
-        temperature_2m?: number[];
-      };
-    };
-    const cur = wx.current ?? {};
-    const times = wx.hourly?.time ?? [];
-    const temps = wx.hourly?.temperature_2m ?? [];
+    const { place, wx } = await cityWeather(city);
+    const cur = wx.current;
+    const { time: times, temperature_2m: temps } = wx.hourly;
     const curHourPrefix = typeof cur.time === "string" ? cur.time.slice(0, 13) : "";
     let startIdx = times.findIndex((t) => curHourPrefix && t >= curHourPrefix);
     if (startIdx < 0) startIdx = 0;

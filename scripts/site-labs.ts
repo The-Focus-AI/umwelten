@@ -88,6 +88,7 @@ const TRACK_LAB_ORDER: Record<LabTrack, string[]> = {
     "30-voice-byo-llm-bridge",
     "31-voice-live-dual-brain",
     "36-threads-voice-workbench",
+    "40-one-conversation",
   ],
   "evals-specs": [
     "19-coding-grader",

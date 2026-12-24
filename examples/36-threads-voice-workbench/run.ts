@@ -46,6 +46,7 @@ import { loadEnv, tool } from "@umwelten/pi";
 import { validateShellComponentSource } from "../../packages/substrate/serve/serve-shell.js";
 import { createDualBrainLiveBridge } from "@umwelten/voice";
 import { z } from "zod";
+import { transcribeAudio } from "../_shared/transcribe.js";
 
 const hereDir = dirname(fileURLToPath(import.meta.url));
 const componentsDir = join(hereDir, "components");
@@ -535,19 +536,9 @@ export async function startWorkbench(opts: {
         sendJson(res, 400, { error: "audioBase64 is required" });
         return true;
       }
-      const mycelBase = (process.env.MYCEL_URL || "https://mycel.thefocus.ai").replace(/\/$/, "");
-      const headers: Record<string, string> = { "content-type": "application/json" };
-      const apiKey = process.env.MYCEL_API_KEY?.trim();
-      if (apiKey) headers.authorization = `Bearer ${apiKey}`;
-
       try {
-        const upstream = await fetch(`${mycelBase}/api/audio/transcribe`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ audioBase64, format }),
-        });
-        const payload = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
-        sendJson(res, upstream.status, payload);
+        const { status, payload } = await transcribeAudio(audioBase64, format);
+        sendJson(res, status, payload);
       } catch (err) {
         sendJson(res, 502, {
           error: "mycel_stt_unreachable",
