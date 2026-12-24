@@ -161,6 +161,16 @@ export interface ServeAgentOptions {
   instructions?: string;
   /** Optional System 1 classifier model (`provider:model`) for Classifier Beats. */
   decisionModel?: string;
+  /** Optional cheap/fast model spec for automatic intent-based thread titling. */
+  titleModel?: string;
+  /** Optional Mycel Exchange base URL for `/v1/decisions` beat classification and `mycel:*` auto-titling. */
+  mycelUrl?: string;
+  /** Optional Mycel API key (or placeholder when routing via zero-key auth-proxy). */
+  mycelApiKey?: string;
+  /** Optional proxy-aware `fetch` used for Mycel classifier/title requests. */
+  mycelFetch?: typeof fetch;
+  /** Optional dynamic headers attached to Mycel classifier/title requests. */
+  getMycelHeaders?: () => Record<string, string>;
   /** Additional tools registered on the agent when `serveAgent` opens it. */
   tools?: Record<string, UmweltenTool>;
   /** Additional pi-durable extensions when `serveAgent` opens it. */
@@ -1648,6 +1658,7 @@ export async function serveAgent(
     conversationId?: unknown;
     threadKey?: string;
     title?: string;
+    titleSource?: ThreadTitleSource;
     source?: string;
     externalUrl?: string;
     author?: string;
@@ -1660,6 +1671,7 @@ export async function serveAgent(
         const meta = await recordThreadMetadata(existingConv.id, {
           threadKey: rawKey,
           title: params.title,
+          ...(params.titleSource ? { titleSource: params.titleSource } : {}),
           source: params.source,
           externalUrl: params.externalUrl,
           author: params.author,
@@ -1680,6 +1692,7 @@ export async function serveAgent(
       const meta = await recordThreadMetadata(created.id, {
         threadKey: rawKey,
         title: params.title,
+        ...(params.titleSource ? { titleSource: params.titleSource } : {}),
         source: params.source,
         externalUrl: params.externalUrl,
         author: params.author,
@@ -1692,6 +1705,7 @@ export async function serveAgent(
     if (params.title || params.source || params.externalUrl || params.author) {
       meta = await recordThreadMetadata(conv.id, {
         title: params.title,
+        ...(params.titleSource ? { titleSource: params.titleSource } : {}),
         source: params.source,
         externalUrl: params.externalUrl,
         author: params.author,
@@ -2037,7 +2051,8 @@ export async function serveAgent(
     getChatModel: () =>
       modelRef ? `${modelRef.provider}:${modelRef.modelId}` : "default",
     getTitleModel: () =>
-      modelRef ? `${modelRef.provider}:${modelRef.modelId}` : undefined,
+      options.titleModel?.trim() ||
+      (modelRef ? `${modelRef.provider}:${modelRef.modelId}` : undefined),
     onTitleGenerated: async (convId, title) => {
       await setThreadTitle(convId, title, { source: "auto" }).catch(() => {});
     },
@@ -2053,6 +2068,10 @@ export async function serveAgent(
       };
     },
     decisionModel: options.decisionModel ?? process.env.UMWELTEN_CLASSIFIER_MODEL,
+    mycelUrl: options.mycelUrl,
+    mycelApiKey: options.mycelApiKey,
+    fetch: options.mycelFetch,
+    getMycelHeaders: options.getMycelHeaders,
     models: options.models ?? getPiModels(),
   });
 
@@ -2408,10 +2427,16 @@ export async function serveAgent(
               : typeof body.title === "string"
                 ? body.title
                 : undefined;
+          const rawTitleSource = body.titleSource;
+          const parsedTitleSource: ThreadTitleSource | undefined =
+            rawTitleSource === "auto" || rawTitleSource === "user" || rawTitleSource === "agent"
+              ? rawTitleSource
+              : undefined;
           const { conv, createdNew, meta } = await resolveOrCreateThread({
             conversationId: body.conversationId,
             threadKey: typeof body.threadKey === "string" ? body.threadKey : undefined,
             title: rawTitle,
+            titleSource: parsedTitleSource,
             source: typeof body.source === "string" ? body.source : undefined,
             externalUrl: typeof body.externalUrl === "string" ? body.externalUrl : undefined,
             author: typeof body.author === "string" ? body.author : undefined,
@@ -2437,6 +2462,7 @@ export async function serveAgent(
               runState.inFlight = Math.max(0, runState.inFlight - 1);
               if (runState.inFlight === 0) {
                 runState.turn = undefined;
+                void classifierBeatsHandler.classifyConversation(conv.id).catch(() => {});
               }
             });
           return sendJson(res, 202, {
@@ -2463,14 +2489,37 @@ export async function serveAgent(
           );
           knownConversations.set(created.id, created);
           if (body.select !== false) currentConv = created;
+          const rawNewTitle = typeof body.title === "string" ? body.title : undefined;
+          const rawNewTitleSource = body.titleSource;
+          const newTitleSource: ThreadTitleSource | undefined =
+            rawNewTitleSource === "user" || rawNewTitleSource === "agent" || rawNewTitleSource === "auto"
+              ? rawNewTitleSource
+              : rawNewTitle
+                ? "auto"
+                : undefined;
           await recordThreadMetadata(created.id, {
             threadKey: typeof body.threadKey === "string" ? body.threadKey : undefined,
-            title: typeof body.title === "string" ? body.title : undefined,
+            title: rawNewTitle,
+            ...(newTitleSource ? { titleSource: newTitleSource } : {}),
             source: typeof body.source === "string" ? body.source : undefined,
             externalUrl: typeof body.externalUrl === "string" ? body.externalUrl : undefined,
             author: typeof body.author === "string" ? body.author : undefined,
           });
           return sendJson(res, 200, { conversationId: created.id });
+        }
+
+        if (req.method === "POST" && pathname === "/api/chat/abort") {
+          const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
+          const conv = await resolveConversation(body.conversationId);
+          const runState = getRunState(conv.id);
+          await conv.abort(ctx, { background: body.background === true });
+          runState.inFlight = 0;
+          runState.turn = undefined;
+          return sendJson(res, 200, {
+            ok: true,
+            conversationId: conv.id,
+            aborted: true,
+          });
         }
 
         if (req.method === "GET" && pathname === "/api/feedback") {
@@ -2540,6 +2589,7 @@ export async function serveAgent(
               runState.inFlight = Math.max(0, runState.inFlight - 1);
               if (runState.inFlight === 0) {
                 runState.turn = undefined;
+                void classifierBeatsHandler.classifyConversation(conv.id).catch(() => {});
               }
             }
           }
@@ -2554,6 +2604,7 @@ export async function serveAgent(
               runState.inFlight = Math.max(0, runState.inFlight - 1);
               if (runState.inFlight === 0) {
                 runState.turn = undefined;
+                void classifierBeatsHandler.classifyConversation(conv.id).catch(() => {});
               }
             });
           return sendJson(res, 202, {

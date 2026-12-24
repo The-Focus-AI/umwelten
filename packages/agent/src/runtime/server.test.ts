@@ -1625,7 +1625,7 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
     const clfRes = await fetch(`${srv.url}/api/clf-beats/classify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ force: true }),
     });
     expect(clfRes.status).toBe(200);
     const clf = (await clfRes.json()) as {
@@ -1638,6 +1638,48 @@ describe("Agent runtime (manifest, sandbox, beats, serveAgent)", () => {
 
     const liveRes = await fetch(`${srv.url}/api/clf-beats/live`);
     expect(liveRes.status).toBe(200);
+
+    // Provisional title on POST /api/chat/new defaults to titleSource="auto" and can be refined,
+    // while PATCH /api/threads/:id pins titleSource="user".
+    const newThreadRes = await fetch(`${srv.url}/api/chat/new`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "raw prompt provisional" }),
+    });
+    expect(newThreadRes.status).toBe(200);
+    const { conversationId: newConvId } = (await newThreadRes.json()) as {
+      conversationId: number;
+    };
+    const refineRes = await srv.setThreadTitle(newConvId, "Refined Auto Title", {
+      source: "auto",
+    });
+    expect(refineRes.updated).toBe(true);
+    expect(refineRes.title).toBe("Refined Auto Title");
+
+    const pinRes = await fetch(`${srv.url}/api/threads/${newConvId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Pinned By User" }),
+    });
+    expect(pinRes.status).toBe(200);
+    const blockedRes = await srv.setThreadTitle(newConvId, "Should Not Replace", {
+      source: "auto",
+    });
+    expect(blockedRes.updated).toBe(false);
+    expect(blockedRes.title).toBe("Pinned By User");
+
+    // POST /api/chat/abort cancels cleanly and returns 200.
+    const abortRes = await fetch(`${srv.url}/api/chat/abort`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ conversationId: newConvId }),
+    });
+    expect(abortRes.status).toBe(200);
+    expect(await abortRes.json()).toMatchObject({
+      ok: true,
+      conversationId: newConvId,
+      aborted: true,
+    });
   });
 
   it("passes shell.layout, panels, theme, brand, title, and zeroFlash directly through serveAgent()", async () => {

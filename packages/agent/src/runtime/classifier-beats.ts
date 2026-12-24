@@ -8,7 +8,7 @@
  *   3. Fast calibrated deterministic fallback (`heuristicClassifyBeat`)
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { MutableModels } from "@earendil-works/pi-ai";
+import { contentText, type MutableModels } from "@earendil-works/pi-ai";
 import {
   getPiModels,
   parseModelSpecString,
@@ -184,6 +184,10 @@ export interface GenerateIntentTitleOptions {
   answer?: string;
   model?: string;
   models?: MutableModels;
+  mycelUrl?: string;
+  mycelApiKey?: string;
+  fetch?: typeof fetch;
+  getMycelHeaders?: () => Record<string, string>;
 }
 
 export interface GeneratedIntentTitle {
@@ -211,28 +215,96 @@ export async function generateIntentTitle(
 
   const rawModel = options.model?.trim();
   if (rawModel && rawModel !== "default") {
+    const userContext = [
+      `User message:\n${promptText.slice(0, 900)}`,
+      ...(options.answer?.trim()
+        ? [`Assistant reply:\n${options.answer.trim().slice(0, 600)}`]
+        : []),
+    ].join("\n\n");
+
+    const mycelBase = (options.mycelUrl ?? "").trim().replace(/\/$/, "");
+    const mycelKey = (options.mycelApiKey ?? "").trim();
+    if (rawModel.startsWith("mycel:") && mycelBase && mycelKey) {
+      try {
+        const fn = options.fetch ?? globalThis.fetch;
+        const modelName = rawModel.replace(/^mycel:/, "");
+        const res = await fn(`${mycelBase}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${mycelKey}`,
+            ...(options.getMycelHeaders?.() ?? {}),
+          },
+          body: JSON.stringify({
+            model: modelName,
+            messages: [
+              { role: "system", content: INTENT_TITLE_SYSTEM_PROMPT },
+              { role: "user", content: userContext },
+            ],
+            temperature: 0.2,
+            max_tokens: 40,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          const payload = (await res.json()) as {
+            choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+          };
+          const rawContent = payload.choices?.[0]?.message?.content;
+          const text =
+            typeof rawContent === "string"
+              ? rawContent
+              : Array.isArray(rawContent)
+                ? rawContent.map((p) => p?.text ?? "").join("")
+                : "";
+          const title = cleanThreadTitle(text);
+          if (title) {
+            return {
+              title,
+              backend: rawModel,
+              durationMs: Math.max(1, Math.round(performance.now() - t0)),
+            };
+          }
+        }
+      } catch {
+        // Fall through to registered model or heuristic
+      }
+    }
+
     try {
       const parsed = parseModelSpecString(rawModel);
-      const userContext = [
-        `User message:\n${promptText.slice(0, 900)}`,
-        ...(options.answer?.trim()
-          ? [`Assistant reply:\n${options.answer.trim().slice(0, 600)}`]
-          : []),
-      ].join("\n\n");
-
-      const turn = await runPiTurn({
-        model: parsed,
-        systemPrompt: INTENT_TITLE_SYSTEM_PROMPT,
-        prompt: userContext,
-      });
-
-      const title = cleanThreadTitle(turn.content);
-      if (title) {
-        return {
-          title,
-          backend: rawModel,
-          durationMs: Math.max(1, Math.round(performance.now() - t0)),
-        };
+      const registered = options.models?.getModel(parsed.provider, parsed.name);
+      if (registered && options.models) {
+        const reply = await options.models
+          .stream(registered, {
+            systemPrompt: INTENT_TITLE_SYSTEM_PROMPT,
+            messages: [
+              { role: "user", content: userContext, timestamp: Date.now() },
+            ],
+          })
+          .result();
+        const title = cleanThreadTitle(contentText(reply.content));
+        if (title) {
+          return {
+            title,
+            backend: rawModel,
+            durationMs: Math.max(1, Math.round(performance.now() - t0)),
+          };
+        }
+      } else {
+        const turn = await runPiTurn({
+          model: parsed,
+          systemPrompt: INTENT_TITLE_SYSTEM_PROMPT,
+          prompt: userContext,
+        });
+        const title = cleanThreadTitle(turn.content);
+        if (title) {
+          return {
+            title,
+            backend: rawModel,
+            durationMs: Math.max(1, Math.round(performance.now() - t0)),
+          };
+        }
       }
     } catch {
       // Fall through cleanly to heuristic title
@@ -410,14 +482,19 @@ export interface CreateClassifierBeatsHandlerOptions {
   fetch?: typeof fetch;
 }
 
-export function createClassifierBeatsHandler(
-  options: CreateClassifierBeatsHandlerOptions,
-): (
+export type ClassifierBeatsHandler = ((
   req: IncomingMessage,
   res: ServerResponse,
   pathname: string,
   url: URL,
-) => Promise<boolean> {
+) => Promise<boolean>) & {
+  /** Classify all finished uncached beats (and generate intent titles) for a conversation. */
+  classifyConversation: (conversationId?: number | string) => Promise<void>;
+};
+
+export function createClassifierBeatsHandler(
+  options: CreateClassifierBeatsHandlerOptions,
+): ClassifierBeatsHandler {
   const models = options.models ?? getPiModels();
   const mycelUrl = (options.mycelUrl ?? process.env.MYCEL_URL ?? "")
     .trim()
@@ -435,7 +512,7 @@ export function createClassifierBeatsHandler(
   const classificationCache = new Map<string, BeatClassification>();
   const titleCache = new Map<string, string>();
   const qaCache = new Map<string, BeatQaItem[]>();
-  const inflightKeys = new Set<string>();
+  const inflightPromises = new Map<string, Promise<unknown>>();
 
   const cacheKey = (convId: string, beatKey: string) =>
     `live::${convId}::${beatKey}`;
@@ -604,6 +681,10 @@ export function createClassifierBeatsHandler(
         answer: beat.answer,
         model: options.getTitleModel?.(),
         models,
+        mycelUrl,
+        mycelApiKey,
+        fetch: options.fetch,
+        getMycelHeaders: options.getMycelHeaders,
       });
       title = generated.title || heuristicIntentTitle(beat.prompt);
       titleCache.set(ck, title);
@@ -622,7 +703,7 @@ export function createClassifierBeatsHandler(
 
   async function loadLiveConversationBeats(
     requestedConvId?: string,
-    opts: { autoClassify?: boolean } = {},
+    opts: { autoClassify?: boolean; waitForClassify?: boolean } = {},
   ): Promise<{
     conversationId: number | string;
     busy: boolean;
@@ -707,18 +788,30 @@ export function createClassifierBeatsHandler(
     });
 
     if (opts.autoClassify !== false) {
+      const pending: Promise<unknown>[] = [];
       for (let i = 0; i < beats.length; i++) {
         const b = beats[i]!;
         if (b.status !== "finished" || (!b.answerEntryId && !b.answer && !b.error)) {
           continue;
         }
         const ck = cacheKey(convId, b.key);
-        if (classificationCache.has(ck) || inflightKeys.has(ck)) continue;
-        inflightKeys.add(ck);
+        if (classificationCache.has(ck)) continue;
+        const existingInflight = inflightPromises.get(ck);
+        if (existingInflight) {
+          if (opts.waitForClassify) pending.push(existingInflight);
+          continue;
+        }
         const prior = beats.slice(0, i);
-        void classifySingleBeat(convId, b, prior, { includeTitle: true })
+        const p = classifySingleBeat(convId, b, prior, { includeTitle: true })
           .catch(() => {})
-          .finally(() => inflightKeys.delete(ck));
+          .finally(() => {
+            inflightPromises.delete(ck);
+          });
+        inflightPromises.set(ck, p);
+        if (opts.waitForClassify) pending.push(p);
+      }
+      if (opts.waitForClassify && pending.length > 0) {
+        await Promise.allSettled(pending);
       }
     }
 
@@ -730,7 +823,7 @@ export function createClassifierBeatsHandler(
     };
   }
 
-  return async (req, res, pathname, url) => {
+  const handler = (async (req, res, pathname, url) => {
     if (req.method === "GET" && pathname === "/api/clf-beats/config") {
       const mode =
         mycelUrl && mycelApiKey && (!configuredDecisionModel || configuredDecisionModel.startsWith("mycel:"))
@@ -892,5 +985,14 @@ export function createClassifierBeatsHandler(
     }
 
     return false;
+  }) as ClassifierBeatsHandler;
+
+  handler.classifyConversation = async (conversationId?: number | string) => {
+    await loadLiveConversationBeats(
+      conversationId !== undefined ? String(conversationId) : undefined,
+      { autoClassify: true, waitForClassify: true },
+    );
   };
+
+  return handler;
 }

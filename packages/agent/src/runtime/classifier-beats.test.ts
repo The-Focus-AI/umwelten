@@ -171,4 +171,77 @@ describe("runtime/classifier-beats (System 1 Classifier Beats)", () => {
       "Fix the SQLite schema bug",
     );
   });
+
+  it("generates intent titles via mycel /v1/chat/completions with proxy fetch and awaits classifyConversation", async () => {
+    const seenUrls: string[] = [];
+    const seenHeaders: Record<string, string>[] = [];
+    const titles: Array<{ convId: string; title: string }> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      seenUrls.push(url);
+      const h = new Headers(init?.headers);
+      seenHeaders.push({
+        auth: h.get("authorization") ?? "",
+        endUser: h.get("x-mycel-end-user") ?? "",
+      });
+      if (url.endsWith("/v1/decisions")) {
+        return new Response(
+          JSON.stringify({
+            model: "cloudflare/clef-flash",
+            answers: {
+              turn_status: { choice: "finished", probabilities: { finished: 0.96, waiting_on_user: 0.02, waiting_on_agent: 0.02 } },
+              topic_shift: { noul: 0.05 },
+              quality: { choice: "satisfied", probabilities: { satisfied: 0.95, partial: 0.04, needs_work: 0.01 } },
+              has_open_loops: { noul: 0.08 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/v1/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'Title: "Fix Proxy Auth Race"' } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const handler = createClassifierBeatsHandler({
+      agentId: "proxy-agent",
+      getDefaultConversationId: () => 42,
+      getChatModel: () => "mycel:z-ai/glm-5.3-flash",
+      getTitleModel: () => "mycel:z-ai/glm-5.3-flash",
+      mycelUrl: "https://mycel.test",
+      mycelApiKey: "auth-proxy-placeholder",
+      getMycelHeaders: () => ({ "x-mycel-end-user": "agent:proxy-agent" }),
+      fetch: mockFetch,
+      onTitleGenerated: (convId, title) => {
+        titles.push({ convId, title });
+      },
+      loadRawBeats: async () => ({
+        conversationId: 42,
+        busy: false,
+        beats: [
+          {
+            index: 1,
+            prompt: "why am i seeing 407 proxy errors on gaia restart",
+            answer: "Fixed localProxyNodeId so local always wins proxy.env.",
+            toolCalls: 2,
+            answerEntryId: "99",
+            status: "finished",
+          },
+        ],
+      }),
+    });
+
+    await handler.classifyConversation(42);
+    expect(seenUrls).toContain("https://mycel.test/v1/decisions");
+    expect(seenUrls).toContain("https://mycel.test/v1/chat/completions");
+    expect(seenHeaders.every((h) => h.auth === "Bearer auth-proxy-placeholder")).toBe(true);
+    expect(titles).toEqual([{ convId: "42", title: "Fix Proxy Auth Race" }]);
+  });
 });
