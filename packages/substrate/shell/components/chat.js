@@ -409,6 +409,12 @@ export default {
     sendBtn.type = "submit";
     sendBtn.className = "btn primary";
     sendBtn.textContent = "Send";
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "btn danger";
+    stopBtn.textContent = "■ Stop";
+    stopBtn.title = "Abort the current agent turn and running tools";
+    stopBtn.hidden = true;
 
     const errLine = document.createElement("div");
     errLine.className = "umw-chat-error";
@@ -427,7 +433,7 @@ export default {
       onError: (msg) => showErr(msg),
     });
 
-    form.append(attCtrl.attachBtn, input, attCtrl.voiceBtn, attCtrl.videoBtn, micBtn, sendBtn);
+    form.append(attCtrl.attachBtn, input, attCtrl.voiceBtn, attCtrl.videoBtn, micBtn, sendBtn, stopBtn);
     card.append(head, log, errLine, attCtrl.trayEl, form);
     region.append(card);
 
@@ -1069,8 +1075,41 @@ export default {
       if (nearBottom) log.scrollTop = log.scrollHeight;
 
       showErr(st.error || "");
-      sendBtn.disabled = Boolean(st.busy || attCtrl.isBusy());
+      const isBusy = Boolean(st.busy);
+      sendBtn.hidden = isBusy;
+      sendBtn.disabled = Boolean(isBusy || attCtrl.isBusy());
+      stopBtn.hidden = !isBusy;
+      if (!isBusy) {
+        stopBtn.disabled = false;
+        stopBtn.textContent = "■ Stop";
+      }
     }
+
+    stopBtn.onclick = async () => {
+      stopBtn.disabled = true;
+      stopBtn.textContent = "Stopping…";
+      try {
+        await fetch(apiUrl("/api/chat/abort"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ...(activeConversationId !== undefined ? { conversationId: activeConversationId } : {}),
+          }),
+        });
+        liveStream.active = false;
+        liveStream.thinking = "";
+        liveStream.text = "";
+        liveStream.tools = [];
+        updateLiveStreamEl();
+        lastSig = "";
+        await poll();
+        window.dispatchEvent(new CustomEvent("shell:thread-refresh"));
+      } catch (err) {
+        showErr(`Stop failed: ${err.message}`);
+        stopBtn.disabled = false;
+        stopBtn.textContent = "■ Stop";
+      }
+    };
 
     async function poll() {
       if (disposed) return;
