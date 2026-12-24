@@ -25,16 +25,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.9.0",
-    "@earendil-works/pi-ai": "1.9.0",
-    "@earendil-works/pi-durable": "1.9.0",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
     "@umwelten/agent": "workspace:*",
     "@umwelten/pi": "workspace:*",
-    "ws": "^8.23.0",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"

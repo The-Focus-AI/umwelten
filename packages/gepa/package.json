@@ -24,7 +24,7 @@
     "test:run": "vitest run --reporter=verbose"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "@umwelten/agent": "workspace:*",
     "@umwelten/evaluation": "workspace:*",
     "@umwelten/pi": "workspace:*",
@@ -32,7 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },
